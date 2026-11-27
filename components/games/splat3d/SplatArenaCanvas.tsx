@@ -70,7 +70,7 @@ import { SplatFxManager } from "./splatFx";
 
 export interface SplatClientSettings {
   mouseSensitivity: number; // default 1.0 (0.3 .. 2.5)
-  touchSensitivity?: number; // default 1.0 (0.25 .. 2.2)
+  touchSensitivity?: number; // default 1.1 (0.3 .. 3.0)
   aimAssist?: boolean; // default true on touch devices
   adsMultiplier: number; // default 0.55 (0.2 .. 1.0)
   quality: "auto" | "high" | "low";
@@ -250,14 +250,15 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 // Mobile touch aiming & subtle CoD-Mobile-style aim-assist tuning
 const MOBILE_LOOK_MAX_DX_PX = 110;
 const MOBILE_LOOK_MAX_DY_PX = 90;
-const MOBILE_YAW_RAD_PER_PX = 0.0036;
-const MOBILE_PITCH_RAD_PER_PX = 0.0026;
-const MOBILE_MICRO_CURVE_MULT = 0.78; // < 6px steady micro-aim
-const MOBILE_FLICK_MAX_MULT = 1.38; // > 18px ramps up to 1.38x for fast 180s
+const MOBILE_YAW_RAD_PER_PX = 0.0098;
+const MOBILE_PITCH_RAD_PER_PX = 0.0068;
+const MOBILE_MICRO_CURVE_MULT = 0.85; // < 5px steady micro-aim
+const MOBILE_MID_CURVE_MULT = 1.05; // 14px snappy mid-tracking
+const MOBILE_FLICK_MAX_MULT = 1.55; // >= 32px instant 180 flicks
 const MOBILE_LONGSHOT_ADS_DAMP = 0.55;
 const MOBILE_TOUCH_ACTIVE_WINDOW_MS = 280;
 const AIM_ASSIST_FRICTION_ANGLE_RAD = 0.11; // ~6.3 deg
-const AIM_ASSIST_FRICTION_MULT = 0.58;
+const AIM_ASSIST_FRICTION_MULT = 0.72;
 const AIM_ASSIST_TRACK_ANGLE_RAD = 0.085; // ~4.8 deg
 const AIM_ASSIST_TRACK_RATE = 3.2;
 const AIM_ASSIST_MAX_STEP_RAD = 0.012;
@@ -1606,19 +1607,15 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
         if (hasTouchLook) {
           const isAdsMob = adsHeld || mobile.adsHeld;
           const absDelta = Math.hypot(rawMobDx, rawMobDy);
-          // Smooth precision curve: 0.78x micro-aim (< 6px), 1.0x mid (~18px), up to 1.38x fast flicks
-          const microToMid = smoothstep(6, 18, absDelta);
-          const midToFlick = smoothstep(18, 44, absDelta);
+          // Smooth precision curve: 0.85x micro-aim (< 5px), 1.05x mid (14px), up to 1.55x fast flicks (>= 32px)
+          const microToMid = smoothstep(5, 14, absDelta);
+          const midToFlick = smoothstep(14, 32, absDelta);
           const curveMult =
             MOBILE_MICRO_CURVE_MULT +
-            (1.0 - MOBILE_MICRO_CURVE_MULT) * microToMid +
-            (MOBILE_FLICK_MAX_MULT - 1.0) * midToFlick;
+            (MOBILE_MID_CURVE_MULT - MOBILE_MICRO_CURVE_MULT) * microToMid +
+            (MOBILE_FLICK_MAX_MULT - MOBILE_MID_CURVE_MULT) * midToFlick;
 
-          const touchSens = clamp(
-            curSettings.touchSensitivity ?? curSettings.mouseSensitivity ?? 1.0,
-            0.25,
-            2.2
-          );
+          const touchSens = clamp(curSettings.touchSensitivity ?? 1.1, 0.3, 3.0);
           const adsMult = isAdsMob ? clamp(curSettings.adsMultiplier ?? 0.55, 0.2, 1.0) : 1.0;
           const sniperDamp =
             localWeapon === "LONGSHOT" && isAdsMob ? MOBILE_LONGSHOT_ADS_DAMP : 1.0;

@@ -48,7 +48,7 @@ const SETTINGS_STORAGE_KEY = "jma3a_splat3d_settings_v1";
 
 const DEFAULT_CLIENT_SETTINGS: SplatClientSettings = {
   mouseSensitivity: 1.0,
-  touchSensitivity: 0.95,
+  touchSensitivity: 1.1,
   aimAssist: true,
   adsMultiplier: 0.55,
   quality: "auto",
@@ -57,6 +57,13 @@ const DEFAULT_CLIENT_SETTINGS: SplatClientSettings = {
   fov: 68,
   azerty: false,
 };
+
+const TOUCH_SENS_PRESETS = [
+  { label: "بطيء", tag: "0.7x", value: 0.7 },
+  { label: "متوازن", tag: "1.1x", value: 1.1 },
+  { label: "سريع", tag: "1.6x", value: 1.6 },
+  { label: "تيربو", tag: "2.3x", value: 2.3 },
+] as const;
 
 const WEAPON_SHORT_LABELS: Record<SplatWeaponId, { ar: string; en: string; key: string }> = {
   MARKER: { ar: "رشاش", en: "Marker", key: "1" },
@@ -111,7 +118,7 @@ function loadSavedSettings(): SplatClientSettings {
           : DEFAULT_CLIENT_SETTINGS.mouseSensitivity,
       touchSensitivity:
         typeof parsed.touchSensitivity === "number"
-          ? Math.max(0.25, Math.min(2.2, parsed.touchSensitivity))
+          ? Math.max(0.3, Math.min(3.0, parsed.touchSensitivity))
           : DEFAULT_CLIENT_SETTINGS.touchSensitivity,
       aimAssist:
         typeof parsed.aimAssist === "boolean"
@@ -706,7 +713,7 @@ export function SplatGameView({
 
   const visibleKillFeed = killFeed.length > 0 ? killFeed : (hud?.killFeed ?? []).slice(0, 4);
   const lowAmmo = ammo <= Math.max(2, Math.ceil(activeWeaponSpec.mag * 0.25));
-  const touchSensVal = clientSettings.touchSensitivity ?? 0.95;
+  const touchSensVal = clientSettings.touchSensitivity ?? 1.1;
   const aimAssistEnabled = clientSettings.aimAssist ?? true;
 
   // SVG ring circumferences for mobile Bomb (r=23) & Reload (r=21)
@@ -1693,8 +1700,8 @@ export function SplatGameView({
               {/* MOBILE-FIRST TOP CONTROLS: Touch Sensitivity + Aim Assist */}
               {isTouchDevice && (
                 <>
-                  {/* Touch Sensitivity */}
-                  <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-400/30 space-y-2">
+                  {/* Touch Sensitivity + 4 Quick 1-Tap Presets */}
+                  <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-400/30 space-y-2.5">
                     <div className="flex justify-between font-bold">
                       <span className="text-white">حساسية اللمس (Touch Sensitivity)</span>
                       <span className="text-cyan-300 font-mono" dir="ltr">
@@ -1703,8 +1710,8 @@ export function SplatGameView({
                     </div>
                     <input
                       type="range"
-                      min={0.25}
-                      max={2.2}
+                      min={0.3}
+                      max={3.0}
                       step={0.05}
                       value={touchSensVal}
                       onChange={(e) =>
@@ -1712,6 +1719,33 @@ export function SplatGameView({
                       }
                       className="w-full accent-cyan-400 h-2"
                     />
+                    <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                      {TOUCH_SENS_PRESETS.map((preset) => {
+                        const active = Math.abs(touchSensVal - preset.value) < 0.03;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            onClick={() => updateSettings({ touchSensitivity: preset.value })}
+                            className={`min-h-[36px] px-1.5 py-1 rounded-xl border text-[11px] font-black leading-tight flex flex-col items-center justify-center transition-all active:scale-95 ${
+                              active
+                                ? "bg-cyan-400/25 border-cyan-300 text-white shadow-[0_0_12px_rgba(0,242,254,0.35)]"
+                                : "bg-white/5 border-white/12 text-slate-300 hover:bg-white/10"
+                            }`}
+                          >
+                            <span>{preset.label}</span>
+                            <span
+                              className={`text-[10px] font-mono ${
+                                active ? "text-cyan-200" : "text-slate-400"
+                              }`}
+                              dir="ltr"
+                            >
+                              {preset.tag}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Mobile Aim Assist Toggle */}
