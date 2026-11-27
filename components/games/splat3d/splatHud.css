@@ -1,6 +1,7 @@
 /* ==========================================================================
-   Splat 3D: Medina Paintball — Moroccan Neon Sunset Esports HUD
+   Splat 3D: Medina Paintball — Mobile-First Moroccan Neon Sunset Esports HUD
    Palette: Electric Cyan (#00f2fe), Neon Coral (#ff4b6e), Sunset Gold (#fbbf24)
+   Zero-overlap in Portrait (390×844), Landscape (844×390), and Desktop!
    ========================================================================== */
 
 .splat-root {
@@ -10,10 +11,13 @@
   width: 100vw;
   height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0d0b1e;
   color: #f8fafc;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   touch-action: none;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
@@ -27,14 +31,17 @@
 
 /* Frosted obsidian Moroccan glass */
 .splat-glass {
-  background: rgba(11, 14, 28, 0.72);
+  background: rgba(11, 14, 28, 0.74);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
 }
 
-/* Top Scoreboard Bar */
+/* ==========================================================================
+   DESKTOP TOP HUD (3-Zone Header)
+   ========================================================================== */
+
 .splat-top-bar {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
@@ -164,7 +171,7 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
-/* Top-Left Utility Buttons */
+/* Desktop Top-Left Utility Buttons */
 .splat-top-left {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
@@ -200,7 +207,147 @@
   transform: scale(0.94);
 }
 
-/* Top-Right Minimap & Killfeed */
+/* ==========================================================================
+   MOBILE SINGLE SAFE-AREA TOP ROW (Zero Collisions Portrait & Landscape!)
+   ========================================================================== */
+
+.splat-mobile-top-row {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.splat-mobile-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+
+.splat-m-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: #f1f5f9;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 100ms ease;
+}
+
+.splat-m-icon-btn:active {
+  transform: scale(0.92);
+}
+
+.splat-m-cam-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(0, 242, 254, 0.45);
+  background: rgba(11, 14, 28, 0.78);
+  color: #bae6fd;
+  font-size: 0.68rem;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.splat-mobile-scoreboard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  pointer-events: none;
+  min-height: 36px;
+  flex-shrink: 0;
+}
+
+.splat-m-score-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.splat-m-score-num {
+  font-size: 1.05rem;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.splat-m-star {
+  font-size: 0.62rem;
+  line-height: 1;
+}
+
+.splat-m-score-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 66px;
+}
+
+.splat-m-beacon-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.splat-m-timer {
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: #fbbf24;
+  line-height: 1;
+}
+
+.splat-m-paint-bar {
+  display: flex;
+  width: 62px;
+  height: 3px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* On portrait, spacer is hidden so scoreboard tucks neatly to the right of left icons;
+   on landscape, spacer balances the 90px top-right mini-radar so scoreboard stays dead-center! */
+.splat-mobile-top-spacer {
+  display: none;
+}
+
+@media (orientation: landscape) {
+  .splat-is-touch .splat-mobile-top-spacer {
+    display: block;
+    width: 92px;
+    flex-shrink: 0;
+  }
+}
+
+/* ==========================================================================
+   TOP-RIGHT MINIMAP & KILLFEED (Single Canvas, Auto-Positioned for Mobile!)
+   ========================================================================== */
+
 .splat-top-right {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
@@ -209,7 +356,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
 }
 
@@ -239,15 +386,67 @@
 .splat-kill-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 3px 9px;
   border-radius: 999px;
   font-size: 0.7rem;
   font-weight: 800;
+  max-width: 100%;
   animation: splatSlideIn 180ms ease-out;
 }
 
-/* Center Reticle, Hitmarker & Directional Damage */
+.splat-kill-name {
+  max-width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Mobile Portrait: Mini-Radar tucked cleanly BELOW the top bar! */
+.splat-is-touch .splat-top-right {
+  top: max(52px, calc(env(safe-area-inset-top) + 46px));
+  right: max(8px, env(safe-area-inset-right));
+  gap: 4px;
+}
+
+.splat-is-touch .splat-minimap-frame {
+  padding: 3px;
+  border-radius: 11px;
+}
+
+.splat-is-touch .splat-minimap-canvas {
+  width: 76px;
+  height: 64px;
+  border-radius: 8px;
+}
+
+.splat-is-touch .splat-killfeed {
+  max-width: 175px;
+  gap: 3px;
+}
+
+.splat-is-touch .splat-kill-item {
+  padding: 2px 7px;
+  font-size: 0.6rem;
+  gap: 4px;
+}
+
+.splat-is-touch .splat-kill-name {
+  max-width: 58px;
+}
+
+/* Mobile Landscape: Mini-Radar sits cleanly TOP-RIGHT alongside top row! */
+@media (orientation: landscape) {
+  .splat-is-touch .splat-top-right {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+  }
+}
+
+/* ==========================================================================
+   CENTER RETICLE, SNIPER SCOPE, HITMARKER & DIRECTIONAL DAMAGE
+   ========================================================================== */
+
 .splat-reticle-layer {
   position: absolute;
   inset: 0;
@@ -283,18 +482,13 @@
   transition: transform 80ms ease-out;
 }
 
-.splat-xhair-top {
-  width: 2px;
-  height: 9px;
-}
+.splat-xhair-top,
 .splat-xhair-bottom {
   width: 2px;
   height: 9px;
 }
-.splat-xhair-left {
-  width: 9px;
-  height: 2px;
-}
+
+.splat-xhair-left,
 .splat-xhair-right {
   width: 9px;
   height: 2px;
@@ -358,8 +552,8 @@
 /* Directional Damage Arc */
 .splat-dmg-arc-wrap {
   position: absolute;
-  width: 150px;
-  height: 150px;
+  width: 144px;
+  height: 144px;
   transition: opacity 120ms linear;
 }
 
@@ -381,17 +575,29 @@
   z-index: 20;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 14px;
+  gap: 6px;
+  padding: 4px 12px;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 800;
   color: #67e8f9;
   border: 1px solid rgba(0, 242, 254, 0.55);
   pointer-events: none;
+  white-space: nowrap;
 }
 
-/* Bottom Weapon & Status Dock */
+/* Move shield badge under top scoreboard on mobile so it never touches thumb controls */
+.splat-is-touch .splat-shield-badge {
+  bottom: auto;
+  top: max(54px, calc(env(safe-area-inset-top) + 48px));
+  font-size: 0.66rem;
+  padding: 3px 10px;
+}
+
+/* ==========================================================================
+   DESKTOP BOTTOM WEAPON & STATUS DOCK
+   ========================================================================== */
+
 .splat-bottom-dock {
   position: absolute;
   bottom: max(12px, env(safe-area-inset-bottom));
@@ -526,11 +732,367 @@
 
 .splat-cam-pill-fps {
   border-color: rgba(251, 191, 36, 0.65);
-  background: rgba(251, 191, 36, 0.18);
+  background: rgba(251, 191, 36, 0.22);
   color: #fef3c7;
 }
 
-/* Overlays (Click-to-play, Countdown, Respawn, Victory, Settings) */
+/* ==========================================================================
+   SLEEK MOBILE COMBAT STRIP (Replaces Desktop Dock on Touch Devices!)
+   - Portrait: cleanly centered ABOVE the joystick & right-thumb cluster!
+   - Landscape: neatly centered BETWEEN joystick (left) & fire cluster (right)!
+   ========================================================================== */
+
+.splat-mobile-combat-strip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  /* Portrait: sits cleanly above the 196px tall right-thumb arc */
+  bottom: max(206px, calc(env(safe-area-inset-bottom) + 202px));
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 16px;
+  width: min(300px, calc(100vw - 24px));
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.splat-m-hp-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.splat-m-hp-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.splat-m-weapon-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  width: 100%;
+}
+
+.splat-m-weapon-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 3px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  transition: transform 90ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.splat-m-weapon-pill:active {
+  transform: scale(0.94);
+}
+
+.splat-m-weapon-pill-active {
+  border-color: rgba(0, 242, 254, 0.85);
+  background: linear-gradient(180deg, rgba(0, 242, 254, 0.25), rgba(14, 165, 233, 0.12));
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(0, 242, 254, 0.3);
+}
+
+.splat-m-ammo-chip {
+  font-size: 0.62rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 4px;
+  border-radius: 6px;
+  line-height: 1.1;
+}
+
+/* Landscape Mobile: Combat Strip sits cleanly at BOTTOM-CENTER between joystick & right cluster! */
+@media (orientation: landscape) {
+  .splat-mobile-combat-strip {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: min(286px, calc(100vw - 320px));
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .splat-m-weapon-pill {
+    min-height: 29px;
+    font-size: 0.68rem;
+  }
+}
+
+/* ==========================================================================
+   CoD-MOBILE / PUBG-MOBILE GRADE TOUCH CONTROLS LAYER
+   ========================================================================== */
+
+.splat-mobile-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+  touch-action: none;
+}
+
+/* Expanded Dynamic Floating Left Joystick Zone (44% width × 55% height) */
+.splat-joy-zone {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 44%;
+  height: 55%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .splat-joy-zone {
+    width: 42%;
+    height: 66%;
+  }
+}
+
+/* Resting Home Position inside .splat-joy-zone — moves smoothly via DOM transform! */
+.splat-joy-base {
+  position: absolute;
+  left: max(20px, env(safe-area-inset-left));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: 108px;
+  height: 108px;
+  border-radius: 999px;
+  background: rgba(11, 14, 28, 0.44);
+  border: 2px solid rgba(0, 242, 254, 0.34);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 18px rgba(0, 242, 254, 0.12);
+  will-change: transform;
+  opacity: 0.78;
+  transition: transform 160ms ease-out, opacity 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.splat-joy-base.splat-joy-active {
+  opacity: 1;
+  background: rgba(11, 14, 28, 0.62);
+  border-color: rgba(0, 242, 254, 0.72);
+  box-shadow: 0 0 22px rgba(0, 242, 254, 0.25), inset 0 0 20px rgba(0, 242, 254, 0.18);
+}
+
+/* Subtle top sprint arc indicator — lights up gold/cyan when pushed forward > 85% */
+.splat-joy-sprint-arc {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 7px;
+  border-radius: 999px;
+  border-top: 3px solid rgba(251, 191, 36, 0.25);
+  opacity: 0.45;
+  transition: opacity 100ms ease, border-color 100ms ease, box-shadow 100ms ease, transform 100ms ease;
+  pointer-events: none;
+}
+
+.splat-joy-base.splat-joy-sprinting {
+  border-color: #fbbf24;
+  box-shadow: 0 0 26px rgba(251, 191, 36, 0.48), inset 0 0 22px rgba(251, 191, 36, 0.25);
+}
+
+.splat-joy-base.splat-joy-sprinting .splat-joy-sprint-arc {
+  opacity: 1;
+  border-top-color: #fbbf24;
+  box-shadow: 0 -2px 12px rgba(251, 191, 36, 0.9);
+  transform: translateX(-50%) scaleX(1.18);
+}
+
+.splat-joy-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #67e8f9, #0ea5e9);
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 16px rgba(0, 242, 254, 0.48);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.splat-joy-base.splat-joy-sprinting .splat-joy-knob {
+  background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b);
+  box-shadow: 0 4px 18px rgba(251, 191, 36, 0.65);
+}
+
+/* Right Touch-Look Surface */
+.splat-look-zone {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  bottom: 0;
+  width: 56%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* Ergonomic Right-Thumb Arc Container (Zero Overlap!) */
+.splat-touch-cluster {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 176px;
+  height: 184px;
+  pointer-events: none;
+}
+
+.splat-tbtn {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  border-radius: 999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  background: rgba(11, 14, 28, 0.76);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transition: transform 85ms ease, box-shadow 120ms ease, border-color 120ms ease, background 120ms ease;
+  padding: 0;
+}
+
+.splat-tbtn:active {
+  transform: scale(0.92);
+}
+
+.splat-tbtn-ring {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+/* 1. Large Fire + Aim-Drag Button (78px) */
+.splat-tbtn-fire {
+  right: 12px;
+  bottom: 16px;
+  width: 78px;
+  height: 78px;
+  background: radial-gradient(circle at 35% 30%, #ff5c7c, #e11d48);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 24px rgba(255, 75, 110, 0.58);
+}
+
+.splat-tbtn-fire.splat-tbtn-firing {
+  transform: scale(0.94);
+  background: radial-gradient(circle at 35% 30%, #ff8099, #be123c);
+  border-color: #fde047;
+  box-shadow: 0 0 32px rgba(255, 75, 110, 0.92), 0 0 12px rgba(251, 191, 36, 0.7);
+}
+
+/* 2. Jump / Crouch Button (54px) */
+.splat-tbtn-jump {
+  right: 108px;
+  bottom: 12px;
+  width: 54px;
+  height: 54px;
+  border-color: rgba(0, 242, 254, 0.62);
+}
+
+.splat-tbtn-crouch-active {
+  background: rgba(0, 242, 254, 0.32);
+  border-color: #00f2fe;
+  box-shadow: 0 0 18px rgba(0, 242, 254, 0.6);
+}
+
+/* 3. ADS / Scope Toggle Button (52px) */
+.splat-tbtn-ads {
+  right: 112px;
+  bottom: 76px;
+  width: 52px;
+  height: 52px;
+  border-color: rgba(148, 163, 184, 0.58);
+  color: #e2e8f0;
+}
+
+.splat-tbtn-ads-active {
+  background: rgba(0, 242, 254, 0.34);
+  border-color: #00f2fe;
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(0, 242, 254, 0.72);
+}
+
+/* 4. Paint Bomb Button (52px) with Live Cooldown Ring */
+.splat-tbtn-bomb {
+  right: 66px;
+  bottom: 126px;
+  width: 52px;
+  height: 52px;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.splat-tbtn-bomb-ready {
+  border-color: rgba(251, 191, 36, 0.85);
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.5);
+}
+
+/* 5. Reload Button (48px) with Live Ammo Count */
+.splat-tbtn-reload {
+  right: 4px;
+  bottom: 108px;
+  width: 48px;
+  height: 48px;
+  border-color: rgba(148, 163, 184, 0.58);
+}
+
+.splat-tbtn-reloading {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.16);
+}
+
+.splat-tbtn-low-ammo {
+  border-color: rgba(255, 75, 110, 0.85);
+  box-shadow: 0 0 14px rgba(255, 75, 110, 0.45);
+}
+
+/* Compact Landscape Tune for Short Phones (e.g. 667×375, 844×390) */
+@media (orientation: landscape) and (max-height: 420px) {
+  .splat-joy-base {
+    left: max(14px, env(safe-area-inset-left));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: 98px;
+    height: 98px;
+  }
+  .splat-touch-cluster {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    transform: scale(0.94);
+    transform-origin: bottom right;
+  }
+}
+
+/* ==========================================================================
+   OVERLAYS & SCROLLABLE SETTINGS MODAL
+   ========================================================================== */
+
 .splat-overlay-backdrop {
   position: absolute;
   inset: 0;
@@ -538,9 +1100,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-  background: rgba(7, 9, 20, 0.52);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(7, 9, 20, 0.56);
   backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.splat-settings-card {
+  display: flex;
+  flex-direction: column;
+  max-height: 86dvh;
+  overflow: hidden;
+}
+
+.splat-settings-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .splat-countdown-banner {
@@ -566,147 +1144,37 @@
   animation: splatCountPop 0.9s ease-out;
 }
 
-/* Clean 4-Control Mobile Touch Layer */
-.splat-mobile-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 21;
-  pointer-events: none;
-}
+/* ==========================================================================
+   RESPONSIVE COMPACTNESS FOR NARROW NON-TOUCH WINDOWS (<= 900px)
+   ========================================================================== */
 
-.splat-joy-zone {
-  position: absolute;
-  left: max(12px, env(safe-area-inset-left));
-  bottom: max(14px, env(safe-area-inset-bottom));
-  width: 152px;
-  height: 152px;
-  pointer-events: auto;
-  touch-action: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.splat-joy-base {
-  width: 118px;
-  height: 118px;
-  border-radius: 999px;
-  background: rgba(11, 14, 28, 0.55);
-  border: 2px solid rgba(0, 242, 254, 0.4);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: inset 0 0 18px rgba(0, 242, 254, 0.14);
-}
-
-.splat-joy-knob {
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  background: radial-gradient(circle at 35% 30%, #67e8f9, #0ea5e9);
-  border: 2px solid rgba(255, 255, 255, 0.75);
-  box-shadow: 0 4px 16px rgba(0, 242, 254, 0.45);
-  will-change: transform;
-}
-
-.splat-look-zone {
-  position: absolute;
-  top: 64px;
-  right: 0;
-  bottom: 0;
-  width: 56%;
-  pointer-events: auto;
-  touch-action: none;
-}
-
-.splat-touch-cluster {
-  position: absolute;
-  right: max(14px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
-  width: 168px;
-  height: 168px;
-  pointer-events: none;
-}
-
-.splat-tbtn {
-  position: absolute;
-  pointer-events: auto;
-  touch-action: none;
-  border-radius: 999px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-weight: 900;
-  color: #ffffff;
-  border: 2px solid rgba(255, 255, 255, 0.26);
-  background: rgba(11, 14, 28, 0.74);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  transition: transform 90ms ease;
-}
-
-.splat-tbtn:active {
-  transform: scale(0.92);
-}
-
-.splat-tbtn-fire {
-  right: 4px;
-  bottom: 4px;
-  width: 82px;
-  height: 82px;
-  background: radial-gradient(circle at 35% 30%, #ff4b6e, #e11d48);
-  border-color: rgba(255, 255, 255, 0.65);
-  box-shadow: 0 0 24px rgba(255, 75, 110, 0.55);
-  font-size: 0.78rem;
-}
-
-.splat-tbtn-jump {
-  right: 98px;
-  bottom: 12px;
-  width: 58px;
-  height: 58px;
-  border-color: rgba(0, 242, 254, 0.65);
-  font-size: 0.64rem;
-}
-
-.splat-tbtn-bomb {
-  right: 82px;
-  bottom: 84px;
-  width: 56px;
-  height: 56px;
-  border-color: rgba(251, 191, 36, 0.7);
-  font-size: 0.64rem;
-}
-
-.splat-tbtn-reload {
-  right: 14px;
-  bottom: 98px;
-  width: 56px;
-  height: 56px;
-  border-color: rgba(148, 163, 184, 0.6);
-  font-size: 0.64rem;
-}
-
-/* Responsive compactness for narrow/mobile viewports */
-@media (max-width: 768px) {
+@media (max-width: 900px) {
+  .splat-mode-badge {
+    display: none;
+  }
   .splat-top-bar {
     gap: 8px;
     padding: 6px 10px;
   }
   .splat-team-score {
-    min-width: 56px;
+    min-width: 52px;
+  }
+  .splat-team-label {
+    display: none;
   }
   .splat-score-num {
     font-size: 1.05rem;
   }
   .splat-center-meta {
-    min-width: 84px;
+    min-width: 78px;
   }
-  .splat-minimap-canvas {
-    width: 108px;
-    height: 90px;
+  .splat-beacon-bar,
+  .splat-paint-bar {
+    width: 68px;
+  }
+  .splat-root:not(.splat-is-touch) .splat-minimap-canvas {
+    width: 92px;
+    height: 76px;
   }
   .splat-bottom-dock {
     bottom: max(8px, env(safe-area-inset-bottom));
@@ -714,7 +1182,7 @@
     gap: 6px;
   }
   .splat-hp-block {
-    min-width: 76px;
+    min-width: 72px;
   }
   .splat-weapon-slot {
     min-width: 52px;
@@ -722,24 +1190,58 @@
   }
 }
 
+/* ==========================================================================
+   KEYFRAMES
+   ========================================================================== */
+
 @keyframes splatPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.7; transform: scale(1.06); }
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.06);
+  }
 }
 
 @keyframes splatSlideIn {
-  from { opacity: 0; transform: translateX(14px); }
-  to { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 @keyframes splatHitPop {
-  0% { opacity: 1; transform: scale(0.72); }
-  45% { opacity: 1; transform: scale(1.15); }
-  100% { opacity: 0; transform: scale(1.3); }
+  0% {
+    opacity: 1;
+    transform: scale(0.72);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
 }
 
 @keyframes splatCountPop {
-  0% { opacity: 0; transform: scale(1.45); }
-  30% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0.92; transform: scale(0.96); }
+  0% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(0.96);
+  }
 }

@@ -9,6 +9,7 @@ import {
   Camera,
   Flame,
   Play,
+  Smartphone,
   Sparkles,
   Users,
   Zap,
@@ -98,27 +99,27 @@ function PaintballLauncherInner() {
   return (
     <div
       dir="rtl"
-      className="relative min-h-screen overflow-hidden bg-gradient-to-b from-[#141033] via-[#1c1130] to-[#0b0e1c] text-slate-100 flex flex-col"
+      className="relative min-h-[100dvh] w-full overflow-x-hidden bg-gradient-to-b from-[#141033] via-[#1c1130] to-[#0b0e1c] text-slate-100 flex flex-col"
     >
       {/* Neon Sunset Ambient Glows */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-28 right-1/4 h-80 w-80 rounded-full bg-cyan-400/20 blur-3xl"
+        className="pointer-events-none absolute -top-28 right-1/4 h-72 w-72 rounded-full bg-cyan-400/20 blur-3xl"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-1/4 h-96 w-96 rounded-full bg-rose-500/20 blur-3xl"
+        className="pointer-events-none absolute bottom-0 left-1/4 h-80 w-80 rounded-full bg-rose-500/20 blur-3xl"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/3 left-10 h-64 w-64 rounded-full bg-amber-400/15 blur-3xl"
+        className="pointer-events-none absolute top-1/3 left-4 h-56 w-56 rounded-full bg-amber-400/15 blur-3xl"
       />
 
-      {/* Top Bar */}
-      <header className="relative z-10 w-full max-w-4xl mx-auto px-4 pt-5 flex items-center justify-between">
+      {/* Top Safe-Area Bar */}
+      <header className="relative z-10 w-full max-w-4xl mx-auto px-3.5 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between gap-2">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-bold text-slate-200 transition-all"
+          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/15 text-xs font-bold text-slate-200 transition-all shrink-0"
         >
           <ArrowRight className="w-4 h-4 text-amber-300" />
           <span>الرجوع لـ JMA3A</span>
@@ -126,47 +127,50 @@ function PaintballLauncherInner() {
 
         <div
           dir="ltr"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[11px] font-black"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[10px] sm:text-[11px] font-black truncate"
         >
-          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-          <span>60 FPS • 3P / 1P • NO LAG</span>
+          <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span className="truncate">60 FPS • 3P / 1P • MOBILE</span>
         </div>
       </header>
 
       {/* Main Hero & Launch Cards */}
-      <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-4 py-8 flex flex-col items-center justify-center text-center">
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-amber-200 text-xs font-black mb-4">
-          <Flame className="w-4 h-4 text-rose-400" />
-          <span>Splat 3D: Medina Paintball • النسخة المطوّرة</span>
+      <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col items-center justify-center text-center">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-amber-200 text-[11px] sm:text-xs font-black mb-3">
+          <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span>Splat 3D: صباغة المدينة • تحكم لمس احترافي</span>
         </div>
 
-        <h1 className="text-4xl sm:text-5xl font-black tracking-tight text-white mb-3 leading-tight">
+        <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white mb-2.5 leading-tight">
           سبلات 3D:{" "}
           <span className="text-transparent bg-clip-text bg-gradient-to-l from-cyan-300 via-amber-300 to-rose-400">
             صباغة المدينة 🎨🔥
           </span>
         </h1>
 
-        <p className="text-sm sm:text-base text-slate-300 max-w-xl mb-7 leading-relaxed">
-          ساحة المدينة المغربية وقت الغروب بـ 60 FPS! بدّل بين منظور الكتف (3P) والمنظور الأول (1P)،
-          لوّح قنابل الصباغة، وسيطر على البرج المركزي مع صحابك أو ضد البوتات الذكية!
+        <p className="text-xs sm:text-base text-slate-300 max-w-xl mb-5 sm:mb-7 leading-relaxed px-1">
+          ساحة المدينة المغربية وقت الغروب بـ 60 FPS! صوّب وأطلق في نفس الوقت باللمس، بدّل بين
+          منظور الكتف (3P) والأول (1P)، وسيطر على البرج المركزي مع صحابك أو ضد البوتات!
         </p>
 
         {/* Feature Pills */}
-        <div className="flex flex-wrap items-center justify-center gap-2 mb-7 text-xs font-bold">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mb-5 sm:mb-7 text-[11px] sm:text-xs font-bold">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-cyan-400/35 text-cyan-200">
-            <Camera className="w-3.5 h-3.5" /> منظور 3P و 1P [V]
+            <Smartphone className="w-3.5 h-3.5" /> تصويب أثناء الإطلاق
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-sky-400/35 text-sky-200">
+            <Camera className="w-3.5 h-3.5" /> منظور 3P و 1P
           </span>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-amber-400/35 text-amber-200">
-            <Bot className="w-3.5 h-3.5" /> بوتات ذكية 3v3 فالحين
+            <Bot className="w-3.5 h-3.5" /> بوتات 3v3 ذكية
           </span>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-rose-400/35 text-rose-200">
-            <Zap className="w-3.5 h-3.5" /> 3 أسلحة + قنبلة ألوان
+            <Zap className="w-3.5 h-3.5" /> 3 أسلحة + قنبلة
           </span>
         </div>
 
         {/* Main Card */}
-        <div className="w-full max-w-xl rounded-3xl bg-[#0e1326]/85 backdrop-blur-xl border border-white/15 p-6 shadow-2xl space-y-4">
+        <div className="w-full max-w-xl rounded-3xl bg-[#0e1326]/85 backdrop-blur-xl border border-white/15 p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4">
           {/* Nickname */}
           <div className="text-right">
             <label className="block text-xs font-bold text-slate-300 mb-1.5">
@@ -178,7 +182,7 @@ function PaintballLauncherInner() {
               onChange={(e) => saveNickname(e.target.value)}
               maxLength={20}
               placeholder="مثال: سفيان، أمين، سارة..."
-              className="w-full px-4 py-3 rounded-2xl bg-white/5 border border-white/15 text-white text-sm font-bold placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-white/5 border border-white/15 text-white text-base sm:text-sm font-bold placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
             />
           </div>
 
@@ -186,26 +190,26 @@ function PaintballLauncherInner() {
           <button
             type="button"
             onClick={handleStartSolo}
-            className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 text-slate-950 font-black text-base shadow-xl shadow-cyan-500/25 hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2.5"
+            className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-xl shadow-cyan-500/25 hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2.5"
           >
-            <Play className="w-5 h-5 fill-slate-950" />
-            <span>العب دابا Solo ضد البوتات الذكية (3v3) ⚡</span>
+            <Play className="w-5 h-5 fill-slate-950 shrink-0" />
+            <span>العب دابا Solo ضد البوتات (3v3) ⚡</span>
           </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
             {/* Create Squad Room */}
             <button
               type="button"
               onClick={handleCreateSquadRoom}
               disabled={creatingRoom}
-              className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-orange-500 text-white font-black text-sm shadow-lg shadow-rose-500/20 hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+              className="w-full min-h-[50px] py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-orange-500 text-white font-black text-sm shadow-lg shadow-rose-500/20 hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              <Users className="w-4 h-4" />
-              <span>{creatingRoom ? "جاري الإنشاء..." : "إنشاء غرفة مع الصحاب (1–8)"}</span>
+              <Users className="w-4 h-4 shrink-0" />
+              <span>{creatingRoom ? "جاري الإنشاء..." : "غرفة مع الصحاب (1–8)"}</span>
             </button>
 
             {/* Join Room by Code */}
-            <form onSubmit={handleJoinRoom} className="flex gap-1.5">
+            <form onSubmit={handleJoinRoom} className="flex gap-2 w-full min-w-0">
               <input
                 type="text"
                 value={joinCode}
@@ -213,11 +217,11 @@ function PaintballLauncherInner() {
                 placeholder="كود الغرفة..."
                 maxLength={10}
                 dir="ltr"
-                className="flex-1 min-w-0 px-3 py-3 rounded-2xl bg-white/5 border border-white/15 text-white text-xs font-mono font-black tracking-wider text-center placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                className="flex-1 min-w-0 min-h-[50px] px-3 py-3 rounded-2xl bg-white/5 border border-white/15 text-white text-base sm:text-xs font-mono font-black tracking-wider text-center placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
               />
               <button
                 type="submit"
-                className="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-black text-xs shrink-0 transition-all"
+                className="min-h-[50px] min-w-[68px] px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/15 active:scale-95 border border-white/15 text-white font-black text-xs shrink-0 transition-all"
               >
                 دخول
               </button>
@@ -225,7 +229,7 @@ function PaintballLauncherInner() {
           </div>
 
           {errorMsg && (
-            <p className="text-xs font-bold text-rose-300 bg-rose-500/15 border border-rose-500/35 rounded-xl py-2 px-3">
+            <p className="text-xs font-bold text-rose-300 bg-rose-500/15 border border-rose-500/35 rounded-xl py-2.5 px-3">
               {errorMsg}
             </p>
           )}
@@ -239,7 +243,7 @@ export default function PaintballPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0d0b1e] flex items-center justify-center text-cyan-300 font-black">
+        <div className="min-h-[100dvh] bg-[#0d0b1e] flex items-center justify-center text-cyan-300 font-black">
           جاري تحميل سبلات 3D...
         </div>
       }

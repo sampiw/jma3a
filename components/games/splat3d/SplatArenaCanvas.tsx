@@ -70,6 +70,8 @@ import { SplatFxManager } from "./splatFx";
 
 export interface SplatClientSettings {
   mouseSensitivity: number; // default 1.0 (0.3 .. 2.5)
+  touchSensitivity?: number; // default 1.0 (0.25 .. 2.2)
+  aimAssist?: boolean; // default true on touch devices
   adsMultiplier: number; // default 0.55 (0.2 .. 1.0)
   quality: "auto" | "high" | "low";
   volume: number; // 0 .. 1
@@ -239,6 +241,30 @@ export interface SplatArenaCanvasProps {
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+// Mobile touch aiming & subtle CoD-Mobile-style aim-assist tuning
+const MOBILE_LOOK_MAX_DX_PX = 110;
+const MOBILE_LOOK_MAX_DY_PX = 90;
+const MOBILE_YAW_RAD_PER_PX = 0.0036;
+const MOBILE_PITCH_RAD_PER_PX = 0.0026;
+const MOBILE_MICRO_CURVE_MULT = 0.78; // < 6px steady micro-aim
+const MOBILE_FLICK_MAX_MULT = 1.38; // > 18px ramps up to 1.38x for fast 180s
+const MOBILE_LONGSHOT_ADS_DAMP = 0.55;
+const MOBILE_TOUCH_ACTIVE_WINDOW_MS = 280;
+const AIM_ASSIST_FRICTION_ANGLE_RAD = 0.11; // ~6.3 deg
+const AIM_ASSIST_FRICTION_MULT = 0.58;
+const AIM_ASSIST_TRACK_ANGLE_RAD = 0.085; // ~4.8 deg
+const AIM_ASSIST_TRACK_RATE = 3.2;
+const AIM_ASSIST_MAX_STEP_RAD = 0.012;
+const PORTRAIT_ASPECT_THRESHOLD = 0.85;
+const PORTRAIT_FOV_BONUS = 8;
+const PORTRAIT_MAX_FOV = 86;
+const PORTRAIT_TPS_BACK_BONUS = 0.35;
 
 function wrapAngle(a: number): number {
   let r = a;
@@ -558,6 +584,13 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       const rect = container.getBoundingClientRect();
       const initW = Math.max(1, Math.floor(rect.width || window.innerWidth));
       const initH = Math.max(1, Math.floor(rect.height || window.innerHeight));
+      const initAspect = initW / initH;
+      const initIsPortrait = initAspect < PORTRAIT_ASPECT_THRESHOLD;
+      const initFov = clamp(
+        clamp(initSettings.fov || 68, 58, 85) + (initIsPortrait ? PORTRAIT_FOV_BONUS : 0),
+        58,
+        PORTRAIT_MAX_FOV
+      );
       renderer.setSize(initW, initH, false);
       renderer.domElement.style.width = "100%";
       renderer.domElement.style.height = "100%";
@@ -570,8 +603,8 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       scene.background = new THREE.Color(0x141033);
 
       const camera = new THREE.PerspectiveCamera(
-        clamp(initSettings.fov || 68, 58, 85),
-        initW / initH,
+        initFov,
+        initAspect,
         0.08,
         360
       );
@@ -624,10 +657,10 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
 
       // Smooth spring-damped camera & auto-recovering recoil state
       let adsBlend = 0;
-      let currentFov = clamp(initSettings.fov || 68, 58, 85);
+      let currentFov = initFov;
       let currentEyeHeight = STAND_EYE_HEIGHT;
-      let currentArmDist = 3.35;
-      let currentRightOffset = 0.62;
+      let currentArmDist = 3.35 + (initIsPortrait ? PORTRAIT_TPS_BACK_BONUS : 0);
+      let currentRightOffset = initIsPortrait ? 0.56 : 0.62;
       let recoilPitchOffset = 0;
       let recoilYawOffset = 0;
       let cameraShake = 0;
@@ -637,6 +670,8 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       let deathPosX = 0;
       let deathPosY = 0;
       let deathPosZ = 0;
+      let camPosInitialized = false;
+      let lastTouchLookAt = -1e9;
 
       // Input states (cleared immediately on blur/pointer-lock exit)
       const keys = new Set<string>();
@@ -665,6 +700,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
         jumpQueued = false;
         pendingLookX = 0;
         pendingLookY = 0;
+        lastTouchLookAt = -1e9;
       };
 
       const resetAllWeapons = () => {
@@ -970,17 +1006,58 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       canvas.addEventListener("contextmenu", onContextMenu);
       canvas.addEventListener("wheel", onWheel, { passive: true });
 
-      // Crisp container ResizeObserver
-      const resizeObserver = new ResizeObserver((entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        const w = Math.max(1, Math.floor(entry.contentRect.width));
-        const h = Math.max(1, Math.floor(entry.contentRect.height));
+      // Crisp container ResizeObserver + mobile orientation / visualViewport sync
+      let lastViewportW = initW;
+      let lastViewportH = initH;
+      let orientationTimerId = 0;
+
+      const syncViewportSize = (explicitW?: number, explicitH?: number) => {
+        const curRect = container.getBoundingClientRect();
+        const w = Math.max(
+          1,
+          Math.floor(
+            explicitW ??
+              (curRect.width || window.visualViewport?.width || window.innerWidth)
+          )
+        );
+        const h = Math.max(
+          1,
+          Math.floor(
+            explicitH ??
+              (curRect.height || window.visualViewport?.height || window.innerHeight)
+          )
+        );
+        if (w === lastViewportW && h === lastViewportH) return;
+        lastViewportW = w;
+        lastViewportH = h;
+        renderer.setPixelRatio(getTargetDpr(activeQuality));
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
+      };
+
+      const onViewportResize = () => {
+        syncViewportSize();
+      };
+
+      const onOrientationChange = () => {
+        syncViewportSize();
+        if (orientationTimerId) window.clearTimeout(orientationTimerId);
+        orientationTimerId = window.setTimeout(() => {
+          orientationTimerId = 0;
+          syncViewportSize();
+        }, 180);
+      };
+
+      const resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        syncViewportSize(entry.contentRect.width, entry.contentRect.height);
       });
       resizeObserver.observe(container);
+      window.addEventListener("resize", onViewportResize);
+      window.addEventListener("orientationchange", onOrientationChange);
+      window.visualViewport?.addEventListener("resize", onViewportResize);
 
       // ---------------------------------------------------------------------
       // 5. Accurate Aim Convergence Firing Helper
@@ -1436,18 +1513,161 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           jumpQueued = true;
         }
 
-        // Consume mobile look deltas
-        if (Math.abs(mobile.lookDeltaX) > 1e-5 || Math.abs(mobile.lookDeltaY) > 1e-5) {
+        // Locate local unit in netBridge.unitsRef before mobile aim & aim-assist evaluation
+        const units = bridge.unitsRef.current;
+        const localUnit = units.find((u) => u.id === pid) ?? null;
+
+        // Consume mobile touch look deltas with clamped pixel deltas, precision curve & smart aim-assist
+        const rawMobDx = clamp(mobile.lookDeltaX, -MOBILE_LOOK_MAX_DX_PX, MOBILE_LOOK_MAX_DX_PX);
+        const rawMobDy = clamp(mobile.lookDeltaY, -MOBILE_LOOK_MAX_DY_PX, MOBILE_LOOK_MAX_DY_PX);
+        mobile.lookDeltaX = 0;
+        mobile.lookDeltaY = 0;
+
+        const hasTouchLook = Math.abs(rawMobDx) > 1e-4 || Math.abs(rawMobDy) > 1e-4;
+        if (hasTouchLook) {
+          lastTouchLookAt = nowMs;
+        }
+        const touchLookingRecently = nowMs - lastTouchLookAt <= MOBILE_TOUCH_ACTIVE_WINDOW_MS;
+
+        // Smart Mobile Aim-Assist target evaluation (ONLY when aimAssist enabled + actively using touch look or mobile fire)
+        let assistFrictionMult = 1.0;
+        let bestAssistAng = Infinity;
+        let bestAssistTargetYaw = 0;
+        let bestAssistTargetPitch = 0;
+        let bestAssistYawErr = 0;
+        let bestAssistPitchErr = 0;
+
+        const aimAssistActive =
+          (curSettings.aimAssist ?? true) &&
+          !pointerLocked &&
+          bridge.matchStatus === "playing" &&
+          Boolean(localUnit?.alive) &&
+          (mobile.fireHeld || touchLookingRecently);
+
+        if (aimAssistActive && localUnit) {
+          const localEyeY = localUnit.y + getUnitEyeHeight(localUnit.stance);
+          const aimOrigX = camPosInitialized ? _camPos.x : localUnit.x;
+          const aimOrigY = camPosInitialized ? _camPos.y : localEyeY;
+          const aimOrigZ = camPosInitialized ? _camPos.z : localUnit.z;
+          const lookDir = yawPitchToDir(localYaw, localPitch);
+          const maxAssistRange = WEAPONS[localWeapon].range * 0.85;
+
+          for (let i = 0; i < units.length; i++) {
+            const u = units[i];
+            if (!u.alive || u.id === pid || u.team === team) continue;
+
+            const chestY = u.y + (u.stance === "crouch" ? 0.68 : 1.12);
+            const distFromPlayer = Math.hypot(
+              u.x - localUnit.x,
+              chestY - localEyeY,
+              u.z - localUnit.z
+            );
+            if (distFromPlayer < 1.2 || distFromPlayer > maxAssistRange) continue;
+
+            const toX = u.x - aimOrigX;
+            const toY = chestY - aimOrigY;
+            const toZ = u.z - aimOrigZ;
+            const toLen = Math.hypot(toX, toY, toZ);
+            if (toLen < 0.5) continue;
+
+            const dot = (toX * lookDir.dx + toY * lookDir.dy + toZ * lookDir.dz) / toLen;
+            if (dot < 0.99) continue; // Quick reject outside ~8.1 deg before acos & LOS
+
+            const angErr = Math.acos(clamp(dot, -1, 1));
+            if (angErr >= AIM_ASSIST_FRICTION_ANGLE_RAD || angErr >= bestAssistAng) continue;
+
+            if (!hasLineOfSight(localUnit.x, localEyeY, localUnit.z, u.x, chestY, u.z)) {
+              continue;
+            }
+
+            const targetYaw = Math.atan2(-toX, -toZ);
+            const targetPitch = Math.atan2(toY, Math.hypot(toX, toZ));
+            bestAssistAng = angErr;
+            bestAssistTargetYaw = targetYaw;
+            bestAssistTargetPitch = targetPitch;
+            bestAssistYawErr = wrapAngle(targetYaw - localYaw);
+            bestAssistPitchErr = targetPitch - localPitch;
+          }
+
+          if (bestAssistAng < AIM_ASSIST_FRICTION_ANGLE_RAD) {
+            // Smoothly blend 0.58x slowdown across core target cone, feathering out near 0.11 rad edge
+            const edgeBlend = smoothstep(
+              AIM_ASSIST_TRACK_ANGLE_RAD,
+              AIM_ASSIST_FRICTION_ANGLE_RAD,
+              bestAssistAng
+            );
+            assistFrictionMult =
+              AIM_ASSIST_FRICTION_MULT + (1 - AIM_ASSIST_FRICTION_MULT) * edgeBlend;
+          }
+        }
+
+        let touchYawDelta = 0;
+        let touchPitchDelta = 0;
+        if (hasTouchLook) {
           const isAdsMob = adsHeld || mobile.adsHeld;
-          const mobSens =
-            clamp(curSettings.mouseSensitivity || 1.0, 0.3, 2.5) *
-            (isAdsMob ? clamp(curSettings.adsMultiplier || 0.55, 0.2, 1.0) : 1.0);
-          localYaw = wrapAngle(localYaw - mobile.lookDeltaX * mobSens);
-          localPitch = clamp(localPitch - mobile.lookDeltaY * mobSens, -1.35, 1.35);
-          pendingLookX += mobile.lookDeltaX * 0.6;
-          pendingLookY += mobile.lookDeltaY * 0.6;
-          mobile.lookDeltaX = 0;
-          mobile.lookDeltaY = 0;
+          const absDelta = Math.hypot(rawMobDx, rawMobDy);
+          // Smooth precision curve: 0.78x micro-aim (< 6px), 1.0x mid (~18px), up to 1.38x fast flicks
+          const microToMid = smoothstep(6, 18, absDelta);
+          const midToFlick = smoothstep(18, 44, absDelta);
+          const curveMult =
+            MOBILE_MICRO_CURVE_MULT +
+            (1.0 - MOBILE_MICRO_CURVE_MULT) * microToMid +
+            (MOBILE_FLICK_MAX_MULT - 1.0) * midToFlick;
+
+          const touchSens = clamp(
+            curSettings.touchSensitivity ?? curSettings.mouseSensitivity ?? 1.0,
+            0.25,
+            2.2
+          );
+          const adsMult = isAdsMob ? clamp(curSettings.adsMultiplier ?? 0.55, 0.2, 1.0) : 1.0;
+          const sniperDamp =
+            localWeapon === "LONGSHOT" && isAdsMob ? MOBILE_LONGSHOT_ADS_DAMP : 1.0;
+          const totalMult = curveMult * touchSens * adsMult * sniperDamp * assistFrictionMult;
+
+          touchYawDelta = -rawMobDx * MOBILE_YAW_RAD_PER_PX * totalMult;
+          touchPitchDelta = -rawMobDy * MOBILE_PITCH_RAD_PER_PX * totalMult;
+
+          localYaw = wrapAngle(localYaw + touchYawDelta);
+
+          // Pulling thumb down absorbs active recoil smoothly before pitching aim down
+          if (touchPitchDelta < 0 && recoilPitchOffset > 0) {
+            const absorbed = Math.min(recoilPitchOffset, -touchPitchDelta);
+            recoilPitchOffset -= absorbed;
+            const rem = touchPitchDelta + absorbed;
+            localPitch = clamp(localPitch + rem, -1.35, 1.35);
+          } else {
+            localPitch = clamp(localPitch + touchPitchDelta, -1.35, 1.35);
+          }
+
+          // Scale 1P viewmodel sway in radians (never raw pixels!) so gun never flies off-screen
+          pendingLookX += clamp(-touchYawDelta * 1.4, -0.25, 0.25);
+          pendingLookY += clamp(-touchPitchDelta * 1.4, -0.25, 0.25);
+        }
+
+        // Subtle Tracking Assist (ONLY while firing or actively swiping toward enemy inside 0.085 rad)
+        if (aimAssistActive && bestAssistAng < AIM_ASSIST_TRACK_ANGLE_RAD) {
+          const swipingTowardEnemy =
+            hasTouchLook &&
+            (touchYawDelta * bestAssistYawErr > 0 || touchPitchDelta * bestAssistPitchErr > 0);
+          if (mobile.fireHeld || swipingTowardEnemy) {
+            const remYawErr = wrapAngle(bestAssistTargetYaw - localYaw);
+            const remPitchErr = bestAssistTargetPitch - localPitch;
+            if (Math.hypot(remYawErr, remPitchErr) < AIM_ASSIST_TRACK_ANGLE_RAD) {
+              const trackAlpha = 1 - Math.exp(-AIM_ASSIST_TRACK_RATE * dt);
+              const assistYaw = clamp(
+                remYawErr * trackAlpha,
+                -AIM_ASSIST_MAX_STEP_RAD,
+                AIM_ASSIST_MAX_STEP_RAD
+              );
+              const assistPitch = clamp(
+                remPitchErr * trackAlpha,
+                -AIM_ASSIST_MAX_STEP_RAD * 0.75,
+                AIM_ASSIST_MAX_STEP_RAD * 0.75
+              );
+              localYaw = wrapAngle(localYaw + assistYaw);
+              localPitch = clamp(localPitch + assistPitch, -1.35, 1.35);
+            }
+          }
         }
 
         frameLookX = pendingLookX;
@@ -1461,10 +1681,6 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           reloadingUntil = 0;
           hudDirty = true;
         }
-
-        // Locate local unit in netBridge.unitsRef
-        const units = bridge.unitsRef.current;
-        const localUnit = units.find((u) => u.id === pid) ?? null;
 
         // Detect initial spawn or respawn transitions
         if (localUnit) {
@@ -1484,7 +1700,8 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             recoilPitchOffset = 0;
             recoilYawOffset = 0;
             resetAllWeapons();
-            currentArmDist = 3.35;
+            currentArmDist =
+              3.35 + (camera.aspect < PORTRAIT_ASPECT_THRESHOLD ? PORTRAIT_TPS_BACK_BONUS : 0);
             wasLocalAlive = true;
             hudDirty = true;
           } else if (wasLocalAlive && !localUnit.alive) {
@@ -1603,11 +1820,25 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
         const targetAds = isAdsNow && reloadingUntil <= epochNow ? 1 : 0;
         adsBlend += (targetAds - adsBlend) * (1 - Math.exp(-15 * dt));
 
-        // Smooth FOV transition (hip -> ADS weapon FOV + subtle sprint FOV boost)
-        const baseFov = clamp(curSettings.fov || 68, 58, 85);
-        const adsFov = WEAPONS[localWeapon].adsFov;
+        // Smooth FOV transition (hip -> ADS weapon FOV + subtle sprint FOV boost + portrait widening)
+        const isPortrait = camera.aspect < PORTRAIT_ASPECT_THRESHOLD;
+        const baseFov = clamp(
+          clamp(curSettings.fov || 68, 58, 85) + (isPortrait ? PORTRAIT_FOV_BONUS : 0),
+          58,
+          PORTRAIT_MAX_FOV
+        );
+        const adsFov = isPortrait
+          ? Math.min(
+              PORTRAIT_MAX_FOV,
+              WEAPONS[localWeapon].adsFov + (localWeapon === "LONGSHOT" ? 0 : 4)
+            )
+          : WEAPONS[localWeapon].adsFov;
         const sprintFovBonus = isSprintingNow && !isAdsNow ? 4.5 : 0;
-        const targetFov = baseFov + (adsFov - baseFov) * adsBlend + sprintFovBonus * (1 - adsBlend);
+        const targetFov = clamp(
+          baseFov + (adsFov - baseFov) * adsBlend + sprintFovBonus * (1 - adsBlend),
+          28,
+          PORTRAIT_MAX_FOV
+        );
         if (Math.abs(targetFov - currentFov) > 0.02) {
           currentFov += (targetFov - currentFov) * (1 - Math.exp(-14 * dt));
           camera.fov = currentFov;
@@ -1642,8 +1873,12 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             _fwd.set(dir.dx, dir.dy, dir.dz);
             _right.set(Math.cos(viewYaw), 0, -Math.sin(viewYaw));
 
-            const desiredRight = 0.62 + (0.48 - 0.62) * adsBlend;
-            const desiredBack = 3.35 + (2.15 - 3.35) * adsBlend;
+            const hipRight = isPortrait ? 0.56 : 0.62;
+            const adsRight = isPortrait ? 0.44 : 0.48;
+            const hipBack = 3.35 + (isPortrait ? PORTRAIT_TPS_BACK_BONUS : 0);
+            const adsBack = 2.15 + (isPortrait ? PORTRAIT_TPS_BACK_BONUS * 0.5 : 0);
+            const desiredRight = hipRight + (adsRight - hipRight) * adsBlend;
+            const desiredBack = hipBack + (adsBack - hipBack) * adsBlend;
 
             _pivotBase.set(localUnit.x, localUnit.y + currentEyeHeight + 0.08, localUnit.z);
 
@@ -1692,6 +1927,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
 
             camera.position.copy(_camPos);
             camera.rotation.set(viewPitch + shakePitch, viewYaw + shakeYaw, strafeRoll);
+            camPosInitialized = true;
           } else {
             // 1st-Person Eye Camera (also engages seamlessly when LONGSHOT sniper scope zooms in!)
             const bobY =
@@ -1701,6 +1937,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             _camPos.set(localUnit.x, localUnit.y + currentEyeHeight + bobY, localUnit.z);
             camera.position.copy(_camPos);
             camera.rotation.set(viewPitch + shakePitch, viewYaw + shakeYaw, strafeRoll);
+            camPosInitialized = true;
           }
         } else {
           // Smooth elevated spectator orbit while awaiting respawn or before initial spawn
@@ -2122,7 +2359,11 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       // ---------------------------------------------------------------------
       return () => {
         cancelAnimationFrame(rafId);
+        if (orientationTimerId) window.clearTimeout(orientationTimerId);
         resizeObserver.disconnect();
+        window.removeEventListener("resize", onViewportResize);
+        window.removeEventListener("orientationchange", onOrientationChange);
+        window.visualViewport?.removeEventListener("resize", onViewportResize);
         clearAllInputs();
 
         document.removeEventListener("pointerlockchange", onPointerLockChange);
