@@ -13,6 +13,7 @@ import { getGameDefinition } from "@/games";
 import { DEFAULT_DIIB_CARD_CHARACTERS, parseDiibCardsCharacters, type DiibCardsCharacters } from "@/games/diib-cards/characters";
 import { buildHumanCombatant, DEFAULT_CARBON_SETTINGS } from "@/games/carbon3d/engine";
 import { buildHumanRacer, DEFAULT_KSIDA_SETTINGS } from "@/games/ksida3d/engine";
+import { buildHumanTaxiDriver, DEFAULT_TAXI_SETTINGS } from "@/games/taxifare3d/engine";
 import { DEFAULT_SIMSAR_SETTINGS } from "@/games/simsar3d/engine";
 import { SIMSAR_TOKEN_ORDER, SIMSAR_TOKENS } from "@/games/simsar3d/types";
 import { realtimeHub } from "@/lib/realtime/pubsub";
@@ -301,7 +302,18 @@ export class RoomStore {
       room.status === "ACTIVE" &&
       room.players.filter((p) => p.status !== "LEFT").length < 6;
 
-    if (room.status !== "LOBBY" && !canHotJoinCarbon && !canHotJoinKsida && !canHotJoinSimsar) {
+    const canHotJoinTaxi =
+      room.selectedGameId === "taxifare3d" &&
+      room.status === "ACTIVE" &&
+      room.players.filter((p) => p.status !== "LEFT").length < 8;
+
+    if (
+      room.status !== "LOBBY" &&
+      !canHotJoinCarbon &&
+      !canHotJoinKsida &&
+      !canHotJoinSimsar &&
+      !canHotJoinTaxi
+    ) {
       return { success: false, error: "اللعبة بدات ديجا فهاد الغرفة!" };
     }
 
@@ -451,6 +463,34 @@ export class RoomStore {
           session.state.turnOrder.push(newPlayer.id);
         }
 
+        session.stateVersion = (session.stateVersion || 1) + 1;
+        await this.persistSession(session);
+      }
+    }
+
+    // Inject late-joining driver directly into an active Taxi Fare 3D Open-City match!
+    if (canHotJoinTaxi && room.activeSessionId) {
+      const session = await this.getSession(room.activeSessionId);
+      if (session && session.state && session.state.drivers) {
+        const settings = {
+          ...DEFAULT_TAXI_SETTINGS,
+          ...(session.state.settings || {}),
+        };
+        const activeIdx = room.players.filter((p) => p.status !== "LEFT").length - 1;
+        session.state.drivers[newPlayer.id] = buildHumanTaxiDriver(
+          newPlayer,
+          Math.max(0, activeIdx)
+        );
+        const humanTotal = Object.values(session.state.drivers).filter(
+          (u: any) => u && !u.isBot
+        ).length;
+        if (humanTotal >= 2 && !settings.botFill) {
+          for (const [did, unit] of Object.entries(session.state.drivers)) {
+            if ((unit as any)?.isBot) {
+              delete session.state.drivers[did];
+            }
+          }
+        }
         session.stateVersion = (session.stateVersion || 1) + 1;
         await this.persistSession(session);
       }

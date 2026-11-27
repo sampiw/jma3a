@@ -1,0 +1,1404 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Camera,
+  Crosshair,
+  Flame,
+  LogOut,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  Settings2,
+  Shield,
+  Sparkles,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import {
+  CameraPerspective,
+  SplatAction,
+  SplatGameState,
+  SplatHudSnapshot,
+  SplatKillFeedItem,
+  SplatSettings,
+  SplatTeam,
+  SplatWeaponId,
+  TEAM_COLORS,
+  WEAPON_ORDER,
+  WEAPONS,
+} from "@/games/splat3d/types";
+import { splatSound } from "./soundFx";
+import {
+  SplatArenaCanvas,
+  type SplatArenaCallbacks,
+  type SplatArenaHandle,
+  type SplatClientSettings,
+  type SplatMobileInputRef,
+} from "./SplatArenaCanvas";
+import { useSplatNet } from "./useSplatNet";
+import "./splatHud.css";
+
+const SETTINGS_STORAGE_KEY = "jma3a_splat3d_settings_v1";
+
+const DEFAULT_CLIENT_SETTINGS: SplatClientSettings = {
+  mouseSensitivity: 1.0,
+  adsMultiplier: 0.55,
+  quality: "auto",
+  volume: 0.85,
+  muted: false,
+  fov: 68,
+  azerty: false,
+};
+
+const WEAPON_SHORT_LABELS: Record<SplatWeaponId, { ar: string; en: string; key: string }> = {
+  MARKER: { ar: "رشاش", en: "Marker", key: "1" },
+  SPLATTER: { ar: "مزدوج", en: "Splatter", key: "2" },
+  LONGSHOT: { ar: "قناص", en: "Longshot", key: "3" },
+};
+
+export interface SplatGameViewProps {
+  mode: "solo" | "room";
+  // Room mode props (wired from /room/[code])
+  publicData?: Record<string, any>;
+  privateData?: Record<string, any>;
+  isHost?: boolean;
+  onAction?: (action: SplatAction) => Promise<void> | void;
+  players?: Array<{ id: string; nickname?: string; name?: string }>;
+  activePlayerId?: string;
+  roomCode?: string;
+  onRefresh?: () => void;
+  // Standalone solo / custom props
+  localPlayerId?: string;
+  localPlayerName?: string;
+  settings?: Partial<SplatSettings>;
+  onExit?: () => void;
+}
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r.toString().padStart(2, "0")}`;
+}
+
+function loadSavedSettings(): SplatClientSettings {
+  if (typeof window === "undefined") return DEFAULT_CLIENT_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_CLIENT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<SplatClientSettings>;
+    return {
+      mouseSensitivity:
+        typeof parsed.mouseSensitivity === "number"
+          ? Math.max(0.3, Math.min(2.5, parsed.mouseSensitivity))
+          : DEFAULT_CLIENT_SETTINGS.mouseSensitivity,
+      adsMultiplier:
+        typeof parsed.adsMultiplier === "number"
+          ? Math.max(0.2, Math.min(1.0, parsed.adsMultiplier))
+          : DEFAULT_CLIENT_SETTINGS.adsMultiplier,
+      quality:
+        parsed.quality === "high" || parsed.quality === "low" || parsed.quality === "auto"
+          ? parsed.quality
+          : "auto",
+      volume:
+        typeof parsed.volume === "number"
+          ? Math.max(0, Math.min(1, parsed.volume))
+          : DEFAULT_CLIENT_SETTINGS.volume,
+      muted: Boolean(parsed.muted),
+      fov:
+        typeof parsed.fov === "number"
+          ? Math.max(58, Math.min(85, parsed.fov))
+          : DEFAULT_CLIENT_SETTINGS.fov,
+      azerty: Boolean(parsed.azerty),
+    };
+  } catch {
+    return DEFAULT_CLIENT_SETTINGS;
+  }
+}
+
+export function SplatGameView({
+  mode,
+  publicData,
+  privateData,
+  isHost = true,
+  onAction,
+  players,
+  activePlayerId,
+  roomCode,
+  localPlayerId: localPlayerIdProp,
+  localPlayerName: localPlayerNameProp,
+  settings: matchSettingsOverride,
+  onExit,
+}: SplatGameViewProps) {
+  const localPlayerId = useMemo(
+    () =>
+      localPlayerIdProp ||
+      activePlayerId ||
+      (privateData?.myUnitId as string | undefined) ||
+      "solo_hero",
+    [localPlayerIdProp, activePlayerId, privateData?.myUnitId]
+  );
+
+  const roomPlayers = useMemo(() => {
+    if (!players || players.length === 0) return undefined;
+    return players.map((p) => ({
+      id: p.id,
+      name: p.nickname || p.name || "لاعب",
+    }));
+  }, [players]);
+
+  const localPlayerName = useMemo(() => {
+    if (localPlayerNameProp) return localPlayerNameProp;
+    const found = roomPlayers?.find((p) => p.id === localPlayerId);
+    if (found?.name) return found.name;
+    return "البطل";
+  }, [localPlayerNameProp, roomPlayers, localPlayerId]);
+
+  const initialState = useMemo<Partial<SplatGameState> | undefined>(() => {
+    if (!publicData) return undefined;
+    return publicData as Partial<SplatGameState>;
+  }, [publicData]);
+
+  // Client visual/audio/input settings (persisted in localStorage)
+  const [clientSettings, setClientSettings] = useState<SplatClientSettings>(
+    DEFAULT_CLIENT_SETTINGS
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pointerLocked, setPointerLocked] = useState(false);
+  const [perspective, setPerspective] = useState<CameraPerspective>("tps");
+  const [isAdsVisual, setIsAdsVisual] = useState(false);
+  const [isCrouchMobile, setIsCrouchMobile] = useState(false);
+
+  // Throttled HUD state driven by SplatArenaCanvas.callbacks.onHudUpdate
+  const [hud, setHud] = useState<SplatHudSnapshot | null>(null);
+  const [killFeed, setKillFeed] = useState<SplatKillFeedItem[]>([]);
+  const [hitmarker, setHitmarker] = useState<{
+    id: number;
+    kind: "hit" | "headshot" | "elim";
+  } | null>(null);
+  const [damageArc, setDamageArc] = useState<{
+    angleRad: number;
+    team: SplatTeam;
+    intensity: number;
+    at: number;
+  } | null>(null);
+
+  const arenaRef = useRef<SplatArenaHandle | null>(null);
+  const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const joyKnobRef = useRef<HTMLDivElement | null>(null);
+  const joyPointerIdRef = useRef<number | null>(null);
+  const joyOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const lookPointerIdRef = useRef<number | null>(null);
+  const lookLastRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const lastReloadTapRef = useRef<number>(0);
+  const jumpHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpHeldLongRef = useRef<boolean>(false);
+
+  const mobileInputRef = useRef<SplatMobileInputRef>({
+    moveX: 0,
+    moveZ: 0,
+    lookDeltaX: 0,
+    lookDeltaY: 0,
+    fireHeld: false,
+    adsHeld: false,
+    sprintHeld: false,
+    crouchHeld: false,
+    jumpQueued: false,
+    reloadQueued: false,
+    bombQueued: false,
+    swapWeaponQueued: null,
+  });
+
+  // Load saved settings & detect touch device once on mount
+  useEffect(() => {
+    const saved = loadSavedSettings();
+    setClientSettings(saved);
+    splatSound.setVolume(saved.volume);
+    splatSound.setMuted(saved.muted);
+
+    const coarse = Boolean(
+      window.matchMedia?.("(pointer: coarse)").matches ||
+        (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerWidth <= 1024)
+    );
+    setIsTouchDevice(coarse);
+
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+    };
+  }, []);
+
+  // Track right-mouse button ADS visually so crosshair tightens & Longshot scope shows cleanly
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button === 2 && document.pointerLockElement) setIsAdsVisual(true);
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 2) setIsAdsVisual(false);
+    };
+    const onBlur = () => setIsAdsVisual(false);
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mouseup", onMouseUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mouseup", onMouseUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  // Auto-fade damage indicator & hitmarker cleanly
+  useEffect(() => {
+    if (!damageArc) return;
+    const t = setTimeout(() => setDamageArc(null), 650);
+    return () => clearTimeout(t);
+  }, [damageArc]);
+
+  useEffect(() => {
+    if (!hitmarker) return;
+    const t = setTimeout(() => setHitmarker(null), 220);
+    return () => clearTimeout(t);
+  }, [hitmarker]);
+
+  const updateSettings = useCallback((patch: Partial<SplatClientSettings>) => {
+    setClientSettings((prev) => {
+      const next = { ...prev, ...patch };
+      splatSound.setVolume(next.volume);
+      splatSound.setMuted(next.muted);
+      try {
+        window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const netBridge = useSplatNet({
+    mode,
+    roomCode,
+    localPlayerId,
+    localPlayerName,
+    isHost: mode === "solo" ? true : isHost,
+    roomPlayers,
+    initialState,
+    settings: matchSettingsOverride,
+    onRoomAction: onAction,
+  });
+
+  const localTeam: SplatTeam = useMemo(() => {
+    const fromHud = hud?.localUnit?.team;
+    if (fromHud) return fromHud;
+    const fromBridge = netBridge.unitsRef.current.find((u) => u.id === localPlayerId)?.team;
+    return fromBridge ?? "cyan";
+  }, [hud?.localUnit?.team, netBridge.unitsRef, localPlayerId]);
+
+  const lastVictorySoundMatchRef = useRef<boolean>(false);
+
+  const callbacks = useMemo<SplatArenaCallbacks>(
+    () => ({
+      onHudUpdate(snapshot) {
+        setHud(snapshot);
+        if (snapshot.phase === "GAME_OVER" && !lastVictorySoundMatchRef.current) {
+          lastVictorySoundMatchRef.current = true;
+          const myTeam = snapshot.localUnit?.team ?? "cyan";
+          splatSound.playVictory(snapshot.winnerTeam === myTeam);
+        } else if (snapshot.phase !== "GAME_OVER") {
+          lastVictorySoundMatchRef.current = false;
+        }
+      },
+      onKillFeed(item) {
+        setKillFeed((prev) => [item, ...prev.filter((k) => k.id !== item.id)].slice(0, 4));
+      },
+      onDamageIndicator(angleRad, team, intensity) {
+        setDamageArc({ angleRad, team, intensity: Math.min(1, Math.max(0.35, intensity)), at: Date.now() });
+      },
+      onHitmarker(kind) {
+        setHitmarker({ id: Date.now() + Math.random(), kind });
+      },
+      onPointerLockChange(locked) {
+        setPointerLocked(locked);
+        if (!locked) setIsAdsVisual(false);
+      },
+      onPerspectiveChange(p) {
+        setPerspective(p);
+      },
+    }),
+    []
+  );
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.();
+      } else {
+        await document.exitFullscreen?.();
+      }
+    } catch {}
+  };
+
+  const handleTogglePerspective = () => {
+    splatSound.unlock();
+    const next = arenaRef.current?.togglePerspective();
+    if (next) setPerspective(next);
+  };
+
+  const handleRematch = () => {
+    splatSound.unlock();
+    setKillFeed([]);
+    setDamageArc(null);
+    arenaRef.current?.restartMatch();
+    netBridge.requestRematch();
+  };
+
+  // --- ZERO-RERENDER MOBILE VIRTUAL JOYSTICK HANDLERS ---
+  const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    splatSound.unlock();
+    if (joyPointerIdRef.current !== null) return;
+    joyPointerIdRef.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    joyOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    updateJoyFromClient(e.clientX, e.clientY);
+  };
+
+  const updateJoyFromClient = (clientX: number, clientY: number) => {
+    const maxRadius = 46;
+    const dx = clientX - joyOriginRef.current.x;
+    const dy = clientY - joyOriginRef.current.y;
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(maxRadius, dist);
+    const nx = dist > 1 ? (dx / dist) * (clampedDist / maxRadius) : 0;
+    const ny = dist > 1 ? (dy / dist) * (clampedDist / maxRadius) : 0;
+
+    mobileInputRef.current.moveX = nx;
+    mobileInputRef.current.moveZ = -ny; // up on joystick = forward (+1)
+    mobileInputRef.current.sprintHeld = clampedDist > maxRadius * 0.85 && ny < -0.5;
+
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = `translate3d(${nx * maxRadius}px, ${ny * maxRadius}px, 0)`;
+    }
+  };
+
+  const handleJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (joyPointerIdRef.current !== e.pointerId) return;
+    updateJoyFromClient(e.clientX, e.clientY);
+  };
+
+  const handleJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (joyPointerIdRef.current !== e.pointerId) return;
+    joyPointerIdRef.current = null;
+    mobileInputRef.current.moveX = 0;
+    mobileInputRef.current.moveZ = 0;
+    mobileInputRef.current.sprintHeld = false;
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = "translate3d(0px, 0px, 0)";
+    }
+  };
+
+  // --- ZERO-RERENDER MOBILE RIGHT TOUCH-LOOK SURFACE ---
+  const handleLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    splatSound.unlock();
+    if (lookPointerIdRef.current !== null) return;
+    lookPointerIdRef.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    lookLastRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleLookMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerIdRef.current !== e.pointerId) return;
+    const dx = e.clientX - lookLastRef.current.x;
+    const dy = e.clientY - lookLastRef.current.y;
+    lookLastRef.current = { x: e.clientX, y: e.clientY };
+    mobileInputRef.current.lookDeltaX += dx;
+    mobileInputRef.current.lookDeltaY += dy;
+  };
+
+  const handleLookUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerIdRef.current !== e.pointerId) return;
+    lookPointerIdRef.current = null;
+  };
+
+  // Derived HUD values
+  const matchStatus = netBridge.matchStatus;
+  const countdownSec = netBridge.countdownSec;
+  const cyanScore = hud?.teamScores.cyan ?? netBridge.cyanScore;
+  const coralScore = hud?.teamScores.coral ?? netBridge.coralScore;
+  const targetScore = hud?.targetScore ?? netBridge.targetScore ?? 60;
+  const remainingSec = hud?.remainingSec ?? netBridge.timeRemainingSec;
+  const rawPaintCyan = hud?.paintCoverage.cyan ?? 0;
+  const rawPaintCoral = hud?.paintCoverage.coral ?? 0;
+  const paintScale = rawPaintCyan <= 1.01 && rawPaintCoral <= 1.01 ? 100 : 1;
+  const paintCyan = Math.round(rawPaintCyan * paintScale);
+  const paintCoral = Math.round(rawPaintCoral * paintScale);
+  const beaconOwner = hud?.beaconOwner ?? netBridge.beaconOwner;
+  const beaconProgress = hud?.beaconProgress ?? netBridge.beaconProgress;
+  const beaconContested = netBridge.beaconContested;
+
+  const localUnit = hud?.localUnit ?? null;
+  const hp = Math.max(0, Math.round(localUnit?.hp ?? 100));
+  const maxHp = localUnit?.maxHp ?? 100;
+  const activeWeapon: SplatWeaponId = localUnit?.weapon ?? "MARKER";
+  const activeWeaponSpec = WEAPONS[activeWeapon];
+  const ammo = localUnit?.ammo ?? activeWeaponSpec.mag;
+  const isReloading = Boolean(hud?.isReloading);
+  const reloadProgress = hud?.reloadProgress ?? 0;
+  // SplatArenaCanvas reports bombCooldownFrac as 0 when ready and 1 when just thrown
+  const bombFrac = 1 - Math.max(0, Math.min(1, hud?.bombCooldownFrac ?? 0));
+  const spawnShieldMs = hud?.spawnShieldRemainingMs ?? 0;
+
+  const isAlive = localUnit ? localUnit.alive : true;
+  const respawnSec =
+    !isAlive && localUnit && localUnit.respawnAt > 0
+      ? Math.max(1, Math.ceil((localUnit.respawnAt - Date.now()) / 1000))
+      : 0;
+  const lastAttackerName = useMemo(() => {
+    if (!localUnit?.lastAttackerId || !hud?.units) return null;
+    return hud.units.find((u) => u.id === localUnit.lastAttackerId)?.name ?? null;
+  }, [localUnit?.lastAttackerId, hud?.units]);
+
+  const isLongshotScope = isAdsVisual && activeWeapon === "LONGSHOT" && isAlive && matchStatus === "playing";
+  const moveSpeed = localUnit ? Math.hypot(localUnit.vx, localUnit.vz) : 0;
+  const crosshairGap = isAdsVisual ? 5 : Math.min(18, 9 + moveSpeed * 0.75);
+
+  const beaconNorm = Math.max(-1, Math.min(1, Math.abs(beaconProgress) > 1.05 ? beaconProgress / 100 : beaconProgress));
+  const beaconFillPct = Math.abs(beaconNorm) * 50;
+  const beaconColor = beaconContested
+    ? "#fbbf24"
+    : beaconOwner === "cyan" || beaconNorm > 0.05
+    ? "#00f2fe"
+    : beaconOwner === "coral" || beaconNorm < -0.05
+    ? "#ff4b6e"
+    : "#94a3b8";
+
+  const sortedLeaderboard = useMemo(() => {
+    const list = hud?.units ?? netBridge.unitsRef.current;
+    return [...list].sort((a, b) => b.score - a.score || b.tags - a.tags || b.paintScore - a.paintScore);
+  }, [hud?.units, netBridge.unitsRef]);
+
+  const winnerTeam =
+    hud?.winnerTeam ??
+    (cyanScore > coralScore ? "cyan" : coralScore > cyanScore ? "coral" : "draw");
+  const mvp = sortedLeaderboard[0] ?? null;
+
+  const visibleKillFeed = killFeed.length > 0 ? killFeed : (hud?.killFeed ?? []).slice(0, 4);
+
+  return (
+    <div className="splat-root" dir="rtl">
+      {/* 3D WebGL Medina Arena Canvas */}
+      <div className="splat-canvas-host">
+        <SplatArenaCanvas
+          ref={arenaRef}
+          localPlayerId={localPlayerId}
+          localPlayerName={localPlayerName}
+          localTeam={localTeam}
+          netBridge={netBridge}
+          settings={clientSettings}
+          mobileInputRef={mobileInputRef}
+          minimapCanvasRef={minimapCanvasRef}
+          callbacks={callbacks}
+        />
+      </div>
+
+      {/* Team-Colored Paint-Splatter Damage Edge Vignette */}
+      <div
+        className="splat-damage-vignette"
+        style={{
+          opacity: damageArc ? damageArc.intensity * 0.78 : 0,
+          background:
+            damageArc?.team === "cyan"
+              ? "radial-gradient(circle at center, transparent 48%, rgba(0, 242, 254, 0.55) 86%, rgba(14, 165, 233, 0.85) 100%)"
+              : "radial-gradient(circle at center, transparent 48%, rgba(255, 75, 110, 0.58) 86%, rgba(225, 29, 72, 0.88) 100%)",
+        }}
+      />
+
+      {/* TOP-LEFT: Mode/Room Badge + Mute + Fullscreen + Settings + Exit */}
+      <div className="splat-top-left" dir="ltr">
+        {onExit && (
+          <button
+            type="button"
+            onClick={onExit}
+            className="splat-icon-btn splat-glass"
+            title="خروج / رجوع"
+          >
+            <LogOut className="w-4 h-4 text-rose-300" />
+          </button>
+        )}
+        <div className="splat-icon-btn splat-glass" style={{ cursor: "default" }}>
+          <span className="text-[11px] font-black text-cyan-300">
+            {mode === "room" && roomCode ? `ROOM ${roomCode}` : "SOLO 3v3"}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => updateSettings({ muted: !clientSettings.muted })}
+          className="splat-icon-btn splat-glass"
+          title={clientSettings.muted ? "تشغيل الصوت" : "كتم الصوت"}
+        >
+          {clientSettings.muted ? (
+            <VolumeX className="w-4 h-4 text-rose-400" />
+          ) : (
+            <Volume2 className="w-4 h-4 text-amber-300" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          className="splat-icon-btn splat-glass"
+          title="ملء الشاشة"
+        >
+          {isFullscreen ? (
+            <Minimize2 className="w-4 h-4 text-cyan-300" />
+          ) : (
+            <Maximize2 className="w-4 h-4 text-cyan-300" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (document.pointerLockElement) document.exitPointerLock?.();
+            setSettingsOpen(true);
+          }}
+          className="splat-icon-btn splat-glass"
+          title="الإعدادات"
+        >
+          <Settings2 className="w-4 h-4 text-amber-300" />
+        </button>
+        {isTouchDevice && (
+          <button
+            type="button"
+            onClick={handleTogglePerspective}
+            className={`splat-cam-pill ${perspective === "fps" ? "splat-cam-pill-fps" : ""}`}
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span>{perspective === "tps" ? "3P" : "1P"}</span>
+          </button>
+        )}
+      </div>
+
+      {/* TOP CENTER: Scoreboard + Timer + Beacon + Paint Coverage */}
+      <div className="splat-top-bar splat-glass" dir="ltr">
+        {/* Cyan Team */}
+        <div className="splat-team-score">
+          <div className="splat-team-score-row">
+            <span className="splat-score-num splat-score-cyan">{cyanScore}</span>
+            <span className="splat-team-label text-cyan-200">
+              {localTeam === "cyan" ? "السماوي ★" : "السماوي"}
+            </span>
+          </div>
+          <div className="splat-progress-track">
+            <div
+              className="splat-progress-fill-cyan"
+              style={{ width: `${Math.min(100, (cyanScore / Math.max(1, targetScore)) * 100)}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Center Timer + Beacon + Paint % */}
+        <div className="splat-center-meta">
+          <div className={`splat-timer ${remainingSec <= 20 ? "splat-timer-urgent" : ""}`}>
+            {formatClock(remainingSec)}
+          </div>
+          <div className="splat-beacon-pill" style={{ borderColor: `${beaconColor}88`, color: beaconColor }}>
+            <span>
+              {beaconContested
+                ? "⚔️ صراع البرج"
+                : beaconOwner === "cyan"
+                ? "⚡ برج السماوي"
+                : beaconOwner === "coral"
+                ? "🔥 برج المرجاني"
+                : "◈ البرج محايد"}
+            </span>
+          </div>
+          <div className="splat-beacon-bar">
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                left: beaconNorm >= 0 ? "50%" : `${50 - beaconFillPct}%`,
+                width: `${beaconFillPct}%`,
+                background: beaconColor,
+                transition: "width 120ms linear, left 120ms linear",
+              }}
+            />
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-slate-300">
+            <span className="text-cyan-300">{paintCyan}%</span>
+            <div className="splat-paint-bar">
+              <div style={{ width: `${paintCyan}%`, background: "#00f2fe" }} />
+              <div style={{ flex: 1 }} />
+              <div style={{ width: `${paintCoral}%`, background: "#ff4b6e" }} />
+            </div>
+            <span className="text-rose-300">{paintCoral}%</span>
+          </div>
+        </div>
+
+        {/* Coral Team */}
+        <div className="splat-team-score">
+          <div className="splat-team-score-row">
+            <span className="splat-team-label text-rose-200">
+              {localTeam === "coral" ? "★ المرجاني" : "المرجاني"}
+            </span>
+            <span className="splat-score-num splat-score-coral">{coralScore}</span>
+          </div>
+          <div className="splat-progress-track">
+            <div
+              className="splat-progress-fill-coral"
+              style={{ width: `${Math.min(100, (coralScore / Math.max(1, targetScore)) * 100)}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* TOP-RIGHT: Live 2D Minimap + Killfeed */}
+      <div className="splat-top-right">
+        <div className="splat-minimap-frame splat-glass">
+          <canvas
+            ref={minimapCanvasRef}
+            width={156}
+            height={130}
+            className="splat-minimap-canvas"
+          />
+        </div>
+
+        <div className="splat-killfeed" dir="rtl">
+          {visibleKillFeed.slice(0, 4).map((kf) => (
+            <div key={kf.id} className="splat-kill-item splat-glass">
+              <span
+                style={{
+                  color:
+                    kf.killerTeam === "cyan"
+                      ? TEAM_COLORS.cyan.primaryHex
+                      : TEAM_COLORS.coral.primaryHex,
+                }}
+              >
+                {kf.killerName}
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-amber-300">
+                {kf.weapon === "PAINT_BOMB"
+                  ? "💣"
+                  : kf.weapon === "LONGSHOT"
+                  ? "🎯"
+                  : kf.weapon === "SPLATTER"
+                  ? "💥"
+                  : "🎨"}
+                {kf.isHeadshot ? " ★" : ""}
+              </span>
+              <span
+                style={{
+                  color:
+                    kf.victimTeam === "cyan"
+                      ? TEAM_COLORS.cyan.primaryHex
+                      : TEAM_COLORS.coral.primaryHex,
+                }}
+              >
+                {kf.victimName}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* CENTER RETICLE, SNIPER SCOPE, HITMARKER & DIRECTIONAL DAMAGE ARC */}
+      <div className="splat-reticle-layer">
+        {isLongshotScope ? (
+          <div className="splat-sniper-scope">
+            <div className="splat-sniper-ring">
+              <div className="splat-sniper-h" />
+              <div className="splat-sniper-v" />
+            </div>
+          </div>
+        ) : (
+          isAlive &&
+          matchStatus === "playing" && (
+            <div className="splat-crosshair">
+              <div className="splat-xhair-dot" />
+              <div
+                className="splat-xhair-arm splat-xhair-top"
+                style={{ transform: `translateY(-${crosshairGap}px)` }}
+              />
+              <div
+                className="splat-xhair-arm splat-xhair-bottom"
+                style={{ transform: `translateY(${crosshairGap}px)` }}
+              />
+              <div
+                className="splat-xhair-arm splat-xhair-left"
+                style={{ transform: `translateX(-${crosshairGap}px)` }}
+              />
+              <div
+                className="splat-xhair-arm splat-xhair-right"
+                style={{ transform: `translateX(${crosshairGap}px)` }}
+              />
+            </div>
+          )
+        )}
+
+        {/* Crisp Hitmarker */}
+        {hitmarker && (
+          <div key={hitmarker.id} className="splat-hitmarker">
+            {[45, 135, 225, 315].map((deg) => {
+              const color =
+                hitmarker.kind === "elim"
+                  ? "#ff4b6e"
+                  : hitmarker.kind === "headshot"
+                  ? "#fbbf24"
+                  : "#ffffff";
+              return (
+                <span
+                  key={deg}
+                  className="splat-hitmarker-line"
+                  style={{
+                    background: color,
+                    boxShadow: `0 0 8px ${color}`,
+                    transform: `translate(-50%, -50%) rotate(${deg}deg) translateX(${
+                      hitmarker.kind === "headshot" ? 9 : 7
+                    }px)`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* Directional Damage Indicator Arc */}
+        {damageArc && (
+          <div
+            className="splat-dmg-arc-wrap"
+            style={{
+              opacity: damageArc.intensity,
+              transform: `rotate(${damageArc.angleRad}rad)`,
+            }}
+          >
+            <svg viewBox="0 0 120 120" className="w-full h-full">
+              <path
+                d="M 32 16 A 50 50 0 0 1 88 16"
+                fill="none"
+                stroke={damageArc.team === "cyan" ? "#00f2fe" : "#ff4b6e"}
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        )}
+      </div>
+
+      {/* SPAWN SHIELD ACTIVE BADGE */}
+      {isAlive && spawnShieldMs > 0 && matchStatus === "playing" && (
+        <div className="splat-shield-badge splat-glass">
+          <Shield className="w-4 h-4 text-cyan-300" />
+          <span>🛡️ درع حماية</span>
+          <span className="font-mono text-xs text-white">
+            {(spawnShieldMs / 1000).toFixed(1)}s
+          </span>
+        </div>
+      )}
+
+      {/* BOTTOM WEAPON & STATUS DOCK */}
+      {matchStatus !== "ended" && (
+        <div className="splat-bottom-dock splat-glass" dir="ltr">
+          {/* HP Bar */}
+          <div className="splat-hp-block">
+            <div className="splat-hp-header">
+              <span className="text-slate-300">HP</span>
+              <span
+                className={
+                  hp <= 30 ? "text-rose-400 animate-pulse" : "text-cyan-300"
+                }
+              >
+                {hp} / {maxHp}
+              </span>
+            </div>
+            <div className="splat-hp-track">
+              <div
+                className="splat-hp-fill"
+                style={{
+                  width: `${Math.min(100, (hp / maxHp) * 100)}%`,
+                  background:
+                    hp <= 30
+                      ? "linear-gradient(90deg, #ff4b6e, #f43f5e)"
+                      : "linear-gradient(90deg, #0ea5e9, #00f2fe)",
+                }}
+              />
+            </div>
+          </div>
+
+          {/* 3 Weapon Slots */}
+          <div className="splat-weapons-row">
+            {WEAPON_ORDER.map((wId) => {
+              const active = activeWeapon === wId;
+              const lbl = WEAPON_SHORT_LABELS[wId];
+              return (
+                <button
+                  key={wId}
+                  type="button"
+                  onClick={() => arenaRef.current?.selectWeapon(wId)}
+                  className={`splat-weapon-slot ${active ? "splat-weapon-slot-active" : ""}`}
+                >
+                  <span className="text-[10px] font-black opacity-75">[{lbl.key}]</span>
+                  <span className="text-[11px] font-black leading-tight">{lbl.ar}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Ammo Counter & Visual Reload Bar */}
+          <div className="splat-ammo-block">
+            {isReloading ? (
+              <div className="w-full flex flex-col items-center gap-1">
+                <span className="text-[10px] font-black text-amber-300">تعمير...</span>
+                <div className="splat-progress-track">
+                  <div
+                    style={{
+                      width: `${Math.min(100, Math.round(reloadProgress * 100))}%`,
+                      height: "100%",
+                      background: "#fbbf24",
+                    }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="splat-ammo-num text-white">
+                  {ammo}
+                  <span className="text-xs font-bold text-slate-400">/{activeWeaponSpec.mag}</span>
+                </div>
+                <span className="text-[10px] font-bold text-slate-400">[R] تعمير</span>
+              </>
+            )}
+          </div>
+
+          {/* Paint Bomb [Q] Cooldown Ring */}
+          <button
+            type="button"
+            onClick={() => arenaRef.current?.triggerBomb()}
+            className={`splat-bomb-pill ${bombFrac >= 0.99 ? "splat-bomb-ready" : ""}`}
+            title="قنبلة الصباغة [Q]"
+          >
+            <svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 46 46">
+              <circle
+                cx="23"
+                cy="23"
+                r="19"
+                fill="none"
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="3"
+              />
+              <circle
+                cx="23"
+                cy="23"
+                r="19"
+                fill="none"
+                stroke={bombFrac >= 0.99 ? "#fbbf24" : "#00f2fe"}
+                strokeWidth="3"
+                strokeDasharray={119.38}
+                strokeDashoffset={119.38 * (1 - Math.max(0, Math.min(1, bombFrac)))}
+                strokeLinecap="round"
+              />
+            </svg>
+            <div className="relative flex flex-col items-center leading-none">
+              <Flame className="w-4 h-4 text-amber-300" />
+              <span className="text-[9px] font-black text-amber-100 mt-0.5">Q</span>
+            </div>
+          </button>
+
+          {/* 1-Tap 3P / 1P Camera Toggle Pill (Desktop) */}
+          {!isTouchDevice && (
+            <button
+              type="button"
+              onClick={handleTogglePerspective}
+              className={`splat-cam-pill ${perspective === "fps" ? "splat-cam-pill-fps" : ""}`}
+              title="تبديل المنظور [V]"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{perspective === "tps" ? "3P كتف [V]" : "1P أول [V]"}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* CLEAN 4-CONTROL MOBILE TOUCH UX (Touch/Coarse Devices Only) */}
+      {isTouchDevice && matchStatus === "playing" && !settingsOpen && (
+        <div className="splat-mobile-layer">
+          {/* Left Floating Virtual Joystick (Direct DOM transform — ZERO React setState!) */}
+          <div
+            className="splat-joy-zone"
+            onPointerDown={handleJoyDown}
+            onPointerMove={handleJoyMove}
+            onPointerUp={handleJoyUp}
+            onPointerCancel={handleJoyUp}
+          >
+            <div className="splat-joy-base">
+              <div ref={joyKnobRef} className="splat-joy-knob" />
+            </div>
+          </div>
+
+          {/* Right Touch-Look Surface */}
+          <div
+            className="splat-look-zone"
+            onPointerDown={handleLookDown}
+            onPointerMove={handleLookMove}
+            onPointerUp={handleLookUp}
+            onPointerCancel={handleLookUp}
+          />
+
+          {/* Strictly 4 Clean Ergonomic Thumb Buttons */}
+          <div className="splat-touch-cluster">
+            {/* 1. Large Fire Button */}
+            <button
+              type="button"
+              className="splat-tbtn splat-tbtn-fire"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                splatSound.unlock();
+                mobileInputRef.current.fireHeld = true;
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                mobileInputRef.current.fireHeld = false;
+              }}
+              onPointerCancel={() => {
+                mobileInputRef.current.fireHeld = false;
+              }}
+            >
+              <Crosshair className="w-7 h-7" />
+              <span>إطلاق</span>
+            </button>
+
+            {/* 2. Jump / Crouch Toggle Button (Tap = Jump, Hold = Crouch Toggle) */}
+            <button
+              type="button"
+              className="splat-tbtn splat-tbtn-jump"
+              style={
+                isCrouchMobile
+                  ? { background: "rgba(0, 242, 254, 0.35)", borderColor: "#00f2fe" }
+                  : undefined
+              }
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                splatSound.unlock();
+                jumpHeldLongRef.current = false;
+                jumpHoldTimerRef.current = setTimeout(() => {
+                  jumpHeldLongRef.current = true;
+                  const next = !mobileInputRef.current.crouchHeld;
+                  mobileInputRef.current.crouchHeld = next;
+                  setIsCrouchMobile(next);
+                }, 260);
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                if (jumpHoldTimerRef.current) {
+                  clearTimeout(jumpHoldTimerRef.current);
+                  jumpHoldTimerRef.current = null;
+                }
+                if (!jumpHeldLongRef.current) {
+                  if (mobileInputRef.current.crouchHeld) {
+                    mobileInputRef.current.crouchHeld = false;
+                    setIsCrouchMobile(false);
+                  } else {
+                    mobileInputRef.current.jumpQueued = true;
+                  }
+                }
+              }}
+            >
+              <span>{isCrouchMobile ? "انحناء" : "قفز"}</span>
+            </button>
+
+            {/* 3. Paint Bomb Button */}
+            <button
+              type="button"
+              className="splat-tbtn splat-tbtn-bomb"
+              style={{ opacity: bombFrac >= 0.99 ? 1 : 0.55 }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                splatSound.unlock();
+                mobileInputRef.current.bombQueued = true;
+              }}
+            >
+              <Flame className="w-4 h-4 text-amber-300" />
+              <span>قنبلة</span>
+            </button>
+
+            {/* 4. Reload / Swap Button (Tap = Reload, Double-tap = Next Weapon) */}
+            <button
+              type="button"
+              className="splat-tbtn splat-tbtn-reload"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                splatSound.unlock();
+                const now = Date.now();
+                if (now - lastReloadTapRef.current < 320) {
+                  mobileInputRef.current.swapWeaponQueued = "NEXT";
+                  lastReloadTapRef.current = 0;
+                } else {
+                  mobileInputRef.current.reloadQueued = true;
+                  lastReloadTapRef.current = now;
+                }
+              }}
+            >
+              <RotateCcw className="w-4 h-4 text-cyan-200" />
+              <span>تبديل</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3-2-1 PRE-MATCH COUNTDOWN BANNER */}
+      {matchStatus === "countdown" && (
+        <div className="splat-countdown-banner">
+          <div className="px-4 py-1.5 rounded-full splat-glass text-xs font-black text-amber-300 mb-3">
+            سبلات 3D: صباغة المدينة 🎨🔥 — استعد!
+          </div>
+          <div key={countdownSec} className="splat-countdown-digit">
+            {countdownSec}
+          </div>
+        </div>
+      )}
+
+      {/* 3s RESPAWN BANNER */}
+      {matchStatus === "playing" && !isAlive && (
+        <div className="splat-countdown-banner">
+          <div className="splat-glass rounded-3xl px-7 py-5 text-center border border-rose-400/50">
+            <p className="text-sm font-black text-rose-300 mb-1">
+              {lastAttackerName ? `تصبغتي من طرف ${lastAttackerName} 🎨💥` : "تم إقصاؤك 🎨💥"}
+            </p>
+            <p className="text-2xl font-black text-white">
+              جاري الإحياء خلال <span className="text-cyan-300">{respawnSec}</span> ث...
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* DESKTOP CLICK-TO-PLAY OVERLAY (Locks pointer cleanly WITHOUT firing!) */}
+      {!isTouchDevice && matchStatus === "playing" && !pointerLocked && !settingsOpen && (
+        <div
+          className="splat-overlay-backdrop"
+          style={{ cursor: "pointer" }}
+          onClick={() => {
+            splatSound.unlock();
+            arenaRef.current?.requestPointerLock();
+          }}
+        >
+          <div className="splat-glass rounded-3xl px-8 py-6 max-w-md w-full text-center border border-cyan-400/45 shadow-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-xs font-black mb-3">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>سبلات 3D: صباغة المدينة 🎨🔥</span>
+            </div>
+            <h2 className="text-2xl font-black text-white mb-2">انقر للتحكم واللعب</h2>
+            <p className="text-xs text-slate-300 leading-relaxed mb-4">
+              انقر للتحكم واللعب • <strong className="text-cyan-300">V</strong> للتبديل بين{" "}
+              <strong className="text-cyan-300">3P</strong> و{" "}
+              <strong className="text-amber-300">1P</strong> •{" "}
+              <strong className="text-rose-300">ESC</strong> للإعدادات
+            </p>
+            <div className="grid grid-cols-3 gap-2 text-[11px] font-bold text-slate-200 mb-4" dir="ltr">
+              <div className="rounded-xl bg-white/5 px-2 py-1.5 border border-white/10">
+                {clientSettings.azerty ? "ZQSD" : "WASD"} Move
+              </div>
+              <div className="rounded-xl bg-white/5 px-2 py-1.5 border border-white/10">
+                1/2/3 Weapons
+              </div>
+              <div className="rounded-xl bg-white/5 px-2 py-1.5 border border-white/10">
+                Q Paint Bomb
+              </div>
+            </div>
+            <span className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-black text-sm shadow-lg">
+              دخول للمعركة ⚡
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* VICTORY PODIUM OVERLAY */}
+      {matchStatus === "ended" && (
+        <div className="splat-overlay-backdrop">
+          <div className="splat-glass rounded-3xl p-6 max-w-lg w-full text-center border border-amber-400/50 shadow-2xl max-h-[90dvh] overflow-y-auto">
+            <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-amber-400/15 border border-amber-300/60 flex items-center justify-center">
+              <Trophy className="w-8 h-8 text-amber-300" />
+            </div>
+
+            <h2
+              className="text-2xl sm:text-3xl font-black mb-1"
+              style={{
+                color:
+                  winnerTeam === "cyan"
+                    ? "#00f2fe"
+                    : winnerTeam === "coral"
+                    ? "#ff4b6e"
+                    : "#fbbf24",
+              }}
+            >
+              {winnerTeam === "cyan"
+                ? "فاز الفريق السماوي! ⚡🎨"
+                : winnerTeam === "coral"
+                ? "فاز الفريق المرجاني! 🔥🎨"
+                : "تعادل ناري فـ المدينة! ✨🎨"}
+            </h2>
+
+            <div className="flex items-center justify-center gap-6 my-3" dir="ltr">
+              <div className="text-center">
+                <div className="text-3xl font-black splat-score-cyan">{cyanScore}</div>
+                <div className="text-[11px] font-bold text-cyan-200">
+                  Cyan • {paintCyan}% صباغة
+                </div>
+              </div>
+              <span className="text-slate-500 font-black text-xl">-</span>
+              <div className="text-center">
+                <div className="text-3xl font-black splat-score-coral">{coralScore}</div>
+                <div className="text-[11px] font-bold text-rose-200">
+                  Coral • {paintCoral}% صباغة
+                </div>
+              </div>
+            </div>
+
+            {mvp && (
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400/15 border border-amber-300/45 text-amber-200 text-xs font-black mb-4">
+                <span>👑 MVP: {mvp.name}</span>
+                <span>({mvp.tags} إقصاء • {mvp.score} نقطة)</span>
+              </div>
+            )}
+
+            {/* Leaderboard */}
+            <div className="space-y-1.5 mb-5 text-right">
+              {sortedLeaderboard.slice(0, 6).map((u, idx) => (
+                <div
+                  key={u.id}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-black text-amber-300 w-4">{idx + 1}.</span>
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{
+                        background:
+                          u.team === "cyan"
+                            ? TEAM_COLORS.cyan.primaryHex
+                            : TEAM_COLORS.coral.primaryHex,
+                      }}
+                    />
+                    <span className="font-bold text-white truncate">
+                      {u.name} {u.id === localPlayerId ? "(أنت)" : ""}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]" dir="ltr">
+                    <span className="text-emerald-300">{u.tags}T</span>
+                    <span className="text-rose-300">{u.deaths}D</span>
+                    <span className="font-black text-amber-300">{u.score} pts</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {(mode === "solo" || isHost) && (
+                <button
+                  type="button"
+                  onClick={handleRematch}
+                  className="flex-1 min-w-[160px] py-3 px-5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-400 text-slate-950 font-black text-sm shadow-lg hover:brightness-110 active:scale-95 transition-all"
+                >
+                  لعب جولة جديدة / Rematch 🔥
+                </button>
+              )}
+              {onExit && (
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="py-3 px-5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-sm"
+                >
+                  رجوع للقائمة
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SETTINGS MODAL / DRAWER */}
+      {settingsOpen && (
+        <div
+          className="splat-overlay-backdrop"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            className="splat-glass rounded-3xl p-6 max-w-md w-full text-right border border-cyan-400/40 shadow-2xl max-h-[88dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-black text-white flex items-center gap-2">
+                <Settings2 className="w-5 h-5 text-amber-300" />
+                <span>إعدادات سبلات 3D</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              {/* Mouse Sensitivity */}
+              <div>
+                <div className="flex justify-between font-bold mb-1">
+                  <span className="text-slate-200">حساسية الماوس (Sensitivity)</span>
+                  <span className="text-cyan-300 font-mono">
+                    {clientSettings.mouseSensitivity.toFixed(2)}x
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={2.5}
+                  step={0.05}
+                  value={clientSettings.mouseSensitivity}
+                  onChange={(e) =>
+                    updateSettings({ mouseSensitivity: parseFloat(e.target.value) })
+                  }
+                  className="w-full accent-cyan-400"
+                />
+              </div>
+
+              {/* ADS Multiplier */}
+              <div>
+                <div className="flex justify-between font-bold mb-1">
+                  <span className="text-slate-200">حساسية التصويب (ADS Multiplier)</span>
+                  <span className="text-cyan-300 font-mono">
+                    {Math.round(clientSettings.adsMultiplier * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1.0}
+                  step={0.05}
+                  value={clientSettings.adsMultiplier}
+                  onChange={(e) =>
+                    updateSettings({ adsMultiplier: parseFloat(e.target.value) })
+                  }
+                  className="w-full accent-amber-400"
+                />
+              </div>
+
+              {/* Graphics Quality */}
+              <div>
+                <span className="block font-bold text-slate-200 mb-1.5">
+                  جودة الغرافيك (Graphics Quality)
+                </span>
+                <div className="grid grid-cols-3 gap-2" dir="ltr">
+                  {(["auto", "high", "low"] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => updateSettings({ quality: q })}
+                      className={`py-2 rounded-xl font-black border text-xs uppercase transition-all ${
+                        clientSettings.quality === q
+                          ? "bg-cyan-500/25 border-cyan-400 text-cyan-200"
+                          : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Audio Volume + Mute */}
+              <div>
+                <div className="flex items-center justify-between font-bold mb-1">
+                  <span className="text-slate-200">مستوى الصوت (Audio)</span>
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ muted: !clientSettings.muted })}
+                    className={`px-2.5 py-0.5 rounded-lg font-black ${
+                      clientSettings.muted
+                        ? "bg-rose-500/25 text-rose-300"
+                        : "bg-emerald-500/20 text-emerald-300"
+                    }`}
+                  >
+                    {clientSettings.muted ? "مكتوم 🔇" : `${Math.round(clientSettings.volume * 100)}% 🔊`}
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={clientSettings.volume}
+                  onChange={(e) =>
+                    updateSettings({ volume: parseFloat(e.target.value), muted: false })
+                  }
+                  className="w-full accent-rose-400"
+                />
+              </div>
+
+              {/* AZERTY Toggle */}
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10">
+                <div>
+                  <span className="font-bold text-white block">لوحة المفاتيح الفرنسية (AZERTY)</span>
+                  <span className="text-[10px] text-slate-400">استعمال ZQSD بدل WASD</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ azerty: !clientSettings.azerty })}
+                  className={`px-3.5 py-1.5 rounded-xl font-black text-xs border transition-all ${
+                    clientSettings.azerty
+                      ? "bg-amber-500/25 border-amber-400 text-amber-200"
+                      : "bg-white/5 border-white/15 text-slate-300"
+                  }`}
+                >
+                  {clientSettings.azerty ? "ZQSD ✓" : "WASD"}
+                </button>
+              </div>
+
+              {/* Controls Legend */}
+              <div className="p-3 rounded-2xl bg-black/35 border border-white/10 space-y-1 text-[11px] text-slate-300">
+                <div className="font-black text-amber-300 mb-1">أزرار التحكم:</div>
+                <div className="flex justify-between">
+                  <span>الحركة / القفز / الانحناء / الجري</span>
+                  <span className="font-mono text-cyan-300" dir="ltr">
+                    {clientSettings.azerty ? "ZQSD" : "WASD"} • Space • C • Shift
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>إطلاق / تصويب (ADS)</span>
+                  <span className="font-mono text-cyan-300" dir="ltr">LMB • RMB</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>الأسلحة / التعمير / قنبلة الألوان</span>
+                  <span className="font-mono text-cyan-300" dir="ltr">1-2-3 • R • Q</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>تبديل منظور الكتف (3P) والأول (1P)</span>
+                  <span className="font-mono text-amber-300" dir="ltr">V</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                if (!isTouchDevice && matchStatus === "playing") {
+                  splatSound.unlock();
+                  arenaRef.current?.requestPointerLock();
+                }
+              }}
+              className="w-full mt-5 py-3 rounded-2xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-black text-sm shadow-lg"
+            >
+              حفظ والعودة للعب ⚡
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+export default SplatGameView;

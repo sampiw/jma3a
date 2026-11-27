@@ -8,12 +8,13 @@ import { PassThePhoneCurtain } from "@/components/PassThePhoneCurtain";
 import { DiibCardsGameView } from "@/components/games/DiibCardsGameView";
 import { DiibCardsCharacters } from "@/components/games/diib-cards/DiibCardsCharacters";
 import { DEFAULT_DIIB_CARD_CHARACTERS, DIIB_CARD_CHARACTERS, parseDiibCardsCharacters, requiredDiibCardsPlayers, type DiibCardsCharacters as Characters } from "@/games/diib-cards/characters";
+import { TaxiFare3DGameView } from "@/components/games/TaxiFare3DGameView";
 import dynamic from "next/dynamic";
 import { Simsar3DGameView } from "@/components/games/Simsar3DGameView";
 import { Ksida3DGameView } from "@/components/games/Ksida3DGameView";
 import { DibGameView } from "@/components/games/DibGameView";
 import { DibNightTimer } from "@/components/games/DibNightTimer";
-import { Carbon3DGameView } from "@/components/games/Carbon3DGameView";
+import { SplatGameView } from "@/components/games/splat3d/SplatGameView";
 import { Dib3DGameView } from "@/components/games/Dib3DGameView";
 import { GhammadaGameView } from "@/components/games/GhammadaGameView";
 import { IntrusGameView } from "@/components/games/IntrusGameView";
@@ -49,6 +50,7 @@ const MoulGame = dynamic(() => import("@/components/games/simsar3d/MoulGame"), {
 
 // Active flagship games: SIMSAR ROYALE 3D, KSIDA ROYAL 3D, DIIB CARDS, PROTOCOL CARBON 3D, DIB 3D, Ghammada 3D & Classic DIB
 const ACTIVE_GAMES: GameId[] = [
+  "taxifare3d",
   "simsar3d",
   "ksida3d",
   "diib-cards",
@@ -59,10 +61,11 @@ const ACTIVE_GAMES: GameId[] = [
 ];
 
 const GAME_NAMES: Record<GameId, string> = {
+  taxifare3d: "طاكسي مهبول 3D: حرب الكليان 🚕🙋‍♂️💸",
   simsar3d: "سمسار رويال 3D: إمبراطورية الهمزة 🎲🏨💸",
   ksida3d: "كسيدة رويال 3D: حرب الطاكسيات 🚕💥🩴",
   "diib-cards": "DIIB CARDS: كوارط الذيب 🃏👑",
-  carbon3d: "عملية الأطلس 3D: فرقة النخبة 🪖🔥",
+  carbon3d: "سبلات 3D: صباغة المدينة 🎨🔥",
   dib3d: "الذيب 3D: الدرب المظلم 🐺🔪",
   ghammada: "غمّيضة 3D (Prop Hunt) 📦🔨",
   dib: "الذيب الكلاسيكي (DIB) 🐺",
@@ -400,7 +403,8 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
       action.type === "NIGHT_TIMER_EXPIRED" ||
       action.type === "BOT_STEP" ||
       action.type === "FINALIZE_AUCTION" ||
-      action.type === "FINALIZE_MINIGAME";
+      action.type === "FINALIZE_MINIGAME" ||
+      action.type === "SYNC_CHECKPOINT";
     if (!isSilentAutoTick) sound.playCardFlip();
     const actorId = targetPlayerId || activeLocalPlayerId || gameState?.player?.id;
     try {
@@ -698,22 +702,73 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                 </button>
               </div>
 
-              {/* Carbon 3D Quick Mode Selector in Lobby */}
+              {/* Splat 3D: Medina Paintball Quick Mode Selector in Lobby */}
               {room.selectedGameId === "carbon3d" && (
                 <div className="mt-4 pt-3.5 border-t border-jma3a-border/50">
                   <span className="text-[11px] text-cyan-300 font-bold block mb-2">
-                    طور المعركة (1 حتى 8 لاعبين بالويفي أو فردي مع البوتات):
+                    طور سبلات 3D (1 حتى 8 لاعبين بالويفي مع تعويض تلقائي بالبوتات الذكية 3v3):
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: "BEACON_BLITZ", label: "السيطرة على البرج ⚡" },
+                        { id: "TEAM_SPLAT", label: "معركة الصباغة 3v3 🎨" },
+                      ] as const
+                    ).map((m) => {
+                      const curMode =
+                        ((room.settings.gameSettings as any)?.mode as string) || "BEACON_BLITZ";
+                      const active = curMode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          disabled={!isHost || savingSimsarMode}
+                          onClick={async () => {
+                            setSavingSimsarMode(true);
+                            try {
+                              sound.playCardFlip();
+                              const res = await fetch(`/api/rooms/${roomCode}/settings`, {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  gameSettings: { mode: m.id },
+                                }),
+                              });
+                              if (!res.ok) throw Error();
+                              await fetchState();
+                              setActionError("");
+                            } catch { setActionError("تعذّر تسجيل المود"); }
+                            finally { setSavingSimsarMode(false); }
+                          }}
+                          className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
+                            active
+                              ? "bg-cyan-950/90 border-cyan-400 text-cyan-200 shadow-md"
+                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Taxi Fare 3D Open-City Quick Mode & Duration Selector in Lobby */}
+              {room.selectedGameId === "taxifare3d" && (
+                <div className="mt-4 pt-3.5 border-t border-jma3a-border/50 space-y-2.5">
+                  <span className="text-[11px] text-amber-300 font-bold block">
+                    طور مدينة طاكسي مهبول 3D (1 حتى 8 شيفورات بعالم مفتوح أو سولو):
                   </span>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        { id: "FFA", label: "الكل ضد الكل 🔥" },
-                        { id: "SQUAD", label: "فرق 4v4 ⚡" },
-                        { id: "SURVIVAL", label: "صمود تعاوني 🤖" },
+                        { id: "FARE_WARS", label: "حرب الكليان 🚕" },
+                        { id: "GOLD_RUSH", label: "ساعة الذروة 👑" },
+                        { id: "FREE_ROAM_DERBY", label: "شوارع الفوضى 🚓" },
                       ] as const
                     ).map((m) => {
                       const curMode =
-                        ((room.settings.gameSettings as any)?.mode as string) || "FFA";
+                        ((room.settings.gameSettings as any)?.mode as string) || "FARE_WARS";
                       const active = curMode === m.id;
                       return (
                         <button
@@ -725,18 +780,61 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                               method: "POST",
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({
-                                gameSettings: { mode: m.id },
+                                gameSettings: {
+                                  ...(room.settings.gameSettings || {}),
+                                  mode: m.id,
+                                },
                               }),
                             });
                             fetchState();
                           }}
                           className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
                             active
-                              ? "bg-cyan-950/90 border-cyan-400 text-cyan-200 shadow-md"
+                              ? "bg-amber-950/90 border-amber-400 text-amber-200 shadow-md"
                               : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
                           }`}
                         >
                           {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { sec: 120, label: "⚡ دقيقتين (2:00)" },
+                        { sec: 180, label: "🔥 3 دقائق (3:00)" },
+                        { sec: 270, label: "👑 4:30 دقائق" },
+                      ] as const
+                    ).map((d) => {
+                      const curSec =
+                        Number((room.settings.gameSettings as any)?.matchDurationSec) || 180;
+                      const active = curSec === d.sec;
+                      return (
+                        <button
+                          key={d.sec}
+                          disabled={!isHost}
+                          onClick={async () => {
+                            sound.playCardFlip();
+                            await fetch(`/api/rooms/${roomCode}/settings`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                gameSettings: {
+                                  ...(room.settings.gameSettings || {}),
+                                  matchDurationSec: d.sec,
+                                },
+                              }),
+                            });
+                            fetchState();
+                          }}
+                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
+                            active
+                              ? "bg-emerald-950/90 border-emerald-400 text-emerald-200"
+                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
+                          }`}
+                        >
+                          {d.label}
                         </button>
                       );
                     })}
@@ -764,23 +862,17 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                       return (
                         <button
                           key={m.id}
-                          disabled={!isHost || savingSimsarMode}
+                          disabled={!isHost}
                           onClick={async () => {
-                            setSavingSimsarMode(true);
-                            try {
-                              sound.playCardFlip();
-                              const res = await fetch(`/api/rooms/${roomCode}/settings`, {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  gameSettings: { mode: m.id },
-                                }),
-                              });
-                              if (!res.ok) throw Error();
-                              await fetchState();
-                              setActionError("");
-                            } catch { setActionError("تعذّر تسجيل المود"); }
-                            finally { setSavingSimsarMode(false); }
+                            sound.playCardFlip();
+                            await fetch(`/api/rooms/${roomCode}/settings`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                gameSettings: { mode: m.id },
+                              }),
+                            });
+                            fetchState();
                           }}
                           className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
                             active
@@ -1323,6 +1415,19 @@ function renderActiveGameView(
   onRefresh?: () => void
 ) {
   switch (gameId) {
+    case "taxifare3d":
+      return (
+        <TaxiFare3DGameView
+          publicData={publicData}
+          privateData={privateData}
+          isHost={isHost}
+          onAction={onAction}
+          players={players}
+          activePlayerId={activePlayerId}
+          roomCode={roomCode}
+          onRefresh={onRefresh}
+        />
+      );
     case "simsar3d":
       if (publicData?.mode === "MOUL") return <MoulGame {...{publicData, privateData, isHost, onAction, players, activePlayerId, devicePlayers, roomCode}} />;
       return (
@@ -1368,7 +1473,8 @@ function renderActiveGameView(
       );
     case "carbon3d":
       return (
-        <Carbon3DGameView
+        <SplatGameView
+          mode="room"
           publicData={publicData}
           privateData={privateData}
           isHost={isHost}

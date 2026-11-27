@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sound } from "@/lib/sound";
+import { TaxiFare3DIcon } from "@/components/icons/TaxiFare3DIcon";
 import { Simsar3DIcon } from "@/components/icons/Simsar3DIcon";
 import { Ksida3DIcon } from "@/components/icons/Ksida3DIcon";
 import { Carbon3DIcon } from "@/components/icons/Carbon3DIcon";
@@ -37,6 +38,18 @@ interface GameInfo {
 }
 
 const GAMES: GameInfo[] = [
+  {
+    id: "taxifare3d",
+    title: "طاكسي مهبول 3D: حرب الكليان 🚕🙋‍♂️💸",
+    tagline: "جديد! مدينة كازا المفتوحة 3D × خطف الزبناء بالكسيدة والدريفت! 🔥🏙️",
+    description:
+      "تجول بحرية فـ شوارع كازا المفتوحة 3D (توين سنتر، كورنيش عين الذئاب، المدينة القديمة، والروندا)! تبع السهم الفوقاني، هز زبناء VIP، طير فوق المنصات، ضرب فورگون البانكة، وفرشخ طاكسيات صحابك باش تخطف ليهم الكليان وسط الطريق!",
+    players: "1-8 شيفورات",
+    duration: "3-5 دقائق",
+    modes: ["عالم مفتوح للهاتف 📱", "لعب فردي Solo ⚡", "خطف الكليان + الجدارمية 🚓"],
+    icon: <TaxiFare3DIcon className="w-14 h-14" />,
+    badgeColor: "from-amber-500/50 to-emerald-950/75 border-yellow-300/85 text-yellow-200",
+  },
   {
     id: "simsar3d",
     title: "سمسار رويال 3D: إمبراطورية الهمزة 🎲🏨💸",
@@ -75,15 +88,15 @@ const GAMES: GameInfo[] = [
   },
   {
     id: "carbon3d",
-    title: "عملية الأطلس 3D: فرقة النخبة 🪖🔥",
-    tagline: "جزيرة عسكرية عملاقة 168×168م — جري سريع ⚡، منصات قفز، ومنظار قنص ذكي للهاتف! 🎯💥",
+    title: "سبلات 3D: صباغة المدينة 🎨🔥",
+    tagline: "جديد! صباغة ثلاثية الأبعاد فـ المدينة المغربية × منظور 3P/1P وبوتات ذكية! 🎯🎨",
     description:
-      "خريطة ضخمة 5 قطاعات (المهبط، ميناء الحاويات، القصبة، الهنغار، والمستودع) مع منصات قفز وقدرة الجري السريع والعلاج الفوري ⚡! تصويب ومنظار محسّن 100% للهاتف والـ PC بالويفي!",
+      "معركة صباغة حماسية فـ المدينة المغربية وقت الغروب! بدّل فالحين بين منظور الكتف (3P) والمنظور الأول (1P)، استعمل 3 أسلحة صباغة وقنابل ألوان، وسيطر على البرج المركزي مع صحابك بالويفي أو ضد البوتات الذكية!",
     players: "1-8 لاعبين",
-    duration: "4-10 دقائق",
-    modes: ["هاتف + PC بالويفي 📱💻", "لعب فردي Solo ⚡", "صمود الكوماندوز 🪖"],
+    duration: "3-5 دقائق",
+    modes: ["منظور 3P و 1P 🎥", "لعب فردي Solo 3v3 ⚡", "غرف بالويفي (1-8) 🔥"],
     icon: <Carbon3DIcon className="w-14 h-14" />,
-    badgeColor: "from-emerald-500/40 to-slate-950/70 border-emerald-400/60 text-emerald-200",
+    badgeColor: "from-cyan-500/45 to-rose-950/75 border-cyan-400/75 text-cyan-200",
   },
   {
     id: "dib3d",
@@ -130,7 +143,7 @@ export default function HomePage() {
 
   // Create room modal state
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [selectedGame, setSelectedGame] = useState<GameId>("simsar3d");
+  const [selectedGame, setSelectedGame] = useState<GameId>("taxifare3d");
   const [hostNickname, setHostNickname] = useState("");
   const [interactionMode, setInteractionMode] = useState<InteractionMode>("MULTI_PHONE");
   const [isCreating, setIsCreating] = useState(false);
@@ -155,6 +168,7 @@ export default function HomePage() {
     sound.playCardFlip();
     setSelectedGame(gameId);
     if (
+      gameId === "taxifare3d" ||
       gameId === "ksida3d" ||
       gameId === "carbon3d" ||
       gameId === "dib3d" ||
@@ -165,17 +179,25 @@ export default function HomePage() {
     setCreateModalOpen(true);
   };
 
-  const handleInstantSoloLaunch = async (gameId: "simsar3d" | "ksida3d" | "carbon3d") => {
+  const handleInstantSoloLaunch = async (
+    gameId: "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+  ) => {
     if (launchingSoloGame) return;
-    setLaunchingSoloGame(gameId);
     sound.playCardFlip();
+    if (gameId === "carbon3d") {
+      router.push("/paintball?play=solo");
+      return;
+    }
+    setLaunchingSoloGame(gameId);
     try {
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hostNickname:
-            gameId === "simsar3d"
+            gameId === "taxifare3d"
+              ? "مول الطاكسي المجهد 🚕"
+              : gameId === "simsar3d"
               ? "الحاج السمسار 👑"
               : gameId === "ksida3d"
               ? "مول الطاكسي 🚕"
@@ -313,13 +335,28 @@ export default function HomePage() {
         </form>
       </section>
 
-      <a href="/paintball" className="group relative mx-auto mb-2 flex w-[calc(100%-2rem)] max-w-4xl items-center justify-between gap-4 overflow-hidden rounded-3xl border border-cyan-300/50 bg-[#101d31] px-5 py-5 shadow-xl transition-colors hover:border-cyan-200 sm:px-7" dir="ltr">
+      <a
+        href="/paintball"
+        className="group relative mx-auto mb-2 flex w-[calc(100%-2rem)] max-w-4xl items-center justify-between gap-4 overflow-hidden rounded-3xl border border-cyan-400/55 bg-gradient-to-l from-[#141033] via-[#1c1338] to-[#261229] px-5 py-5 shadow-2xl transition-all hover:border-amber-300/80 hover:shadow-cyan-500/20 sm:px-7"
+      >
         <span aria-hidden="true" className="pointer-events-none absolute -right-9 -top-20 h-64 w-64 rounded-full bg-cyan-400/20 blur-3xl" />
-        <span className="relative grid gap-1">
-          <strong className="text-2xl font-black tracking-tight text-cyan-100">Splat 3D</strong>
-          <span className="text-sm text-slate-200">Medina After Dark · Live paintball for 2–8 players</span>
+        <span aria-hidden="true" className="pointer-events-none absolute -left-9 -bottom-20 h-56 w-56 rounded-full bg-rose-500/20 blur-3xl" />
+        <span className="relative grid gap-1 text-right">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-amber-300">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>جديد وحصري • Splat 3D: Medina Paintball</span>
+          </span>
+          <strong className="text-xl sm:text-2xl font-black tracking-tight text-white">
+            سبلات 3D: صباغة المدينة 🎨🔥
+          </strong>
+          <span className="text-xs sm:text-sm text-slate-200">
+            منظور الكتف 3P والأول 1P • بوتات ذكية 3v3 فالحين أو غرف جماعية بالويفي (1–8 لاعبين)
+          </span>
         </span>
-        <span className="relative inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-cyan-200 px-3.5 py-2.5 text-sm font-black text-slate-900 sm:px-5"><Play size={16} /> Play</span>
+        <span className="relative inline-flex shrink-0 items-center gap-1.5 rounded-2xl bg-gradient-to-r from-cyan-300 to-amber-300 px-4 py-3 text-sm font-black text-slate-950 shadow-lg group-hover:brightness-110 transition-all sm:px-5">
+          <Play size={16} className="fill-slate-950" />
+          <span>العب دابا</span>
+        </span>
       </a>
 
       {/* Game Catalog Section */}
@@ -372,7 +409,10 @@ export default function HomePage() {
                 </div>
 
                 {/* Play CTA Button */}
-                {game.id === "simsar3d" || game.id === "ksida3d" || game.id === "carbon3d" ? (
+                {game.id === "taxifare3d" ||
+                game.id === "simsar3d" ||
+                game.id === "ksida3d" ||
+                game.id === "carbon3d" ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       onClick={() => openCreateForGame(game.id)}
@@ -385,11 +425,15 @@ export default function HomePage() {
                     </button>
                     <button
                       onClick={() =>
-                        handleInstantSoloLaunch(game.id as "simsar3d" | "ksida3d" | "carbon3d")
+                        handleInstantSoloLaunch(
+                          game.id as "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+                        )
                       }
                       disabled={Boolean(launchingSoloGame)}
                       className={`py-3.5 px-3 rounded-2xl border text-white font-bold text-xs sm:text-sm shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 ${
-                        game.id === "simsar3d"
+                        game.id === "taxifare3d"
+                          ? "bg-gradient-to-r from-amber-500 via-orange-500 to-emerald-600 border-yellow-300/80 shadow-amber-500/30"
+                          : game.id === "simsar3d"
                           ? "bg-gradient-to-r from-emerald-500 to-amber-600 border-amber-300/70 shadow-emerald-500/25"
                           : game.id === "ksida3d"
                           ? "bg-gradient-to-r from-amber-500 to-rose-600 border-amber-300/60 shadow-amber-500/20"

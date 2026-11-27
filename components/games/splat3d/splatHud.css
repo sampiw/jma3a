@@ -1,0 +1,745 @@
+/* ==========================================================================
+   Splat 3D: Medina Paintball — Moroccan Neon Sunset Esports HUD
+   Palette: Electric Cyan (#00f2fe), Neon Coral (#ff4b6e), Sunset Gold (#fbbf24)
+   ========================================================================== */
+
+.splat-root {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: #0d0b1e;
+  color: #f8fafc;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.splat-canvas-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Frosted obsidian Moroccan glass */
+.splat-glass {
+  background: rgba(11, 14, 28, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+}
+
+/* Top Scoreboard Bar */
+.splat-top-bar {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+}
+
+.splat-team-score {
+  display: flex;
+  flex-direction: column;
+  min-width: 84px;
+  gap: 3px;
+}
+
+.splat-team-score-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.splat-score-num {
+  font-size: 1.35rem;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.splat-score-cyan {
+  color: #00f2fe;
+  text-shadow: 0 0 14px rgba(0, 242, 254, 0.55);
+}
+
+.splat-score-coral {
+  color: #ff4b6e;
+  text-shadow: 0 0 14px rgba(255, 75, 110, 0.55);
+}
+
+.splat-team-label {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.splat-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.splat-progress-fill-cyan {
+  height: 100%;
+  background: linear-gradient(90deg, #0ea5e9, #00f2fe);
+  box-shadow: 0 0 10px rgba(0, 242, 254, 0.6);
+  transition: width 160ms ease-out;
+}
+
+.splat-progress-fill-coral {
+  height: 100%;
+  background: linear-gradient(90deg, #ff4b6e, #f97316);
+  box-shadow: 0 0 10px rgba(255, 75, 110, 0.6);
+  transition: width 160ms ease-out;
+  margin-left: auto;
+}
+
+.splat-center-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 112px;
+  gap: 3px;
+}
+
+.splat-timer {
+  font-size: 1.05rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: #fbbf24;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.45);
+  line-height: 1;
+}
+
+.splat-timer-urgent {
+  color: #ff4b6e;
+  animation: splatPulse 0.8s ease-in-out infinite;
+}
+
+.splat-beacon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.splat-beacon-bar {
+  width: 96px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  position: relative;
+}
+
+.splat-paint-bar {
+  display: flex;
+  width: 96px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Top-Left Utility Buttons */
+.splat-top-left {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.splat-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border-radius: 12px;
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 150ms ease, background 150ms ease;
+}
+
+.splat-icon-btn:hover {
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #ffffff;
+}
+
+.splat-icon-btn:active {
+  transform: scale(0.94);
+}
+
+/* Top-Right Minimap & Killfeed */
+.splat-top-right {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.splat-minimap-frame {
+  padding: 5px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 242, 254, 0.35);
+}
+
+.splat-minimap-canvas {
+  display: block;
+  width: 148px;
+  height: 122px;
+  border-radius: 11px;
+  background: rgba(9, 12, 24, 0.88);
+}
+
+.splat-killfeed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 260px;
+}
+
+.splat-kill-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  animation: splatSlideIn 180ms ease-out;
+}
+
+/* Center Reticle, Hitmarker & Directional Damage */
+.splat-reticle-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splat-crosshair {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splat-xhair-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 242, 254, 0.7);
+}
+
+.splat-xhair-arm {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
+  border-radius: 2px;
+  transition: transform 80ms ease-out;
+}
+
+.splat-xhair-top {
+  width: 2px;
+  height: 9px;
+}
+.splat-xhair-bottom {
+  width: 2px;
+  height: 9px;
+}
+.splat-xhair-left {
+  width: 9px;
+  height: 2px;
+}
+.splat-xhair-right {
+  width: 9px;
+  height: 2px;
+}
+
+/* Longshot Sniper Scope Overlay */
+.splat-sniper-scope {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, transparent 27%, rgba(6, 8, 18, 0.92) 44%, #050711 66%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splat-sniper-ring {
+  width: min(62vmin, 420px);
+  height: min(62vmin, 420px);
+  border-radius: 999px;
+  border: 2px solid rgba(0, 242, 254, 0.5);
+  box-shadow: 0 0 28px rgba(0, 242, 254, 0.25), inset 0 0 24px rgba(0, 0, 0, 0.55);
+  position: relative;
+}
+
+.splat-sniper-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(0, 242, 254, 0.65);
+}
+
+.splat-sniper-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(0, 242, 254, 0.65);
+}
+
+/* Hitmarker */
+.splat-hitmarker {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  animation: splatHitPop 210ms ease-out forwards;
+}
+
+.splat-hitmarker-line {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 2.5px;
+  border-radius: 2px;
+  transform-origin: center;
+}
+
+/* Directional Damage Arc */
+.splat-dmg-arc-wrap {
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  transition: opacity 120ms linear;
+}
+
+/* Team-colored paint splatter screen edge vignette */
+.splat-damage-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 14;
+  transition: opacity 140ms ease-out;
+}
+
+/* Spawn Shield Pill */
+.splat-shield-badge {
+  position: absolute;
+  bottom: 132px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #67e8f9;
+  border: 1px solid rgba(0, 242, 254, 0.55);
+  pointer-events: none;
+}
+
+/* Bottom Weapon & Status Dock */
+.splat-bottom-dock {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 22px;
+  max-width: calc(100vw - 24px);
+}
+
+.splat-hp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 110px;
+}
+
+.splat-hp-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.splat-hp-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.splat-hp-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 120ms ease-out, background 150ms ease;
+}
+
+.splat-weapons-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.splat-weapon-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  cursor: pointer;
+  min-width: 72px;
+  transition: all 140ms ease;
+}
+
+.splat-weapon-slot:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.splat-weapon-slot-active {
+  border-color: rgba(0, 242, 254, 0.8);
+  background: linear-gradient(180deg, rgba(0, 242, 254, 0.22), rgba(14, 165, 233, 0.1));
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(0, 242, 254, 0.28);
+}
+
+.splat-ammo-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 68px;
+}
+
+.splat-ammo-num {
+  font-size: 1.25rem;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.splat-bomb-pill {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.12);
+  transition: transform 120ms ease, box-shadow 150ms ease;
+}
+
+.splat-bomb-pill:active {
+  transform: scale(0.93);
+}
+
+.splat-bomb-ready {
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.45);
+  border-color: #fbbf24;
+}
+
+.splat-cam-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 242, 254, 0.45);
+  background: rgba(0, 242, 254, 0.14);
+  color: #e0f2fe;
+  font-size: 0.72rem;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 140ms ease;
+}
+
+.splat-cam-pill:hover {
+  background: rgba(0, 242, 254, 0.24);
+}
+
+.splat-cam-pill-fps {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(251, 191, 36, 0.18);
+  color: #fef3c7;
+}
+
+/* Overlays (Click-to-play, Countdown, Respawn, Victory, Settings) */
+.splat-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(7, 9, 20, 0.52);
+  backdrop-filter: blur(5px);
+}
+
+.splat-countdown-banner {
+  position: absolute;
+  inset: 0;
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.splat-countdown-digit {
+  font-size: clamp(4.5rem, 15vw, 8.5rem);
+  font-weight: 900;
+  line-height: 1;
+  background: linear-gradient(135deg, #00f2fe 0%, #fbbf24 55%, #ff4b6e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 8px 28px rgba(0, 0, 0, 0.75));
+  animation: splatCountPop 0.9s ease-out;
+}
+
+/* Clean 4-Control Mobile Touch Layer */
+.splat-mobile-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+}
+
+.splat-joy-zone {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: 152px;
+  height: 152px;
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splat-joy-base {
+  width: 118px;
+  height: 118px;
+  border-radius: 999px;
+  background: rgba(11, 14, 28, 0.55);
+  border: 2px solid rgba(0, 242, 254, 0.4);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 18px rgba(0, 242, 254, 0.14);
+}
+
+.splat-joy-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #67e8f9, #0ea5e9);
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 4px 16px rgba(0, 242, 254, 0.45);
+  will-change: transform;
+}
+
+.splat-look-zone {
+  position: absolute;
+  top: 64px;
+  right: 0;
+  bottom: 0;
+  width: 56%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.splat-touch-cluster {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: 168px;
+  height: 168px;
+  pointer-events: none;
+}
+
+.splat-tbtn {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: 999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.26);
+  background: rgba(11, 14, 28, 0.74);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transition: transform 90ms ease;
+}
+
+.splat-tbtn:active {
+  transform: scale(0.92);
+}
+
+.splat-tbtn-fire {
+  right: 4px;
+  bottom: 4px;
+  width: 82px;
+  height: 82px;
+  background: radial-gradient(circle at 35% 30%, #ff4b6e, #e11d48);
+  border-color: rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 24px rgba(255, 75, 110, 0.55);
+  font-size: 0.78rem;
+}
+
+.splat-tbtn-jump {
+  right: 98px;
+  bottom: 12px;
+  width: 58px;
+  height: 58px;
+  border-color: rgba(0, 242, 254, 0.65);
+  font-size: 0.64rem;
+}
+
+.splat-tbtn-bomb {
+  right: 82px;
+  bottom: 84px;
+  width: 56px;
+  height: 56px;
+  border-color: rgba(251, 191, 36, 0.7);
+  font-size: 0.64rem;
+}
+
+.splat-tbtn-reload {
+  right: 14px;
+  bottom: 98px;
+  width: 56px;
+  height: 56px;
+  border-color: rgba(148, 163, 184, 0.6);
+  font-size: 0.64rem;
+}
+
+/* Responsive compactness for narrow/mobile viewports */
+@media (max-width: 768px) {
+  .splat-top-bar {
+    gap: 8px;
+    padding: 6px 10px;
+  }
+  .splat-team-score {
+    min-width: 56px;
+  }
+  .splat-score-num {
+    font-size: 1.05rem;
+  }
+  .splat-center-meta {
+    min-width: 84px;
+  }
+  .splat-minimap-canvas {
+    width: 108px;
+    height: 90px;
+  }
+  .splat-bottom-dock {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .splat-hp-block {
+    min-width: 76px;
+  }
+  .splat-weapon-slot {
+    min-width: 52px;
+    padding: 4px 6px;
+  }
+}
+
+@keyframes splatPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.06); }
+}
+
+@keyframes splatSlideIn {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes splatHitPop {
+  0% { opacity: 1; transform: scale(0.72); }
+  45% { opacity: 1; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+
+@keyframes splatCountPop {
+  0% { opacity: 0; transform: scale(1.45); }
+  30% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0.92; transform: scale(0.96); }
+}
