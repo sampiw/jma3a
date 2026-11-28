@@ -9,6 +9,7 @@ import { DiibCardsGameView } from "@/components/games/DiibCardsGameView";
 import { DiibCardsCharacters } from "@/components/games/diib-cards/DiibCardsCharacters";
 import { DEFAULT_DIIB_CARD_CHARACTERS, DIIB_CARD_CHARACTERS, parseDiibCardsCharacters, requiredDiibCardsPlayers, type DiibCardsCharacters as Characters } from "@/games/diib-cards/characters";
 import { TaxiFare3DGameView } from "@/components/games/TaxiFare3DGameView";
+import { Qafila3DGameView } from "@/components/games/qafila3d/Qafila3DGameView";
 import dynamic from "next/dynamic";
 import { Simsar3DGameView } from "@/components/games/Simsar3DGameView";
 import { Ksida3DGameView } from "@/components/games/Ksida3DGameView";
@@ -48,8 +49,9 @@ import {
 
 const MoulGame = dynamic(() => import("@/components/games/simsar3d/MoulGame"), { ssr: false });
 
-// Active flagship games: SIMSAR ROYALE 3D, KSIDA ROYAL 3D, DIIB CARDS, PROTOCOL CARBON 3D, DIB 3D, Ghammada 3D & Classic DIB
+// Active flagship games: QAFILA 3D, TAXI FARE 3D, SIMSAR ROYALE 3D, KSIDA ROYAL 3D, DIIB CARDS, PROTOCOL CARBON 3D, DIB 3D, Ghammada 3D & Classic DIB
 const ACTIVE_GAMES: GameId[] = [
+  "qafila3d",
   "taxifare3d",
   "simsar3d",
   "ksida3d",
@@ -61,6 +63,7 @@ const ACTIVE_GAMES: GameId[] = [
 ];
 
 const GAME_NAMES: Record<GameId, string> = {
+  qafila3d: "قافلة الأطلس 3D: إمبراطورية القوافل 🐪🏰👑",
   taxifare3d: "طاكسي مهبول 3D: حرب الكليان 🚕🙋‍♂️💸",
   simsar3d: "سمسار رويال 3D: إمبراطورية الهمزة 🎲🏨💸",
   ksida3d: "كسيدة رويال 3D: حرب الطاكسيات 🚕💥🩴",
@@ -405,7 +408,7 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
       action.type === "FINALIZE_AUCTION" ||
       action.type === "FINALIZE_MINIGAME" ||
       action.type === "SYNC_CHECKPOINT";
-    if (!isSilentAutoTick) sound.playCardFlip();
+    if (!isSilentAutoTick && gameState?.room.selectedGameId !== "qafila3d") sound.playCardFlip();
     const actorId = targetPlayerId || activeLocalPlayerId || gameState?.player?.id;
     try {
       const res = await fetch(`/api/rooms/${roomCode}/action`, {
@@ -701,6 +704,97 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                   <span>عرض QR</span>
                 </button>
               </div>
+
+              {/* Qafila 3D (Atlas Catan 3D) Quick Settings in Lobby */}
+              {room.selectedGameId === "qafila3d" && (
+                <div className="mt-4 pt-3.5 border-t border-jma3a-border/50 space-y-2.5">
+                  <span className="text-[11px] text-amber-300 font-bold block">
+                    إعدادات قافلة الأطلس 3D (1 حتى 4 قادة — كاطان المغرب 3D):
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { vp: 8, label: "⚡ سريعة (8 ن)" },
+                        { vp: 10, label: "👑 كلاسيكية (10 ن)" },
+                        { vp: 12, label: "🏰 ملحمية (12 ن)" },
+                      ] as const
+                    ).map((opt) => {
+                      const curVp =
+                        Number((room.settings.gameSettings as any)?.targetVp) || 10;
+                      const active = curVp === opt.vp;
+                      return (
+                        <button
+                          key={opt.vp}
+                          disabled={!isHost}
+                          onClick={async () => {
+                            sound.playCardFlip();
+                            await fetch(`/api/rooms/${roomCode}/settings`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                gameSettings: {
+                                  ...(room.settings.gameSettings || {}),
+                                  targetVp: opt.vp,
+                                },
+                              }),
+                            });
+                            fetchState();
+                          }}
+                          className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
+                            active
+                              ? "bg-amber-950/90 border-amber-400 text-amber-200 shadow-md"
+                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { botFill: true, label: "🤖 تعبئة حتى 4 بالبوتات الذكية" },
+                        { botFill: false, label: "👥 اللاعبين البشر فقط (2–4)" },
+                      ] as const
+                    ).map((opt) => {
+                      const curBotFill =
+                        typeof (room.settings.gameSettings as any)?.botFill === "boolean"
+                          ? Boolean((room.settings.gameSettings as any).botFill)
+                          : true;
+                      const active = curBotFill === opt.botFill;
+                      return (
+                        <button
+                          key={String(opt.botFill)}
+                          disabled={!isHost}
+                          onClick={async () => {
+                            sound.playCardFlip();
+                            await fetch(`/api/rooms/${roomCode}/settings`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                gameSettings: {
+                                  ...(room.settings.gameSettings || {}),
+                                  botFill: opt.botFill,
+                                },
+                              }),
+                            });
+                            fetchState();
+                          }}
+                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
+                            active
+                              ? "bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-md"
+                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Splat 3D: Medina Paintball Quick Mode Selector in Lobby */}
               {room.selectedGameId === "carbon3d" && (
@@ -1415,6 +1509,21 @@ function renderActiveGameView(
   onRefresh?: () => void
 ) {
   switch (gameId) {
+    case "qafila3d":
+      return (
+        <Qafila3DGameView
+          publicData={publicData}
+          privateData={privateData}
+          isHost={isHost}
+          onAction={onAction}
+          players={players}
+          activePlayerId={activePlayerId}
+          devicePlayers={devicePlayers}
+          onSelectPlayer={onSelectPlayer}
+          roomCode={roomCode}
+          onRefresh={onRefresh}
+        />
+      );
     case "taxifare3d":
       return (
         <TaxiFare3DGameView

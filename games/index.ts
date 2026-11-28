@@ -1,4 +1,5 @@
 import { registerGame, getGameDefinition, getAllGameDefinitions } from "./registry";
+import { Qafila3DEngine } from "./qafila3d/engine";
 import { TaxiFare3DEngine } from "./taxifare3d/engine";
 import { Simsar3DEngine } from "./simsar3d/engine";
 import { Ksida3DEngine } from "./ksida3d/engine";
@@ -14,6 +15,7 @@ import { Mamnou3Engine } from "./mamnou3/engine";
 import { MissionSirriyaEngine } from "./mission-sirriya/engine";
 
 // Register all production games
+registerGame(Qafila3DEngine);
 registerGame(TaxiFare3DEngine);
 registerGame(Simsar3DEngine);
 registerGame(Ksida3DEngine);
@@ -31,6 +33,7 @@ registerGame(MissionSirriyaEngine);
 export {
   getGameDefinition,
   getAllGameDefinitions,
+  Qafila3DEngine,
   TaxiFare3DEngine,
   Simsar3DEngine,
   Ksida3DEngine,

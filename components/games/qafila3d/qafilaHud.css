@@ -1,0 +1,574 @@
+/* ==========================================================================
+   قافلة الأطلس 3D (Qafila 3D) — Mobile-First One-Hand Strategic HUD Styles
+   Designed for 390x844 portrait, 844x390 landscape, and 1280x720 desktop.
+   ========================================================================== */
+
+.qafila-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 540px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  background: radial-gradient(circle at 50% 30%, #0e7490 0%, #0a2540 55%, #061322 100%);
+  color: #fef3c7;
+  font-family: inherit;
+}
+
+.qafila-root.is-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  width: 100vw;
+  height: 100dvh;
+  height: 100svh;
+  height: 100dvh;
+}
+
+.qafila-canvas-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* Pointer-pass-through HUD shell */
+.qafila-hud-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.qafila-hud-overlay button,
+.qafila-hud-overlay input,
+.qafila-interactive {
+  pointer-events: auto;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Top Empire Ribbon + Context Bar                                            */
+/* -------------------------------------------------------------------------- */
+.qafila-top-zone {
+  padding-top: max(0.45rem, env(safe-area-inset-top));
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.qafila-empire-ribbon {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.qafila-player-pill {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  padding: 0.28rem 0.34rem;
+  border-radius: 0.8rem;
+  background: rgba(10, 21, 36, 0.8);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(251, 191, 36, 0.22);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.qafila-player-head {
+  display: flex;
+  align-items: center;
+  gap: 0.24rem;
+  min-width: 0;
+}
+
+.qafila-player-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.68rem;
+  line-height: 1.15;
+  font-weight: 900;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qafila-player-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.15rem;
+  font-size: 0.6rem;
+  line-height: 1.1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.qafila-player-pill.is-active {
+  border-color: rgba(251, 191, 36, 0.95);
+  background: rgba(24, 34, 52, 0.9);
+  animation: qafilaTurnPulse 2s ease-in-out infinite;
+}
+
+.qafila-player-pill.is-me {
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.24);
+}
+
+@keyframes qafilaTurnPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 4px 16px rgba(245, 158, 11, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 0 2.5px rgba(253, 224, 71, 0.85), 0 4px 22px rgba(245, 158, 11, 0.52);
+  }
+}
+
+/* Utility + Context Strip */
+.qafila-context-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.qafila-util-group {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.qafila-util-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  height: 2rem;
+  min-width: 2rem;
+  padding: 0 0.45rem;
+  border-radius: 0.7rem;
+  background: rgba(10, 21, 36, 0.76);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 0.7rem;
+  font-weight: 800;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.qafila-util-btn:active {
+  transform: scale(0.93);
+}
+
+.qafila-util-btn:hover {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(20, 34, 54, 0.88);
+}
+
+.qafila-guidance-pill {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(10, 21, 36, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  font-size: 0.73rem;
+  font-weight: 800;
+  color: #fef3c7;
+  text-align: center;
+}
+
+.qafila-guidance-pill.is-my-turn {
+  border-color: rgba(253, 224, 71, 0.8);
+  background: linear-gradient(90deg, rgba(120, 53, 15, 0.86), rgba(30, 41, 59, 0.88), rgba(120, 53, 15, 0.86));
+}
+
+.qafila-dice-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde047;
+  font-size: 0.7rem;
+  font-weight: 900;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.qafila-dice-badge.is-seven {
+  background: rgba(225, 29, 72, 0.28);
+  border-color: rgba(251, 113, 133, 0.7);
+  color: #fecdd3;
+}
+
+/* Event Toast */
+.qafila-event-toast {
+  align-self: center;
+  max-width: min(92vw, 460px);
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  animation: qafilaToastIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes qafilaToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Floating Incoming Trade Offer Card */
+.qafila-trade-float {
+  align-self: center;
+  width: min(94vw, 430px);
+  padding: 0.65rem 0.78rem;
+  border-radius: 1.1rem;
+  background: linear-gradient(135deg, rgba(69, 26, 3, 0.94), rgba(15, 23, 42, 0.94));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(251, 191, 36, 0.75);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 22px rgba(245, 158, 11, 0.22);
+  animation: qafilaToastIn 0.25s ease-out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bottom One-Hand Thumb Dock                                                 */
+/* -------------------------------------------------------------------------- */
+.qafila-bottom-zone {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.qafila-dock-shell {
+  border-radius: 1.25rem;
+  padding: 0.5rem 0.55rem 0.55rem;
+  background: linear-gradient(180deg, rgba(12, 24, 42, 0.86), rgba(7, 15, 28, 0.95));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+/* Resource Hand Strip */
+.qafila-resource-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.qafila-res-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0.25rem;
+  border-radius: 0.75rem;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  min-width: 0;
+}
+
+.qafila-res-pill.has-qty {
+  background: rgba(30, 41, 59, 0.9);
+}
+
+.qafila-res-pill.is-harvesting {
+  animation: qafilaHarvestPop 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  border-color: #fde047 !important;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.65);
+}
+
+@keyframes qafilaHarvestPop {
+  0% {
+    transform: scale(1);
+  }
+  28% {
+    transform: scale(1.16) translateY(-4px);
+  }
+  60% {
+    transform: scale(0.98);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Giant Roll Dice CTA */
+.qafila-roll-btn {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: 3.15rem;
+  border-radius: 1rem;
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 52%, #b45309 100%);
+  border: 1.5px solid rgba(254, 240, 138, 0.9);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 900;
+  box-shadow: 0 8px 26px rgba(234, 88, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.qafila-roll-btn:active {
+  transform: scale(0.97);
+}
+
+.qafila-roll-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: qafilaBtnShimmer 2.6s ease-in-out infinite;
+}
+
+@keyframes qafilaBtnShimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  45%, 100% {
+    transform: translateX(130%);
+  }
+}
+
+/* Main 4 Action Dock Buttons */
+.qafila-action-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.qafila-action-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-height: 3.1rem;
+  padding: 0.35rem 0.2rem;
+  border-radius: 0.95rem;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 800;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.qafila-action-btn:active {
+  transform: scale(0.95);
+}
+
+.qafila-action-btn.is-open {
+  background: rgba(217, 119, 6, 0.32);
+  border-color: rgba(251, 191, 36, 0.85);
+  color: #fef08a;
+}
+
+.qafila-action-btn.is-end-turn {
+  background: linear-gradient(135deg, #059669, #047857);
+  border-color: rgba(110, 231, 183, 0.65);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.32);
+}
+
+/* Slide-up Drawers & Modals */
+.qafila-drawer {
+  border-radius: 1.25rem;
+  padding: 0.75rem;
+  background: rgba(11, 21, 38, 0.95);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 -10px 38px rgba(0, 0, 0, 0.65);
+  max-height: 62dvh;
+  overflow-y: auto;
+  animation: qafilaSheetUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes qafilaSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.qafila-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(3, 8, 18, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.85rem;
+  pointer-events: auto;
+}
+
+.qafila-modal-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: 82dvh;
+  overflow-y: auto;
+  border-radius: 1.4rem;
+  padding: 1rem;
+  background: linear-gradient(180deg, #13223a 0%, #0b1424 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+  color: #f8fafc;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Landscape Phone Optimization (e.g., 844x390)                               */
+/* Maximize vertical breathing room for the 3D Hex Island!                    */
+/* -------------------------------------------------------------------------- */
+@media (max-height: 480px) and (orientation: landscape) {
+  .qafila-top-zone {
+    padding-top: max(0.25rem, env(safe-area-inset-top));
+    gap: 0.2rem;
+  }
+
+  .qafila-player-pill {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.2rem 0.45rem;
+    border-radius: 0.65rem;
+  }
+
+  .qafila-guidance-pill {
+    padding: 0.18rem 0.5rem;
+    font-size: 0.68rem;
+  }
+
+  .qafila-util-btn {
+    height: 1.7rem;
+    min-width: 1.7rem;
+    font-size: 0.65rem;
+  }
+
+  .qafila-bottom-zone {
+    max-width: 720px;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+    gap: 0.22rem;
+  }
+
+  .qafila-dock-shell {
+    flex-direction: row;
+    align-items: center;
+    padding: 0.32rem 0.45rem;
+    gap: 0.45rem;
+    border-radius: 1rem;
+  }
+
+  .qafila-resource-strip {
+    flex: 1.1;
+    gap: 0.22rem;
+  }
+
+  .qafila-res-pill {
+    padding: 0.22rem 0.18rem;
+  }
+
+  .qafila-dock-controls {
+    flex: 1.3;
+    min-width: 0;
+  }
+
+  .qafila-roll-btn {
+    min-height: 2.35rem;
+    font-size: 0.85rem;
+  }
+
+  .qafila-action-btn {
+    min-height: 2.35rem;
+    flex-direction: row;
+    gap: 0.25rem;
+    font-size: 0.68rem;
+  }
+
+  .qafila-drawer {
+    max-height: 58dvh;
+    padding: 0.55rem;
+  }
+}
+
+/* Narrow portrait phones (<= 380px) */
+@media (max-width: 380px) {
+  .qafila-player-pill {
+    padding: 0.25rem 0.3rem;
+  }
+
+  .qafila-res-label {
+    display: none;
+  }
+
+  .qafila-guidance-pill {
+    font-size: 0.68rem;
+    padding: 0.26rem 0.45rem;
+  }
+}

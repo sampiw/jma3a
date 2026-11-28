@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sound } from "@/lib/sound";
+import { Qafila3DIcon } from "@/components/icons/Qafila3DIcon";
 import { TaxiFare3DIcon } from "@/components/icons/TaxiFare3DIcon";
 import { Simsar3DIcon } from "@/components/icons/Simsar3DIcon";
 import { Ksida3DIcon } from "@/components/icons/Ksida3DIcon";
@@ -38,6 +39,18 @@ interface GameInfo {
 }
 
 const GAMES: GameInfo[] = [
+  {
+    id: "qafila3d",
+    title: "قافلة الأطلس 3D: إمبراطورية القوافل 🐪🏰👑",
+    tagline: "جديد! كاطان المغرب 3D × تجارة حية وبناء قصبات بيد وحدة! ✨🏝️",
+    description:
+      "استعمر جزيرة الأطلس السداسية 3D! ارمي النرد، احصد الطين والخشب والصوف والقمح والحجر، مدّ طرق القوافل، طوّر الدواوير لقصبات شامخة، تاجر عبر الموانئ ومع صحابك أو البوتات الذكية، واجمع 10 نقط نصر باش تتوّج سلطان القافلة!",
+    players: "1-4 قادة",
+    duration: "12-20 دقيقة",
+    modes: ["مصممة للهاتف بيد وحدة 📱", "لعب فردي Solo ⚡", "تجارة حية + موانئ ⛵"],
+    icon: <Qafila3DIcon className="w-14 h-14" />,
+    badgeColor: "from-amber-500/45 to-cyan-950/80 border-amber-300/80 text-amber-200",
+  },
   {
     id: "taxifare3d",
     title: "طاكسي مهبول 3D: حرب الكليان 🚕🙋‍♂️💸",
@@ -180,7 +193,7 @@ export default function HomePage() {
   };
 
   const handleInstantSoloLaunch = async (
-    gameId: "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+    gameId: "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
   ) => {
     if (launchingSoloGame) return;
     sound.playCardFlip();
@@ -195,7 +208,9 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hostNickname:
-            gameId === "taxifare3d"
+            gameId === "qafila3d"
+              ? "سلطان القافلة 🐪"
+              : gameId === "taxifare3d"
               ? "مول الطاكسي المجهد 🚕"
               : gameId === "simsar3d"
               ? "الحاج السمسار 👑"
@@ -409,7 +424,8 @@ export default function HomePage() {
                 </div>
 
                 {/* Play CTA Button */}
-                {game.id === "taxifare3d" ||
+                {game.id === "qafila3d" ||
+                game.id === "taxifare3d" ||
                 game.id === "simsar3d" ||
                 game.id === "ksida3d" ||
                 game.id === "carbon3d" ? (
@@ -420,18 +436,24 @@ export default function HomePage() {
                     >
                       <Play className="w-4 h-4 fill-white shrink-0" />
                       <span>
-                        {game.id === "simsar3d" ? "غرفة مع الصحاب (1-6)" : "غرفة بالويفي (1-8)"}
+                        {game.id === "qafila3d"
+                          ? "غرفة مع الصحاب (1-4)"
+                          : game.id === "simsar3d"
+                          ? "غرفة مع الصحاب (1-6)"
+                          : "غرفة بالويفي (1-8)"}
                       </span>
                     </button>
                     <button
                       onClick={() =>
                         handleInstantSoloLaunch(
-                          game.id as "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+                          game.id as "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
                         )
                       }
                       disabled={Boolean(launchingSoloGame)}
                       className={`py-3.5 px-3 rounded-2xl border text-white font-bold text-xs sm:text-sm shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 ${
-                        game.id === "taxifare3d"
+                        game.id === "qafila3d"
+                          ? "bg-gradient-to-r from-amber-500 via-orange-600 to-cyan-700 border-amber-300/80 shadow-amber-500/30"
+                          : game.id === "taxifare3d"
                           ? "bg-gradient-to-r from-amber-500 via-orange-500 to-emerald-600 border-yellow-300/80 shadow-amber-500/30"
                           : game.id === "simsar3d"
                           ? "bg-gradient-to-r from-emerald-500 to-amber-600 border-amber-300/70 shadow-emerald-500/25"
