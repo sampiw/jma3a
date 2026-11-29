@@ -4,10 +4,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowUp,
   Camera,
+  Check,
   ChevronDown,
   Crosshair,
   Flame,
   LogOut,
+  MapPin,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -21,11 +23,22 @@ import {
   X,
 } from "lucide-react";
 import {
+  getSplatMap,
+  getZoneAtPosition,
+  isValidSplatMapId,
+  SPLAT_MAPS,
+} from "@/games/splat3d/arena";
+import {
+  ArenaZoneKind,
   CameraPerspective,
+  DEFAULT_SPLAT_MAP_ID,
+  SPLAT_MAP_ORDER,
   SplatAction,
   SplatGameState,
   SplatHudSnapshot,
+  SplatHudZoneSummary,
   SplatKillFeedItem,
+  SplatMapId,
   SplatSettings,
   SplatTeam,
   SplatWeaponId,
@@ -69,6 +82,16 @@ const WEAPON_SHORT_LABELS: Record<SplatWeaponId, { ar: string; en: string; key: 
   MARKER: { ar: "رشاش", en: "Marker", key: "1" },
   SPLATTER: { ar: "مزدوج", en: "Splatter", key: "2" },
   LONGSHOT: { ar: "قناص", en: "Longshot", key: "3" },
+};
+
+const ZONE_KIND_LABELS: Record<ArenaZoneKind, string> = {
+  sniper_nest: "عش قناصة",
+  hiding_spot: "مخبأ سري",
+  rooftop: "سطح",
+  building: "داخل مبنى",
+  plaza: "ساحة",
+  alley: "زقاق",
+  spawn: "قاعدة",
 };
 
 export interface SplatGameViewProps {
@@ -190,6 +213,19 @@ export function SplatGameView({
     if (!publicData) return undefined;
     return publicData as Partial<SplatGameState>;
   }, [publicData]);
+
+  const initialMapId = useMemo<SplatMapId>(() => {
+    if (isValidSplatMapId(matchSettingsOverride?.mapId)) return matchSettingsOverride.mapId;
+    if (isValidSplatMapId(initialState?.mapId)) return initialState.mapId;
+    if (isValidSplatMapId(initialState?.settings?.mapId)) return initialState.settings.mapId;
+    return DEFAULT_SPLAT_MAP_ID;
+  }, [matchSettingsOverride?.mapId, initialState?.mapId, initialState?.settings?.mapId]);
+
+  const [activeMapId, setActiveMapId] = useState<SplatMapId>(initialMapId);
+
+  useEffect(() => {
+    setActiveMapId(initialMapId);
+  }, [initialMapId]);
 
   // Client visual/audio/input settings (persisted in localStorage)
   const [clientSettings, setClientSettings] = useState<SplatClientSettings>(
@@ -371,6 +407,12 @@ export function SplatGameView({
     });
   }, []);
 
+  const handleNetMapChange = useCallback((nextMapId: SplatMapId) => {
+    setActiveMapId(nextMapId);
+    setKillFeed([]);
+    setDamageArc(null);
+  }, []);
+
   const netBridge = useSplatNet({
     mode,
     roomCode,
@@ -381,6 +423,7 @@ export function SplatGameView({
     initialState,
     settings: matchSettingsOverride,
     onRoomAction: onAction,
+    onMapChange: handleNetMapChange,
   });
 
   const localTeam: SplatTeam = useMemo(() => {
@@ -396,6 +439,9 @@ export function SplatGameView({
     () => ({
       onHudUpdate(snapshot) {
         setHud(snapshot);
+        if (isValidSplatMapId(snapshot.mapId)) {
+          setActiveMapId((prev) => (prev === snapshot.mapId ? prev : snapshot.mapId));
+        }
         if (snapshot.phase === "GAME_OVER" && !lastVictorySoundMatchRef.current) {
           lastVictorySoundMatchRef.current = true;
           const myTeam = snapshot.localUnit?.team ?? "cyan";
@@ -454,6 +500,21 @@ export function SplatGameView({
     netBridge.requestRematch();
   };
 
+  const handleSwitchMap = (nextMapId: SplatMapId) => {
+    if (!isValidSplatMapId(nextMapId)) return;
+    splatSound.unlock();
+    setActiveMapId(nextMapId);
+    setKillFeed([]);
+    setDamageArc(null);
+    resetAllTouchPointers(true);
+    netBridge.switchMap(nextMapId);
+    arenaRef.current?.restartMatch();
+    setSettingsOpen(false);
+  };
+
+  const activeMap = useMemo(() => getSplatMap(activeMapId), [activeMapId]);
+  const canChangeMap = mode === "solo" || isHost;
+
   // Derived HUD values
   const matchStatus = netBridge.matchStatus;
   const countdownSec = netBridge.countdownSec;
@@ -471,6 +532,13 @@ export function SplatGameView({
   const beaconContested = netBridge.beaconContested;
 
   const localUnit = hud?.localUnit ?? null;
+  const currentZone = useMemo<SplatHudZoneSummary | null>(() => {
+    if (hud?.currentZone) return hud.currentZone;
+    if (!localUnit) return null;
+    const z = getZoneAtPosition(localUnit.x, localUnit.y, localUnit.z, activeMapId);
+    if (!z) return null;
+    return { id: z.id, nameAr: z.nameAr, nameEn: z.nameEn, icon: z.icon, kind: z.kind };
+  }, [hud?.currentZone, localUnit?.x, localUnit?.y, localUnit?.z, activeMapId]);
   const hp = Math.max(0, Math.round(localUnit?.hp ?? 100));
   const maxHp = localUnit?.maxHp ?? 100;
   const activeWeapon: SplatWeaponId = localUnit?.weapon ?? "MARKER";
@@ -729,6 +797,7 @@ export function SplatGameView({
           localPlayerId={localPlayerId}
           localPlayerName={localPlayerName}
           localTeam={localTeam}
+          mapId={activeMapId}
           netBridge={netBridge}
           settings={clientSettings}
           mobileInputRef={mobileInputRef}
@@ -965,13 +1034,43 @@ export function SplatGameView({
         </>
       )}
 
+      {/* LIVE ZONE / LANDMARK HUD PILL (Updates smoothly as you explore rooms, rooftops & hiding spots!) */}
+      {matchStatus !== "ended" && currentZone && (
+        <div
+          key={currentZone.id}
+          className={`splat-zone-pill splat-glass splat-zone-${currentZone.kind}`}
+          dir="rtl"
+          data-zone-id={currentZone.id}
+        >
+          <span className="splat-zone-icon" aria-hidden="true">
+            {currentZone.icon}
+          </span>
+          <div className="splat-zone-text">
+            <span className="splat-zone-ar">{currentZone.nameAr}</span>
+            <span className="splat-zone-en" dir="ltr">
+              {currentZone.nameEn}
+            </span>
+          </div>
+          <span className="splat-zone-kind-tag">{ZONE_KIND_LABELS[currentZone.kind]}</span>
+        </div>
+      )}
+
       {/* TOP-RIGHT: Single Mounted Live 2D Minimap Canvas + Killfeed (Auto-Compacts on Mobile!) */}
       <div className="splat-top-right">
         <div className="splat-minimap-frame splat-glass">
+          <div className="splat-minimap-header" dir="rtl">
+            <span className="splat-minimap-map-name" title={activeMap.nameAr}>
+              {activeMap.id === "grand_souk_district" ? "🍲 " : "🕌 "}
+              {activeMap.nameAr}
+            </span>
+            <span className="splat-minimap-size" dir="ltr">
+              {activeMap.sizeLabel}
+            </span>
+          </div>
           <canvas
             ref={minimapCanvasRef}
-            width={156}
-            height={130}
+            width={180}
+            height={140}
             className="splat-minimap-canvas"
           />
         </div>
@@ -1498,11 +1597,18 @@ export function SplatGameView({
       {/* 3-2-1 PRE-MATCH COUNTDOWN BANNER */}
       {matchStatus === "countdown" && (
         <div className="splat-countdown-banner">
-          <div className="px-4 py-1.5 rounded-full splat-glass text-xs font-black text-amber-300 mb-3">
-            سبلات 3D: صباغة المدينة 🎨🔥 — استعد!
+          <div className="px-4 py-1.5 rounded-full splat-glass text-xs font-black text-amber-300 mb-2 flex items-center gap-2">
+            <span>{activeMap.id === "grand_souk_district" ? "🍲" : "🕌"}</span>
+            <span>{activeMap.nameAr}</span>
+            <span className="text-[10px] text-cyan-300 font-mono" dir="ltr">
+              {activeMap.sizeLabel}
+            </span>
           </div>
           <div key={countdownSec} className="splat-countdown-digit">
             {countdownSec}
+          </div>
+          <div className="mt-2 px-3.5 py-1 rounded-full splat-glass text-[11px] font-bold text-slate-200 max-w-[85vw] text-center">
+            {activeMap.taglineAr}
           </div>
         </div>
       )}
@@ -1534,7 +1640,9 @@ export function SplatGameView({
           <div className="splat-glass rounded-3xl px-8 py-6 max-w-md w-full text-center border border-cyan-400/45 shadow-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-xs font-black mb-3">
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>سبلات 3D: صباغة المدينة 🎨🔥</span>
+              <span>
+                {activeMap.nameAr} • {activeMap.sizeLabel}
+              </span>
             </div>
             <h2 className="text-2xl font-black text-white mb-2">انقر للتحكم واللعب</h2>
             <p className="text-xs text-slate-300 leading-relaxed mb-4">
@@ -1643,8 +1751,52 @@ export function SplatGameView({
               ))}
             </div>
 
+            {/* Quick Map Switcher for Next Round (Solo / Room Host) */}
+            {canChangeMap && (
+              <div className="mb-3.5 p-2.5 rounded-2xl bg-white/5 border border-white/10 text-right">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[11px] font-black text-slate-200 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                    <span>خريطة الجولة القادمة:</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-300" dir="ltr">
+                    {activeMap.sizeLabel}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {SPLAT_MAP_ORDER.map((id) => {
+                    const m = SPLAT_MAPS[id];
+                    const selected = activeMapId === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => handleSwitchMap(id)}
+                        className={`px-2.5 py-2 rounded-xl border text-right transition-all ${
+                          selected
+                            ? "bg-cyan-500/20 border-cyan-400 text-white"
+                            : "bg-black/25 border-white/10 text-slate-300 hover:border-white/25"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-black">
+                          <span className="truncate">
+                            {id === "grand_souk_district" ? "🍲 " : "🕌 "}
+                            {m.nameAr}
+                          </span>
+                          {selected && <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" />}
+                        </div>
+                        <div className="text-[9px] font-mono text-slate-400 mt-0.5" dir="ltr">
+                          {m.sizeLabel} • {m.badgeAr ?? ""}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-center gap-2.5">
-              {(mode === "solo" || isHost) && (
+              {canChangeMap && (
                 <button
                   type="button"
                   onClick={handleRematch}
@@ -1697,6 +1849,72 @@ export function SplatGameView({
 
             {/* Scrollable Body (Always fits on short 390px landscape phones!) */}
             <div className="splat-settings-body px-5 py-4 space-y-4 text-xs">
+              {/* Arena Map Switcher (Solo / Room Host) or Read-Only Map Indicator (Room Guest) */}
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-400/30 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-white flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                    <span>خريطة المعركة (Arena Map)</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-300" dir="ltr">
+                    {activeMap.sizeLabel}
+                  </span>
+                </div>
+                {canChangeMap ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    {SPLAT_MAP_ORDER.map((id) => {
+                      const m = SPLAT_MAPS[id];
+                      const selected = activeMapId === id;
+                      const isBig = id === "grand_souk_district";
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            if (!selected) handleSwitchMap(id);
+                          }}
+                          className={`p-2.5 rounded-xl border text-right transition-all ${
+                            selected
+                              ? isBig
+                                ? "bg-amber-400/20 border-amber-300 text-white shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+                                : "bg-cyan-400/20 border-cyan-300 text-white shadow-[0_0_12px_rgba(0,242,254,0.25)]"
+                              : "bg-black/25 border-white/12 text-slate-300 hover:bg-white/10"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
+                                isBig
+                                  ? "bg-amber-400 text-slate-950"
+                                  : "bg-cyan-500/25 text-cyan-200"
+                              }`}
+                            >
+                              {m.badgeAr ?? (isBig ? "جديد 🔥" : "كلاسيك")}
+                            </span>
+                            {selected && <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" />}
+                          </div>
+                          <div className="text-[11px] font-black text-white mt-1 truncate">
+                            {isBig ? "🍲 " : "🕌 "}
+                            {m.nameAr}
+                          </div>
+                          <div className="text-[9px] font-mono text-slate-400" dir="ltr">
+                            {m.sizeLabel}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between px-2.5 py-2 rounded-xl bg-black/25 border border-white/10">
+                    <span className="font-black text-white">
+                      {activeMap.id === "grand_souk_district" ? "🍲 " : "🕌 "}
+                      {activeMap.nameAr}
+                    </span>
+                    <span className="text-[10px] text-slate-400">يختارها القائد</span>
+                  </div>
+                )}
+              </div>
+
               {/* MOBILE-FIRST TOP CONTROLS: Touch Sensitivity + Aim Assist */}
               {isTouchDevice && (
                 <>

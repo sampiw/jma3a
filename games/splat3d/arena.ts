@@ -1,29 +1,54 @@
 import {
+  GRAND_SOUK_DISTRICT_MAP,
+  MEDINA_COURTYARD_MAP,
+  SPLAT_MAPS,
+  buildMapColliders,
+  getSplatMap,
+  getZoneAt,
+  getZoneAtPosition,
+  isValidSplatMapId,
+} from "./maps";
+import {
   ArenaArch,
   ArenaBox,
   ArenaInflatable,
   ArenaLantern,
   ArenaRamp,
   ArenaRaycastHit,
-  ArenaSurfaceKind,
   ArenaWaypoint,
   BeaconConfig,
+  DEFAULT_MAP_ID,
+  DEFAULT_SPLAT_MAP_ID,
   PickupNode,
+  SPLAT_MAP_ORDER,
+  SolidCollider,
   SpawnPoint,
+  SplatMapDefinition,
+  SplatMapId,
   SplatMoveInput,
   SplatTeam,
   SplatUnit,
   UnitRaycastHit,
 } from "./types";
 
-// ---------------------------------------------------------------------------
-// Moroccan Medina Neon Sunset Courtyard — Constants & Physics Tuning
-// ---------------------------------------------------------------------------
+export {
+  DEFAULT_MAP_ID,
+  DEFAULT_SPLAT_MAP_ID,
+  GRAND_SOUK_DISTRICT_MAP,
+  MEDINA_COURTYARD_MAP,
+  SPLAT_MAPS,
+  SPLAT_MAP_ORDER,
+  buildMapColliders,
+  getSplatMap,
+  getZoneAt,
+  getZoneAtPosition,
+  isValidSplatMapId,
+};
+export type { SolidCollider };
 
-export const ARENA_HALF_X = 34; // 68m wide
-export const ARENA_HALF_Z = 28; // 56m deep
-export const BALCONY_HEIGHT = 2.6;
-export const PERIMETER_WALL_HEIGHT = 6.5;
+// ---------------------------------------------------------------------------
+// Physics Tuning Constants
+// ---------------------------------------------------------------------------
 
 export const PLAYER_RADIUS = 0.42;
 export const STAND_HEIGHT = 1.74;
@@ -40,934 +65,46 @@ export const SPEED_BOOST_MULT = 1.25;
 export const JUMP_VELOCITY = 8.4;
 export const GRAVITY = 23.5;
 
-export const BEACON_CONFIG: BeaconConfig = {
-  x: 0,
-  y: 0,
-  z: 0,
-  radius: 4.8,
-  captureRatePerSec: 28,
-  scorePerTick: 2,
-  tickIntervalMs: 2500,
-};
-
 // ---------------------------------------------------------------------------
-// Symmetrical Arena Geometry (Exact mirror across X = 0 and Z = 0)
+// Legacy Classic Medina Courtyard Exports (100% Backwards Compatible)
 // ---------------------------------------------------------------------------
 
-export const ARENA_BOXES: ArenaBox[] = [
-  // Perimeter Kasbah Walls (height 6.5m)
-  {
-    id: "wall_north",
-    x: 0,
-    y: 0,
-    z: -(ARENA_HALF_Z + 1),
-    w: ARENA_HALF_X * 2 + 4,
-    h: PERIMETER_WALL_HEIGHT,
-    d: 2,
-    surface: "wall",
-    style: "kasbah",
-  },
-  {
-    id: "wall_south",
-    x: 0,
-    y: 0,
-    z: ARENA_HALF_Z + 1,
-    w: ARENA_HALF_X * 2 + 4,
-    h: PERIMETER_WALL_HEIGHT,
-    d: 2,
-    surface: "wall",
-    style: "kasbah",
-  },
-  {
-    id: "wall_west",
-    x: -(ARENA_HALF_X + 1),
-    y: 0,
-    z: 0,
-    w: 2,
-    h: PERIMETER_WALL_HEIGHT,
-    d: ARENA_HALF_Z * 2,
-    surface: "wall",
-    style: "kasbah",
-    teamTint: "cyan",
-  },
-  {
-    id: "wall_east",
-    x: ARENA_HALF_X + 1,
-    y: 0,
-    z: 0,
-    w: 2,
-    h: PERIMETER_WALL_HEIGHT,
-    d: ARENA_HALF_Z * 2,
-    surface: "wall",
-    style: "kasbah",
-    teamTint: "coral",
-  },
+export const ARENA_HALF_X = MEDINA_COURTYARD_MAP.halfX; // 34 (68m wide)
+export const ARENA_HALF_Z = MEDINA_COURTYARD_MAP.halfZ; // 28 (56m deep)
+export const BALCONY_HEIGHT = MEDINA_COURTYARD_MAP.defaultRoofHeight; // 2.6
+export const PERIMETER_WALL_HEIGHT = MEDINA_COURTYARD_MAP.perimeterWallHeight; // 6.5
 
-  // 2 Symmetrical Elevated Kasbah Balcony Platforms (y = 2.6m) on North & South flanks
-  {
-    id: "balcony_north",
-    x: 0,
-    y: 0,
-    z: -18,
-    w: 16,
-    h: BALCONY_HEIGHT,
-    d: 6.4,
-    surface: "platform",
-    style: "balcony",
-    walkableTop: true,
-  },
-  {
-    id: "balcony_south",
-    x: 0,
-    y: 0,
-    z: 18,
-    w: 16,
-    h: BALCONY_HEIGHT,
-    d: 6.4,
-    surface: "platform",
-    style: "balcony",
-    walkableTop: true,
-  },
+export const BEACON_CONFIG: BeaconConfig = MEDINA_COURTYARD_MAP.beacon;
+export const ARENA_BOXES: ArenaBox[] = MEDINA_COURTYARD_MAP.boxes;
+export const ARENA_RAMPS: ArenaRamp[] = MEDINA_COURTYARD_MAP.ramps;
+export const ARENA_ARCHES: ArenaArch[] = MEDINA_COURTYARD_MAP.arches;
+export const ARENA_INFLATABLES: ArenaInflatable[] = MEDINA_COURTYARD_MAP.inflatables;
+export const ARENA_LANTERNS: ArenaLantern[] = MEDINA_COURTYARD_MAP.lanterns;
+export const ARENA_SPAWNS: SpawnPoint[] = MEDINA_COURTYARD_MAP.spawns;
+export const ARENA_WAYPOINTS: ArenaWaypoint[] = MEDINA_COURTYARD_MAP.waypoints;
+export const ARENA_COLLIDERS: SolidCollider[] = MEDINA_COURTYARD_MAP.colliders;
 
-  // Waist-high balcony parapet battlements (crouch-cover on elevated decks, center peek gap)
-  {
-    id: "parapet_nw",
-    x: -5.2,
-    y: BALCONY_HEIGHT,
-    z: -15.1,
-    w: 4.6,
-    h: 1.05,
-    d: 0.6,
-    surface: "cover",
-    style: "sandstone",
-  },
-  {
-    id: "parapet_ne",
-    x: 5.2,
-    y: BALCONY_HEIGHT,
-    z: -15.1,
-    w: 4.6,
-    h: 1.05,
-    d: 0.6,
-    surface: "cover",
-    style: "sandstone",
-  },
-  {
-    id: "parapet_sw",
-    x: -5.2,
-    y: BALCONY_HEIGHT,
-    z: 15.1,
-    w: 4.6,
-    h: 1.05,
-    d: 0.6,
-    surface: "cover",
-    style: "sandstone",
-  },
-  {
-    id: "parapet_se",
-    x: 5.2,
-    y: BALCONY_HEIGHT,
-    z: 15.1,
-    w: 4.6,
-    h: 1.05,
-    d: 0.6,
-    surface: "cover",
-    style: "sandstone",
-  },
-
-  // Central Beacon Courtyard — 4 low sandstone cover walls framing the 4.8m beacon
-  {
-    id: "courtyard_cov_nw",
-    x: -6.2,
-    y: 0,
-    z: -5.8,
-    w: 3.6,
-    h: 1.12,
-    d: 0.9,
-    surface: "cover",
-    style: "fountain",
-    walkableTop: true,
-  },
-  {
-    id: "courtyard_cov_ne",
-    x: 6.2,
-    y: 0,
-    z: -5.8,
-    w: 3.6,
-    h: 1.12,
-    d: 0.9,
-    surface: "cover",
-    style: "fountain",
-    walkableTop: true,
-  },
-  {
-    id: "courtyard_cov_sw",
-    x: -6.2,
-    y: 0,
-    z: 5.8,
-    w: 3.6,
-    h: 1.12,
-    d: 0.9,
-    surface: "cover",
-    style: "fountain",
-    walkableTop: true,
-  },
-  {
-    id: "courtyard_cov_se",
-    x: 6.2,
-    y: 0,
-    z: 5.8,
-    w: 3.6,
-    h: 1.12,
-    d: 0.9,
-    surface: "cover",
-    style: "fountain",
-    walkableTop: true,
-  },
-
-  // Team Spawn Anti-Camp Sandstone Walls (3 generous exit lanes around each)
-  {
-    id: "spawn_wall_west",
-    x: -24.5,
-    y: 0,
-    z: 0,
-    w: 1.2,
-    h: 2.5,
-    d: 6.4,
-    surface: "wall",
-    style: "sandstone",
-    teamTint: "cyan",
-  },
-  {
-    id: "spawn_wall_east",
-    x: 24.5,
-    y: 0,
-    z: 0,
-    w: 1.2,
-    h: 2.5,
-    d: 6.4,
-    surface: "wall",
-    style: "sandstone",
-    teamTint: "coral",
-  },
-
-  // Waist-high Medina wooden crates (1.12m: full crouch cover, stand to peek/shoot over!)
-  {
-    id: "crate_nw",
-    x: -20.5,
-    y: 0,
-    z: -6.2,
-    w: 2.0,
-    h: 1.12,
-    d: 2.0,
-    surface: "cover",
-    style: "crate",
-    walkableTop: true,
-  },
-  {
-    id: "crate_sw",
-    x: -20.5,
-    y: 0,
-    z: 6.2,
-    w: 2.0,
-    h: 1.12,
-    d: 2.0,
-    surface: "cover",
-    style: "crate",
-    walkableTop: true,
-  },
-  {
-    id: "crate_ne",
-    x: 20.5,
-    y: 0,
-    z: -6.2,
-    w: 2.0,
-    h: 1.12,
-    d: 2.0,
-    surface: "cover",
-    style: "crate",
-    walkableTop: true,
-  },
-  {
-    id: "crate_se",
-    x: 20.5,
-    y: 0,
-    z: 6.2,
-    w: 2.0,
-    h: 1.12,
-    d: 2.0,
-    surface: "cover",
-    style: "crate",
-    walkableTop: true,
-  },
-
-  // 4 Corner Kasbah Architectural Towers
-  {
-    id: "tower_nw",
-    x: -28.0,
-    y: 0,
-    z: -22.0,
-    w: 3.6,
-    h: 4.4,
-    d: 3.6,
-    surface: "wall",
-    style: "kasbah",
-    teamTint: "cyan",
-  },
-  {
-    id: "tower_sw",
-    x: -28.0,
-    y: 0,
-    z: 22.0,
-    w: 3.6,
-    h: 4.4,
-    d: 3.6,
-    surface: "wall",
-    style: "kasbah",
-    teamTint: "cyan",
-  },
-  {
-    id: "tower_ne",
-    x: 28.0,
-    y: 0,
-    z: -22.0,
-    w: 3.6,
-    h: 4.4,
-    d: 3.6,
-    surface: "wall",
-    style: "kasbah",
-    teamTint: "coral",
-  },
-  {
-    id: "tower_se",
-    x: 28.0,
-    y: 0,
-    z: 22.0,
-    w: 3.6,
-    h: 4.4,
-    d: 3.6,
-    surface: "wall",
-    style: "kasbah",
-    teamTint: "coral",
-  },
-];
-
-// 4 Smooth Walkable Ramps (2 per balcony, connecting flanks effortlessly to y = 2.6m)
-export const ARENA_RAMPS: ArenaRamp[] = [
-  {
-    id: "ramp_nw",
-    x: -11.75,
-    z: -18,
-    w: 7.5,
-    d: 4.4,
-    yLow: 0,
-    yHigh: BALCONY_HEIGHT,
-    dir: "+x",
-    style: "sandstone",
-  },
-  {
-    id: "ramp_ne",
-    x: 11.75,
-    z: -18,
-    w: 7.5,
-    d: 4.4,
-    yLow: 0,
-    yHigh: BALCONY_HEIGHT,
-    dir: "-x",
-    style: "sandstone",
-  },
-  {
-    id: "ramp_sw",
-    x: -11.75,
-    z: 18,
-    w: 7.5,
-    d: 4.4,
-    yLow: 0,
-    yHigh: BALCONY_HEIGHT,
-    dir: "+x",
-    style: "sandstone",
-  },
-  {
-    id: "ramp_se",
-    x: 11.75,
-    z: 18,
-    w: 7.5,
-    d: 4.4,
-    yLow: 0,
-    yHigh: BALCONY_HEIGHT,
-    dir: "-x",
-    style: "sandstone",
-  },
-];
-
-// 4 Moroccan Sandstone Horseshoe Archways (walkable openings + solid pillars)
-export const ARENA_ARCHES: ArenaArch[] = [
-  {
-    id: "arch_west",
-    x: -16.5,
-    y: 0,
-    z: 0,
-    span: 7.6,
-    height: 5.4,
-    thickness: 1.4,
-    pillarWidth: 1.3,
-    openingHeight: 4.0,
-    orientation: "ew",
-    accent: "cyan",
-  },
-  {
-    id: "arch_east",
-    x: 16.5,
-    y: 0,
-    z: 0,
-    span: 7.6,
-    height: 5.4,
-    thickness: 1.4,
-    pillarWidth: 1.3,
-    openingHeight: 4.0,
-    orientation: "ew",
-    accent: "coral",
-  },
-  {
-    id: "arch_north",
-    x: 0,
-    y: 0,
-    z: -10.5,
-    span: 7.0,
-    height: 5.0,
-    thickness: 1.3,
-    pillarWidth: 1.2,
-    openingHeight: 3.7,
-    orientation: "ns",
-    accent: "gold",
-  },
-  {
-    id: "arch_south",
-    x: 0,
-    y: 0,
-    z: 10.5,
-    span: 7.0,
-    height: 5.0,
-    thickness: 1.3,
-    pillarWidth: 1.2,
-    openingHeight: 3.7,
-    orientation: "ns",
-    accent: "gold",
-  },
-];
-
-// Waist-high Speedball Inflatables (height 1.12m)
-export const ARENA_INFLATABLES: ArenaInflatable[] = [
-  {
-    id: "inf_mid_w",
-    x: -11.0,
-    y: 0,
-    z: 0,
-    w: 1.6,
-    h: 1.12,
-    d: 3.4,
-    shape: "bunker",
-    teamTint: "cyan",
-  },
-  {
-    id: "inf_mid_e",
-    x: 11.0,
-    y: 0,
-    z: 0,
-    w: 1.6,
-    h: 1.12,
-    d: 3.4,
-    shape: "bunker",
-    teamTint: "coral",
-  },
-  {
-    id: "inf_nw",
-    x: -14.0,
-    y: 0,
-    z: -9.5,
-    w: 2.2,
-    h: 1.12,
-    d: 2.2,
-    shape: "cylinder",
-    teamTint: "cyan",
-  },
-  {
-    id: "inf_sw",
-    x: -14.0,
-    y: 0,
-    z: 9.5,
-    w: 2.2,
-    h: 1.12,
-    d: 2.2,
-    shape: "cylinder",
-    teamTint: "cyan",
-  },
-  {
-    id: "inf_ne",
-    x: 14.0,
-    y: 0,
-    z: -9.5,
-    w: 2.2,
-    h: 1.12,
-    d: 2.2,
-    shape: "cylinder",
-    teamTint: "coral",
-  },
-  {
-    id: "inf_se",
-    x: 14.0,
-    y: 0,
-    z: 9.5,
-    w: 2.2,
-    h: 1.12,
-    d: 2.2,
-    shape: "cylinder",
-    teamTint: "coral",
-  },
-  {
-    id: "inf_outer_nw",
-    x: -22.5,
-    y: 0,
-    z: -13.0,
-    w: 2.8,
-    h: 1.12,
-    d: 1.6,
-    shape: "wedge",
-    teamTint: "cyan",
-  },
-  {
-    id: "inf_outer_sw",
-    x: -22.5,
-    y: 0,
-    z: 13.0,
-    w: 2.8,
-    h: 1.12,
-    d: 1.6,
-    shape: "wedge",
-    teamTint: "cyan",
-  },
-  {
-    id: "inf_outer_ne",
-    x: 22.5,
-    y: 0,
-    z: -13.0,
-    w: 2.8,
-    h: 1.12,
-    d: 1.6,
-    shape: "wedge",
-    teamTint: "coral",
-  },
-  {
-    id: "inf_outer_se",
-    x: 22.5,
-    y: 0,
-    z: 13.0,
-    w: 2.8,
-    h: 1.12,
-    d: 1.6,
-    shape: "wedge",
-    teamTint: "coral",
-  },
-];
-
-// Moroccan Neon & Sunset Amber Lantern Posts
-export const ARENA_LANTERNS: ArenaLantern[] = [
-  { id: "lan_c_nw", x: -8.6, y: 0, z: -6.2, height: 3.4, colorHex: "#ffb347", intensity: 1.4 },
-  { id: "lan_c_ne", x: 8.6, y: 0, z: -6.2, height: 3.4, colorHex: "#ffb347", intensity: 1.4 },
-  { id: "lan_c_sw", x: -8.6, y: 0, z: 6.2, height: 3.4, colorHex: "#ffb347", intensity: 1.4 },
-  { id: "lan_c_se", x: 8.6, y: 0, z: 6.2, height: 3.4, colorHex: "#ffb347", intensity: 1.4 },
-  { id: "lan_b_nw", x: -7.4, y: BALCONY_HEIGHT, z: -20.6, height: 2.8, colorHex: "#00f2fe", intensity: 1.2 },
-  { id: "lan_b_ne", x: 7.4, y: BALCONY_HEIGHT, z: -20.6, height: 2.8, colorHex: "#ff4b6e", intensity: 1.2 },
-  { id: "lan_b_sw", x: -7.4, y: BALCONY_HEIGHT, z: 20.6, height: 2.8, colorHex: "#00f2fe", intensity: 1.2 },
-  { id: "lan_b_se", x: 7.4, y: BALCONY_HEIGHT, z: 20.6, height: 2.8, colorHex: "#ff4b6e", intensity: 1.2 },
-  { id: "lan_w_n", x: -29.0, y: 0, z: -12.0, height: 3.8, colorHex: "#00f2fe", intensity: 1.3 },
-  { id: "lan_w_s", x: -29.0, y: 0, z: 12.0, height: 3.8, colorHex: "#00f2fe", intensity: 1.3 },
-  { id: "lan_e_n", x: 29.0, y: 0, z: -12.0, height: 3.8, colorHex: "#ff4b6e", intensity: 1.3 },
-  { id: "lan_e_s", x: 29.0, y: 0, z: 12.0, height: 3.8, colorHex: "#ff4b6e", intensity: 1.3 },
-];
-
-export const ARENA_SPAWNS: SpawnPoint[] = [
-  // Cyan Team (West side, facing East: yaw = -PI/2)
-  { id: "sp_cyan_1", team: "cyan", x: -29.5, y: 0, z: -10.0, yaw: -Math.PI / 2 },
-  { id: "sp_cyan_2", team: "cyan", x: -28.0, y: 0, z: -3.2, yaw: -Math.PI / 2 },
-  { id: "sp_cyan_3", team: "cyan", x: -28.0, y: 0, z: 3.2, yaw: -Math.PI / 2 },
-  { id: "sp_cyan_4", team: "cyan", x: -29.5, y: 0, z: 10.0, yaw: -Math.PI / 2 },
-  // Coral Team (East side, facing West: yaw = +PI/2)
-  { id: "sp_coral_1", team: "coral", x: 29.5, y: 0, z: -10.0, yaw: Math.PI / 2 },
-  { id: "sp_coral_2", team: "coral", x: 28.0, y: 0, z: -3.2, yaw: Math.PI / 2 },
-  { id: "sp_coral_3", team: "coral", x: 28.0, y: 0, z: 3.2, yaw: Math.PI / 2 },
-  { id: "sp_coral_4", team: "coral", x: 29.5, y: 0, z: 10.0, yaw: Math.PI / 2 },
-];
-
-export function createInitialPickups(): PickupNode[] {
-  return [
-    {
-      id: "pickup_health_n",
-      kind: "HEALTH",
-      x: 0,
-      y: BALCONY_HEIGHT,
-      z: -18,
-      respawnMs: 14000,
-      available: true,
-      respawnAt: 0,
-    },
-    {
-      id: "pickup_health_s",
-      kind: "HEALTH",
-      x: 0,
-      y: BALCONY_HEIGHT,
-      z: 18,
-      respawnMs: 14000,
-      available: true,
-      respawnAt: 0,
-    },
-    {
-      id: "pickup_speed_w",
-      kind: "SPEED_BOOST",
-      x: -18.5,
-      y: 0,
-      z: 0,
-      respawnMs: 12000,
-      available: true,
-      respawnAt: 0,
-    },
-    {
-      id: "pickup_speed_e",
-      kind: "SPEED_BOOST",
-      x: 18.5,
-      y: 0,
-      z: 0,
-      respawnMs: 12000,
-      available: true,
-      respawnAt: 0,
-    },
-  ];
+/**
+ * Resolves a map argument for arena physics/raycast helpers.
+ * Defaults to `MEDINA_COURTYARD_MAP` when omitted so legacy callers stay 100% compatible.
+ */
+function resolveArenaMap(
+  mapOrId?: SplatMapId | SplatMapDefinition
+): SplatMapDefinition {
+  if (!mapOrId) return MEDINA_COURTYARD_MAP;
+  return getSplatMap(mapOrId);
 }
 
-// ---------------------------------------------------------------------------
-// Navigation Waypoint Graph (Used by Smart Bot AI)
-// ---------------------------------------------------------------------------
-
-export const ARENA_WAYPOINTS: ArenaWaypoint[] = [
-  {
-    id: "wp_beacon",
-    x: 0,
-    y: 0,
-    z: 0,
-    tag: "beacon",
-    neighbors: ["wp_mid_w", "wp_mid_e", "wp_arch_n", "wp_arch_s", "wp_flank_nw", "wp_flank_ne", "wp_flank_sw", "wp_flank_se"],
-  },
-  {
-    id: "wp_mid_w",
-    x: -7.5,
-    y: 0,
-    z: 0,
-    tag: "lane",
-    neighbors: ["wp_beacon", "wp_arch_w_in", "wp_flank_nw", "wp_flank_sw"],
-  },
-  {
-    id: "wp_mid_e",
-    x: 7.5,
-    y: 0,
-    z: 0,
-    tag: "lane",
-    neighbors: ["wp_beacon", "wp_arch_e_in", "wp_flank_ne", "wp_flank_se"],
-  },
-  {
-    id: "wp_arch_w_in",
-    x: -16.5,
-    y: 0,
-    z: 0,
-    tag: "lane",
-    neighbors: ["wp_mid_w", "wp_spawn_w_n", "wp_spawn_w_s", "wp_flank_nw", "wp_flank_sw"],
-  },
-  {
-    id: "wp_arch_e_in",
-    x: 16.5,
-    y: 0,
-    z: 0,
-    tag: "lane",
-    neighbors: ["wp_mid_e", "wp_spawn_e_n", "wp_spawn_e_s", "wp_flank_ne", "wp_flank_se"],
-  },
-  {
-    id: "wp_arch_n",
-    x: 0,
-    y: 0,
-    z: -10.5,
-    tag: "lane",
-    neighbors: ["wp_beacon", "wp_flank_nw", "wp_flank_ne"],
-  },
-  {
-    id: "wp_arch_s",
-    x: 0,
-    y: 0,
-    z: 10.5,
-    tag: "lane",
-    neighbors: ["wp_beacon", "wp_flank_sw", "wp_flank_se"],
-  },
-  {
-    id: "wp_flank_nw",
-    x: -10.5,
-    y: 0,
-    z: -9.5,
-    tag: "cover",
-    neighbors: ["wp_beacon", "wp_mid_w", "wp_arch_n", "wp_arch_w_in", "wp_ramp_nw_bot"],
-  },
-  {
-    id: "wp_flank_ne",
-    x: 10.5,
-    y: 0,
-    z: -9.5,
-    tag: "cover",
-    neighbors: ["wp_beacon", "wp_mid_e", "wp_arch_n", "wp_arch_e_in", "wp_ramp_ne_bot"],
-  },
-  {
-    id: "wp_flank_sw",
-    x: -10.5,
-    y: 0,
-    z: 9.5,
-    tag: "cover",
-    neighbors: ["wp_beacon", "wp_mid_w", "wp_arch_s", "wp_arch_w_in", "wp_ramp_sw_bot"],
-  },
-  {
-    id: "wp_flank_se",
-    x: 10.5,
-    y: 0,
-    z: 9.5,
-    tag: "cover",
-    neighbors: ["wp_beacon", "wp_mid_e", "wp_arch_s", "wp_arch_e_in", "wp_ramp_se_bot"],
-  },
-  // Ramp bottoms -> Ramp tops -> Balconies
-  {
-    id: "wp_ramp_nw_bot",
-    x: -17.0,
-    y: 0,
-    z: -18.0,
-    tag: "ramp_bottom",
-    neighbors: ["wp_flank_nw", "wp_spawn_w_n", "wp_ramp_nw_top"],
-  },
-  {
-    id: "wp_ramp_nw_top",
-    x: -7.0,
-    y: BALCONY_HEIGHT,
-    z: -18.0,
-    tag: "ramp_top",
-    neighbors: ["wp_ramp_nw_bot", "wp_balc_n"],
-  },
-  {
-    id: "wp_balc_n",
-    x: 0,
-    y: BALCONY_HEIGHT,
-    z: -18.0,
-    tag: "balcony",
-    neighbors: ["wp_ramp_nw_top", "wp_ramp_ne_top"],
-  },
-  {
-    id: "wp_ramp_ne_top",
-    x: 7.0,
-    y: BALCONY_HEIGHT,
-    z: -18.0,
-    tag: "ramp_top",
-    neighbors: ["wp_balc_n", "wp_ramp_ne_bot"],
-  },
-  {
-    id: "wp_ramp_ne_bot",
-    x: 17.0,
-    y: 0,
-    z: -18.0,
-    tag: "ramp_bottom",
-    neighbors: ["wp_flank_ne", "wp_spawn_e_n", "wp_ramp_ne_top"],
-  },
-  {
-    id: "wp_ramp_sw_bot",
-    x: -17.0,
-    y: 0,
-    z: 18.0,
-    tag: "ramp_bottom",
-    neighbors: ["wp_flank_sw", "wp_spawn_w_s", "wp_ramp_sw_top"],
-  },
-  {
-    id: "wp_ramp_sw_top",
-    x: -7.0,
-    y: BALCONY_HEIGHT,
-    z: 18.0,
-    tag: "ramp_top",
-    neighbors: ["wp_ramp_sw_bot", "wp_balc_s"],
-  },
-  {
-    id: "wp_balc_s",
-    x: 0,
-    y: BALCONY_HEIGHT,
-    z: 18.0,
-    tag: "balcony",
-    neighbors: ["wp_ramp_sw_top", "wp_ramp_se_top"],
-  },
-  {
-    id: "wp_ramp_se_top",
-    x: 7.0,
-    y: BALCONY_HEIGHT,
-    z: 18.0,
-    tag: "ramp_top",
-    neighbors: ["wp_balc_s", "wp_ramp_se_bot"],
-  },
-  {
-    id: "wp_ramp_se_bot",
-    x: 17.0,
-    y: 0,
-    z: 18.0,
-    tag: "ramp_bottom",
-    neighbors: ["wp_flank_se", "wp_spawn_e_s", "wp_ramp_se_top"],
-  },
-  // Spawn exit hubs
-  {
-    id: "wp_spawn_w_n",
-    x: -25.0,
-    y: 0,
-    z: -8.5,
-    tag: "spawn",
-    neighbors: ["wp_arch_w_in", "wp_ramp_nw_bot", "wp_spawn_w_s"],
-  },
-  {
-    id: "wp_spawn_w_s",
-    x: -25.0,
-    y: 0,
-    z: 8.5,
-    tag: "spawn",
-    neighbors: ["wp_arch_w_in", "wp_ramp_sw_bot", "wp_spawn_w_n"],
-  },
-  {
-    id: "wp_spawn_e_n",
-    x: 25.0,
-    y: 0,
-    z: -8.5,
-    tag: "spawn",
-    neighbors: ["wp_arch_e_in", "wp_ramp_ne_bot", "wp_spawn_e_s"],
-  },
-  {
-    id: "wp_spawn_e_s",
-    x: 25.0,
-    y: 0,
-    z: 8.5,
-    tag: "spawn",
-    neighbors: ["wp_arch_e_in", "wp_ramp_se_bot", "wp_spawn_e_n"],
-  },
-];
-
-// ---------------------------------------------------------------------------
-// Precomputed Solid Collider Volumes (Boxes + Arch Pillars/Lintels + Inflatables)
-// ---------------------------------------------------------------------------
-
-export interface SolidCollider {
-  id: string;
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-  minZ: number;
-  maxZ: number;
-  surface: ArenaSurfaceKind;
-  walkableTop: boolean;
+export function createInitialPickups(
+  mapOrId?: SplatMapId | SplatMapDefinition
+): PickupNode[] {
+  const map = resolveArenaMap(mapOrId);
+  return map.pickups.map((p) => ({
+    ...p,
+    available: true,
+    respawnAt: 0,
+  }));
 }
-
-function buildColliders(): SolidCollider[] {
-  const out: SolidCollider[] = [];
-
-  for (const b of ARENA_BOXES) {
-    out.push({
-      id: b.id,
-      minX: b.x - b.w / 2,
-      maxX: b.x + b.w / 2,
-      minY: b.y,
-      maxY: b.y + b.h,
-      minZ: b.z - b.d / 2,
-      maxZ: b.z + b.d / 2,
-      surface: b.surface,
-      walkableTop: Boolean(b.walkableTop),
-    });
-  }
-
-  for (const inf of ARENA_INFLATABLES) {
-    out.push({
-      id: inf.id,
-      minX: inf.x - inf.w / 2,
-      maxX: inf.x + inf.w / 2,
-      minY: inf.y,
-      maxY: inf.y + inf.h,
-      minZ: inf.z - inf.d / 2,
-      maxZ: inf.z + inf.d / 2,
-      surface: "inflatable",
-      walkableTop: false,
-    });
-  }
-
-  for (const arch of ARENA_ARCHES) {
-    const halfSpan = arch.span / 2;
-    const pOffset = halfSpan - arch.pillarWidth / 2;
-    const lintelH = Math.max(0.4, arch.height - arch.openingHeight);
-
-    if (arch.orientation === "ew") {
-      // Walkable along X; pillars sit at z ± pOffset
-      for (const side of [-1, 1] as const) {
-        const pz = arch.z + side * pOffset;
-        out.push({
-          id: `${arch.id}_pillar_${side < 0 ? "n" : "s"}`,
-          minX: arch.x - arch.thickness / 2,
-          maxX: arch.x + arch.thickness / 2,
-          minY: arch.y,
-          maxY: arch.y + arch.height,
-          minZ: pz - arch.pillarWidth / 2,
-          maxZ: pz + arch.pillarWidth / 2,
-          surface: "wall",
-          walkableTop: false,
-        });
-      }
-      // Top lintel spanning Z
-      out.push({
-        id: `${arch.id}_lintel`,
-        minX: arch.x - arch.thickness / 2,
-        maxX: arch.x + arch.thickness / 2,
-        minY: arch.y + arch.openingHeight,
-        maxY: arch.y + arch.openingHeight + lintelH,
-        minZ: arch.z - halfSpan,
-        maxZ: arch.z + halfSpan,
-        surface: "wall",
-        walkableTop: false,
-      });
-    } else {
-      // Walkable along Z; pillars sit at x ± pOffset
-      for (const side of [-1, 1] as const) {
-        const px = arch.x + side * pOffset;
-        out.push({
-          id: `${arch.id}_pillar_${side < 0 ? "w" : "e"}`,
-          minX: px - arch.pillarWidth / 2,
-          maxX: px + arch.pillarWidth / 2,
-          minY: arch.y,
-          maxY: arch.y + arch.height,
-          minZ: arch.z - arch.thickness / 2,
-          maxZ: arch.z + arch.thickness / 2,
-          surface: "wall",
-          walkableTop: false,
-        });
-      }
-      // Top lintel spanning X
-      out.push({
-        id: `${arch.id}_lintel`,
-        minX: arch.x - halfSpan,
-        maxX: arch.x + halfSpan,
-        minY: arch.y + arch.openingHeight,
-        maxY: arch.y + arch.openingHeight + lintelH,
-        minZ: arch.z - arch.thickness / 2,
-        maxZ: arch.z + arch.thickness / 2,
-        surface: "wall",
-        walkableTop: false,
-      });
-    }
-  }
-
-  return out;
-}
-
-export const ARENA_COLLIDERS: SolidCollider[] = buildColliders();
 
 // ---------------------------------------------------------------------------
 // Angle / Vector Helpers (Three.js YXZ convention: yaw=0 -> -Z, pitch>0 -> +Y)
@@ -1006,13 +143,18 @@ export function getUnitBodyHeight(stance: SplatUnit["stance"]): number {
 }
 
 // ---------------------------------------------------------------------------
-// Pure Physics & Elevation Functions
+// Pure Physics & Elevation Functions (Multi-Map, Rooms, Ceilings, Roofs, Bounce Pads)
 // ---------------------------------------------------------------------------
 
 export function sampleRampHeight(ramp: ArenaRamp, x: number, z: number): number | null {
   const halfW = ramp.w / 2;
   const halfD = ramp.d / 2;
-  if (x < ramp.x - halfW || x > ramp.x + halfW || z < ramp.z - halfD || z > ramp.z + halfD) {
+  if (
+    x < ramp.x - halfW ||
+    x > ramp.x + halfW ||
+    z < ramp.z - halfD ||
+    z > ramp.z + halfD
+  ) {
     return null;
   }
 
@@ -1033,13 +175,20 @@ export function sampleRampHeight(ramp: ArenaRamp, x: number, z: number): number 
 
 /**
  * Evaluates the highest walkable surface at (x, z) reachable from `currentY`
- * (floor = 0, elevated balconies, walkable crates, and smooth ramp slopes).
+ * (floor = 0, elevated balconies, walkable building roofs, crates, and smooth ramps).
+ * Never snaps upward through a room ceiling onto a roof!
  */
-export function getGroundHeight(x: number, z: number, currentY = 0): number {
+export function getGroundHeight(
+  x: number,
+  z: number,
+  currentY = 0,
+  mapOrId?: SplatMapId | SplatMapDefinition
+): number {
+  const map = resolveArenaMap(mapOrId);
   let bestY = 0;
   const maxStepReach = currentY + 0.55;
 
-  for (const ramp of ARENA_RAMPS) {
+  for (const ramp of map.ramps) {
     const ry = sampleRampHeight(ramp, x, z);
     if (ry !== null && ry <= maxStepReach && ry > bestY) {
       bestY = ry;
@@ -1047,7 +196,7 @@ export function getGroundHeight(x: number, z: number, currentY = 0): number {
   }
 
   const footPad = 0.12;
-  for (const col of ARENA_COLLIDERS) {
+  for (const col of map.colliders) {
     if (!col.walkableTop) continue;
     if (
       x >= col.minX - footPad &&
@@ -1065,27 +214,58 @@ export function getGroundHeight(x: number, z: number, currentY = 0): number {
 }
 
 /**
- * Circle-vs-AABB sliding horizontal collision.
- * Ignores colliders below `y + STEP_UP_HEIGHT` (step-up) or above `y + height` (overhead clearance).
+ * Checks whether there is enough overhead ceiling clearance at (x, y, z) to stand upright.
+ * Keeps players safely crouched while inside low secret hiding hatches/tunnels.
+ */
+export function hasStandClearance(
+  x: number,
+  y: number,
+  z: number,
+  mapOrId?: SplatMapId | SplatMapDefinition,
+  radius = PLAYER_RADIUS
+): boolean {
+  const map = resolveArenaMap(mapOrId);
+  const standTop = y + STAND_HEIGHT + 0.03;
+  const crouchTop = y + CROUCH_HEIGHT - 0.05;
+  const checkRadius = Math.max(0.1, radius - 0.04);
+
+  for (const col of map.colliders) {
+    if (col.minY >= standTop || col.maxY <= crouchTop) continue;
+    const closestX = Math.max(col.minX, Math.min(x, col.maxX));
+    const closestZ = Math.max(col.minZ, Math.min(z, col.maxZ));
+    const dx = x - closestX;
+    const dz = z - closestZ;
+    if (dx * dx + dz * dz < checkRadius * checkRadius) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Circle-vs-AABB sliding horizontal collision (3 passes for crisp indoor corners & doorways).
+ * Ignores colliders below `y + STEP_UP_HEIGHT` (step-up) or above `y + height` (overhead ceilings/lintels).
  */
 export function resolveHorizontalCollision(
   x: number,
   y: number,
   z: number,
   radius = PLAYER_RADIUS,
-  height = STAND_HEIGHT
+  height = STAND_HEIGHT,
+  mapOrId?: SplatMapId | SplatMapDefinition
 ): { x: number; z: number; collided: boolean } {
+  const map = resolveArenaMap(mapOrId);
   let cx = x;
   let cz = z;
   let collided = false;
 
-  const minBoundX = -ARENA_HALF_X + radius;
-  const maxBoundX = ARENA_HALF_X - radius;
-  const minBoundZ = -ARENA_HALF_Z + radius;
-  const maxBoundZ = ARENA_HALF_Z - radius;
+  const minBoundX = -map.halfX + radius;
+  const maxBoundX = map.halfX - radius;
+  const minBoundZ = -map.halfZ + radius;
+  const maxBoundZ = map.halfZ - radius;
 
-  for (let pass = 0; pass < 2; pass++) {
-    for (const col of ARENA_COLLIDERS) {
+  for (let pass = 0; pass < 3; pass++) {
+    for (const col of map.colliders) {
       if (col.maxY <= y + STEP_UP_HEIGHT) continue;
       if (col.minY >= y + height) continue;
 
@@ -1105,7 +285,6 @@ export function resolveHorizontalCollision(
         cx += (dx / dist) * push;
         cz += (dz / dist) * push;
       } else {
-        // Center is inside the AABB: push out along shallowest penetration axis
         const penLeft = Math.abs(cx - col.minX);
         const penRight = Math.abs(col.maxX - cx);
         const penNear = Math.abs(cz - col.minZ);
@@ -1115,6 +294,48 @@ export function resolveHorizontalCollision(
         else if (minPen === penRight) cx = col.maxX + radius;
         else if (minPen === penNear) cz = col.minZ - radius;
         else cz = col.maxZ + radius;
+      }
+    }
+
+    // Solid ramp wedge sides & tall back face (blocks walking sideways into tall ramp brick sides,
+    // while allowing smooth ascent from the low end or while standing on the slope)
+    for (const ramp of map.ramps) {
+      if (ramp.yHigh <= y + STEP_UP_HEIGHT) continue;
+      if (ramp.yLow >= y + height) continue;
+
+      const minX = ramp.x - ramp.w / 2;
+      const maxX = ramp.x + ramp.w / 2;
+      const minZ = ramp.z - ramp.d / 2;
+      const maxZ = ramp.z + ramp.d / 2;
+
+      const closestX = Math.max(minX, Math.min(cx, maxX));
+      const closestZ = Math.max(minZ, Math.min(cz, maxZ));
+      const dx = cx - closestX;
+      const dz = cz - closestZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq >= radius * radius) continue;
+
+      const ry = sampleRampHeight(ramp, closestX, closestZ);
+      if (ry === null || ry <= y + STEP_UP_HEIGHT + 0.25) continue;
+
+      collided = true;
+
+      if (distSq > 1e-8) {
+        const dist = Math.sqrt(distSq);
+        const push = radius - dist;
+        cx += (dx / dist) * push;
+        cz += (dz / dist) * push;
+      } else {
+        const penLeft = Math.abs(cx - minX);
+        const penRight = Math.abs(maxX - cx);
+        const penNear = Math.abs(cz - minZ);
+        const penFar = Math.abs(maxZ - cz);
+        const minPen = Math.min(penLeft, penRight, penNear, penFar);
+        if (minPen === penLeft) cx = minX - radius;
+        else if (minPen === penRight) cx = maxX + radius;
+        else if (minPen === penNear) cz = minZ - radius;
+        else cz = maxZ + radius;
       }
     }
   }
@@ -1138,22 +359,26 @@ export function resolveHorizontalCollision(
 }
 
 /**
- * Steps a unit's kinematic physics (WASD, sprint, crouch, jump, air control,
- * ramp climbing/descent snapping, sliding wall collision, bounds clamping).
+ * Steps a unit's kinematic physics (WASD, sprint, crouch + crouch-hatch clearance,
+ * jump, ceiling head-bump, ramp climbing/snapping, flying-carpet bounce pads,
+ * sliding indoor/outdoor wall collision, and arena bounds clamping).
  */
 export function stepUnitPhysics(
   unit: SplatUnit,
   input: SplatMoveInput,
   dt: number,
-  nowMs: number
+  nowMs: number,
+  mapOrId?: SplatMapId | SplatMapDefinition
 ): SplatUnit {
   const safeDt = Math.max(0, Math.min(0.05, dt));
   if (!unit.alive || safeDt <= 0) return unit;
 
+  const map = resolveArenaMap(mapOrId);
+
   unit.yaw = input.yaw;
   unit.pitch = Math.max(-1.38, Math.min(1.38, input.pitch));
 
-  const groundBefore = getGroundHeight(unit.x, unit.z, unit.y);
+  const groundBefore = getGroundHeight(unit.x, unit.z, unit.y, map);
   const wasGrounded = unit.y <= groundBefore + 0.06 && unit.vy <= 0.1;
 
   // Desired horizontal movement direction in world XZ from Three.js YXZ yaw
@@ -1170,7 +395,9 @@ export function stepUnitPhysics(
     wishZ /= wishLen;
   }
 
-  const wantsCrouch = Boolean(input.crouch) && wasGrounded;
+  const forcedCrouch =
+    unit.stance === "crouch" && !hasStandClearance(unit.x, unit.y, unit.z, map);
+  const wantsCrouch = (Boolean(input.crouch) || forcedCrouch) && wasGrounded;
   const wantsSprint = Boolean(input.sprint) && !wantsCrouch && wishLen > 0.1;
   const speedBoost =
     unit.speedBoostUntil && nowMs < unit.speedBoostUntil ? SPEED_BOOST_MULT : 1.0;
@@ -1185,7 +412,17 @@ export function stepUnitPhysics(
   const targetVx = wishX * maxSpeed;
   const targetVz = wishZ * maxSpeed;
 
-  const accel = wasGrounded ? 22.0 : 8.5;
+  const inBounceArc =
+    !wasGrounded &&
+    unit.lastBounceAt !== undefined &&
+    nowMs - unit.lastBounceAt < 750;
+  const accel = wasGrounded
+    ? 22.0
+    : inBounceArc
+    ? wishLen > 0.1
+      ? 5.5
+      : 0.75
+    : 8.5;
   const blend = 1 - Math.exp(-accel * safeDt);
   unit.vx += (targetVx - unit.vx) * blend;
   unit.vz += (targetVz - unit.vz) * blend;
@@ -1193,19 +430,26 @@ export function stepUnitPhysics(
   if (Math.abs(unit.vx) < 0.01 && wishLen === 0) unit.vx = 0;
   if (Math.abs(unit.vz) < 0.01 && wishLen === 0) unit.vz = 0;
 
-  // Jump initiation
+  // Jump initiation (blocked only when forced-crouched under a tight hatch)
   let airborne = !wasGrounded;
-  if (wasGrounded && input.jump) {
+  if (wasGrounded && input.jump && !forcedCrouch) {
     unit.vy = JUMP_VELOCITY;
     airborne = true;
   }
 
   const bodyHeight = wantsCrouch && !airborne ? CROUCH_HEIGHT : STAND_HEIGHT;
 
-  // Horizontal integration + sliding collision
+  // Horizontal integration + 3-pass sliding collision
   const rawX = unit.x + unit.vx * safeDt;
   const rawZ = unit.z + unit.vz * safeDt;
-  const resolved = resolveHorizontalCollision(rawX, unit.y, rawZ, PLAYER_RADIUS, bodyHeight);
+  const resolved = resolveHorizontalCollision(
+    rawX,
+    unit.y,
+    rawZ,
+    PLAYER_RADIUS,
+    bodyHeight,
+    map
+  );
 
   if (Math.abs(resolved.x - rawX) > 1e-4) unit.vx = 0;
   if (Math.abs(resolved.z - rawZ) > 1e-4) unit.vz = 0;
@@ -1213,24 +457,28 @@ export function stepUnitPhysics(
   unit.x = resolved.x;
   unit.z = resolved.z;
 
-  // Vertical integration + smooth ramp climbing/snapping
-  const groundAfter = getGroundHeight(unit.x, unit.z, unit.y);
+  // Vertical integration + smooth ramp climbing/snapping + strict ceiling head-bump
+  const groundAfter = getGroundHeight(unit.x, unit.z, unit.y, map);
 
   if (airborne) {
     unit.vy -= GRAVITY * safeDt;
     let nextY = unit.y + unit.vy * safeDt;
 
-    // Ceiling clearance check (e.g. arch lintels)
+    // Ceiling clearance check (room ceilings, arch lintels, skybridge undersides)
     if (unit.vy > 0) {
-      for (const col of ARENA_COLLIDERS) {
+      for (const col of map.colliders) {
         if (
           unit.x + PLAYER_RADIUS > col.minX &&
           unit.x - PLAYER_RADIUS < col.maxX &&
           unit.z + PLAYER_RADIUS > col.minZ &&
           unit.z - PLAYER_RADIUS < col.maxZ
         ) {
-          if (unit.y + bodyHeight <= col.minY + 0.05 && nextY + bodyHeight > col.minY) {
-            nextY = col.minY - bodyHeight;
+          if (
+            unit.y < col.minY &&
+            unit.y + bodyHeight <= col.minY + 0.14 &&
+            nextY + bodyHeight > col.minY
+          ) {
+            nextY = Math.max(groundAfter, col.minY - bodyHeight);
             unit.vy = 0;
           }
         }
@@ -1245,7 +493,6 @@ export function stepUnitPhysics(
       unit.y = nextY;
     }
   } else {
-    // Grounded: step up smoothly onto ramps/balconies, or snap smoothly downhill on ramps
     if (groundAfter >= unit.y) {
       unit.y = groundAfter;
       unit.vy = 0;
@@ -1253,19 +500,45 @@ export function stepUnitPhysics(
       unit.y = groundAfter;
       unit.vy = 0;
     } else {
-      // Walked off a balcony ledge -> fall naturally
+      // Walked off a roof/balcony ledge -> fall naturally
       airborne = true;
       unit.vy -= GRAVITY * safeDt;
       unit.y = Math.max(groundAfter, unit.y + unit.vy * safeDt);
     }
   }
 
-  unit.stance = airborne ? "air" : input.crouch ? "crouch" : "stand";
+  // Bounce Pads (Flying Carpets, Steam Geysers & Neon Springs!)
+  if (map.bouncePads.length > 0) {
+    const lastBounce = unit.lastBounceAt ?? 0;
+    for (const pad of map.bouncePads) {
+      const cd = pad.cooldownMs ?? 450;
+      if (nowMs - lastBounce < cd) continue;
+      if (Math.abs(unit.y - pad.y) > 0.78) continue;
+      const distSq =
+        (unit.x - pad.x) * (unit.x - pad.x) + (unit.z - pad.z) * (unit.z - pad.z);
+      const triggerR = pad.radius + 0.25;
+      if (distSq <= triggerR * triggerR) {
+        unit.vy = pad.launchVy;
+        if (typeof pad.launchVx === "number") {
+          unit.vx = pad.launchVx;
+        }
+        if (typeof pad.launchVz === "number") {
+          unit.vz = pad.launchVz;
+        }
+        unit.y = Math.max(unit.y, pad.y + 0.12);
+        unit.lastBounceAt = nowMs;
+        airborne = true;
+        break;
+      }
+    }
+  }
+
+  unit.stance = airborne ? "air" : wantsCrouch ? "crouch" : "stand";
   return unit;
 }
 
 // ---------------------------------------------------------------------------
-// Exact Arena Raycasting (Floor, Walls, Cover, Inflatables, Platforms & Ramps)
+// Exact Arena Raycasting (Floor, Rooms, Ceilings, Roofs, Props & Ramps)
 // ---------------------------------------------------------------------------
 
 function intersectRayAABB(
@@ -1379,9 +652,12 @@ function intersectRayRamp(
 ): ArenaRaycastHit | null {
   const halfW = ramp.w / 2;
   const halfD = ramp.d / 2;
+  const minX = ramp.x - halfW;
+  const maxX = ramp.x + halfW;
+  const minZ = ramp.z - halfD;
+  const maxZ = ramp.z + halfD;
   const rise = ramp.yHigh - ramp.yLow;
 
-  // Plane equation: y = yLow + sx*(x - x0) + sz*(z - z0)
   let sx = 0;
   let sz = 0;
   let p0x = ramp.x;
@@ -1389,61 +665,82 @@ function intersectRayRamp(
 
   if (ramp.dir === "+x") {
     sx = rise / ramp.w;
-    p0x = ramp.x - halfW;
+    p0x = minX;
   } else if (ramp.dir === "-x") {
     sx = -rise / ramp.w;
-    p0x = ramp.x + halfW;
+    p0x = maxX;
   } else if (ramp.dir === "+z") {
     sz = rise / ramp.d;
-    p0z = ramp.z - halfD;
+    p0z = minZ;
   } else {
     sz = -rise / ramp.d;
-    p0z = ramp.z + halfD;
+    p0z = maxZ;
   }
 
-  // Normal n = normalize(-sx, 1, -sz)
   const nLen = Math.hypot(sx, 1, sz);
-  const nx = -sx / nLen;
-  const ny = 1 / nLen;
-  const nz = -sz / nLen;
+  const slopeNx = -sx / nLen;
+  const slopeNy = 1 / nLen;
+  const slopeNz = -sz / nLen;
+  const slopeD = slopeNx * p0x + slopeNy * ramp.yLow + slopeNz * p0z;
 
-  const denom = dx * nx + dy * ny + dz * nz;
-  if (denom >= -1e-6) return null; // Only hit from above / front of ramp slope
+  // Exact convex wedge intersection across 6 half-spaces (pn · P <= d):
+  // x >= minX, x <= maxX, z >= minZ, z <= maxZ, y >= yLow, and top sloped plane.
+  let tEnter = -Infinity;
+  let tExit = Infinity;
+  let hitNx = 0;
+  let hitNy = 1;
+  let hitNz = 0;
 
-  const numer = (p0x - ox) * nx + (ramp.yLow - oy) * ny + (p0z - oz) * nz;
-  const t = numer / denom;
-  if (t < 0 || t > maxDist) return null;
+  const clipPlane = (
+    pnx: number,
+    pny: number,
+    pnz: number,
+    d: number
+  ): boolean => {
+    const distOrigin = pnx * ox + pny * oy + pnz * oz - d;
+    const denom = pnx * dx + pny * dy + pnz * dz;
+    if (Math.abs(denom) < 1e-8) {
+      return distOrigin <= 1e-6;
+    }
+    const t = -distOrigin / denom;
+    if (denom < 0) {
+      if (t > tEnter) {
+        tEnter = t;
+        hitNx = pnx;
+        hitNy = pny;
+        hitNz = pnz;
+      }
+    } else if (t < tExit) {
+      tExit = t;
+    }
+    return tEnter <= tExit;
+  };
 
-  const hx = ox + dx * t;
-  const hy = oy + dy * t;
-  const hz = oz + dz * t;
+  if (!clipPlane(-1, 0, 0, -minX)) return null;
+  if (!clipPlane(1, 0, 0, maxX)) return null;
+  if (!clipPlane(0, 0, -1, -minZ)) return null;
+  if (!clipPlane(0, 0, 1, maxZ)) return null;
+  if (!clipPlane(0, -1, 0, -ramp.yLow)) return null;
+  if (!clipPlane(slopeNx, slopeNy, slopeNz, slopeD)) return null;
 
-  if (
-    hx < ramp.x - halfW - 1e-4 ||
-    hx > ramp.x + halfW + 1e-4 ||
-    hz < ramp.z - halfD - 1e-4 ||
-    hz > ramp.z + halfD + 1e-4
-  ) {
-    return null;
-  }
+  if (tEnter < 0 || tEnter > maxDist) return null;
 
   return {
     hit: true,
-    dist: t,
-    x: hx,
-    y: hy,
-    z: hz,
-    nx,
-    ny,
-    nz,
+    dist: tEnter,
+    x: ox + dx * tEnter,
+    y: oy + dy * tEnter,
+    z: oz + dz * tEnter,
+    nx: hitNx,
+    ny: hitNy,
+    nz: hitNz,
     surface: "platform",
   };
 }
 
 /**
- * Raycasts against the Medina floor, solid walls/cover/inflatables/balconies, and ramps.
- * Always returns the exact outward unit normal `(nx, ny, nz)` so 3D paint splat decals
- * project cleanly flush onto every surface.
+ * Raycasts against the active map's floor, solid walls, room ceilings, walkable roofs,
+ * cover, inflatables, colliding props, balconies, and ramps.
  */
 export function raycastArena(
   ox: number,
@@ -1452,7 +749,8 @@ export function raycastArena(
   dx: number,
   dy: number,
   dz: number,
-  maxDist: number
+  maxDist: number,
+  mapOrId?: SplatMapId | SplatMapDefinition
 ): ArenaRaycastHit | null {
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-8 || maxDist <= 0) return null;
@@ -1460,6 +758,7 @@ export function raycastArena(
   const ndy = dy / len;
   const ndz = dz / len;
 
+  const map = resolveArenaMap(mapOrId);
   let closest: ArenaRaycastHit | null = null;
   let bestDist = maxDist;
 
@@ -1470,10 +769,10 @@ export function raycastArena(
       const fx = ox + ndx * tFloor;
       const fz = oz + ndz * tFloor;
       if (
-        fx >= -(ARENA_HALF_X + 2) &&
-        fx <= ARENA_HALF_X + 2 &&
-        fz >= -(ARENA_HALF_Z + 2) &&
-        fz <= ARENA_HALF_Z + 2
+        fx >= -(map.halfX + 2) &&
+        fx <= map.halfX + 2 &&
+        fz >= -(map.halfZ + 2) &&
+        fz <= map.halfZ + 2
       ) {
         bestDist = tFloor;
         closest = {
@@ -1491,8 +790,8 @@ export function raycastArena(
     }
   }
 
-  // 2. Solid colliders (walls, balconies, crates, cover, arch pillars/lintels, inflatables)
-  for (const col of ARENA_COLLIDERS) {
+  // 2. Solid colliders
+  for (const col of map.colliders) {
     const h = intersectRayAABB(ox, oy, oz, ndx, ndy, ndz, bestDist, col);
     if (h && h.dist < bestDist) {
       bestDist = h.dist;
@@ -1501,7 +800,7 @@ export function raycastArena(
   }
 
   // 3. Walkable ramp sloped surfaces
-  for (const ramp of ARENA_RAMPS) {
+  for (const ramp of map.ramps) {
     const h = intersectRayRamp(ox, oy, oz, ndx, ndy, ndz, bestDist, ramp);
     if (h && h.dist < bestDist) {
       bestDist = h.dist;
@@ -1516,10 +815,6 @@ export function raycastArena(
 // Accurate Unit Capsule / Cylinder + Headshot Hitbox Raycast
 // ---------------------------------------------------------------------------
 
-/**
- * Raycasts against alive units using an accurate cylinder hitbox
- * (radius 0.42m, height 1.74m standing / 1.15m crouching, top 0.34m headshot zone).
- */
 export function raycastUnits(
   ox: number,
   oy: number,
@@ -1563,7 +858,6 @@ export function raycastUnits(
     let ny = 0;
     let nz = 0;
 
-    // Side cylinder intersection
     if (a > 1e-8) {
       const disc = b * b - 4 * a * c;
       if (disc >= 0) {
@@ -1588,7 +882,6 @@ export function raycastUnits(
       }
     }
 
-    // Top cap (head crown when shooting from balcony above!)
     if (ndy < -1e-6) {
       const tTop = (maxY - oy) / ndy;
       if (tTop >= 0 && tTop <= bestDist && (hitT === null || tTop < hitT)) {
@@ -1628,7 +921,7 @@ export function raycastUnits(
 }
 
 /**
- * Fast unobstructed line-of-sight test between two 3D points.
+ * Fast unobstructed line-of-sight test between two 3D points on the active map.
  */
 export function hasLineOfSight(
   ax: number,
@@ -1636,25 +929,38 @@ export function hasLineOfSight(
   az: number,
   bx: number,
   by: number,
-  bz: number
+  bz: number,
+  mapOrId?: SplatMapId | SplatMapDefinition
 ): boolean {
   const dx = bx - ax;
   const dy = by - ay;
   const dz = bz - az;
   const dist = Math.hypot(dx, dy, dz);
   if (dist < 1e-4) return true;
-  const hit = raycastArena(ax, ay, az, dx, dy, dz, Math.max(0.01, dist - 0.08));
+  const hit = raycastArena(
+    ax,
+    ay,
+    az,
+    dx,
+    dy,
+    dz,
+    Math.max(0.01, dist - 0.08),
+    mapOrId
+  );
   return hit === null;
 }
 
 /**
- * Picks the safest team spawn point, avoiding enemy proximity and direct enemy sightlines.
+ * Picks the safest team spawn point on the active map, avoiding enemy proximity
+ * and direct enemy sightlines.
  */
 export function pickBestSpawn(
   team: SplatTeam,
-  units: Iterable<SplatUnit>
+  units: Iterable<SplatUnit>,
+  mapOrId?: SplatMapId | SplatMapDefinition
 ): SpawnPoint {
-  const candidates = ARENA_SPAWNS.filter((s) => s.team === team);
+  const map = resolveArenaMap(mapOrId);
+  const candidates = map.spawns.filter((s) => s.team === team);
   const unitList = Array.from(units);
   const enemies = unitList.filter((u) => u.alive && u.team !== team);
   const allies = unitList.filter((u) => u.alive && u.team === team);
@@ -1663,7 +969,7 @@ export function pickBestSpawn(
   let bestScore = -Infinity;
 
   for (const sp of candidates) {
-    let minEnemyDist = 60;
+    let minEnemyDist = map.halfX * 2;
     let visibleToEnemy = false;
 
     for (const enemy of enemies) {
@@ -1677,7 +983,8 @@ export function pickBestSpawn(
           enemy.z,
           sp.x,
           sp.y + 1.25,
-          sp.z
+          sp.z,
+          map
         )
       ) {
         visibleToEnemy = true;

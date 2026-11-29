@@ -7,7 +7,9 @@ import {
   ArrowRight,
   Bot,
   Camera,
+  Check,
   Flame,
+  MapPin,
   Play,
   Smartphone,
   Sparkles,
@@ -15,6 +17,8 @@ import {
   Zap,
 } from "lucide-react";
 import { SplatGameView } from "@/components/games/splat3d/SplatGameView";
+import { isValidSplatMapId, SPLAT_MAPS } from "@/games/splat3d/arena";
+import { DEFAULT_SPLAT_MAP_ID, SPLAT_MAP_ORDER, type SplatMapId } from "@/games/splat3d/types";
 
 const CALLSIGN_KEY = "jma3a_splat_callsign_v1";
 
@@ -22,6 +26,7 @@ function PaintballLauncherInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [playingSolo, setPlayingSolo] = useState(false);
+  const [selectedMapId, setSelectedMapId] = useState<SplatMapId>(DEFAULT_SPLAT_MAP_ID);
   const [nickname, setNickname] = useState("البطل");
   const [joinCode, setJoinCode] = useState("");
   const [creatingRoom, setCreatingRoom] = useState(false);
@@ -32,6 +37,10 @@ function PaintballLauncherInner() {
       const saved = window.localStorage.getItem(CALLSIGN_KEY);
       if (saved && saved.trim()) setNickname(saved.trim());
     } catch {}
+    const mapParam = searchParams.get("map");
+    if (isValidSplatMapId(mapParam)) {
+      setSelectedMapId(mapParam);
+    }
     if (searchParams.get("play") === "solo") {
       setPlayingSolo(true);
     }
@@ -71,6 +80,16 @@ function PaintballLauncherInner() {
         setCreatingRoom(false);
         return;
       }
+      // Persist selected arena map on the room right away before redirecting
+      try {
+        await fetch(`/api/rooms/${data.roomCode}/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gameSettings: { mapId: selectedMapId },
+          }),
+        });
+      } catch {}
       router.push(`/room/${data.roomCode}`);
     } catch {
       setErrorMsg("خطأ فالشبكة. تأكد من الاتصال وعاود حاول.");
@@ -85,12 +104,15 @@ function PaintballLauncherInner() {
     router.push(`/join/${clean}`);
   };
 
+  const selectedMap = SPLAT_MAPS[selectedMapId] ?? SPLAT_MAPS[DEFAULT_SPLAT_MAP_ID];
+
   if (playingSolo) {
     return (
       <SplatGameView
         mode="solo"
         localPlayerId="solo_player_1"
         localPlayerName={nickname.trim() || "البطل"}
+        settings={{ mapId: selectedMapId }}
         onExit={() => setPlayingSolo(false)}
       />
     );
@@ -148,13 +170,13 @@ function PaintballLauncherInner() {
           </span>
         </h1>
 
-        <p className="text-xs sm:text-base text-slate-300 max-w-xl mb-5 sm:mb-7 leading-relaxed px-1">
-          ساحة المدينة المغربية وقت الغروب بـ 60 FPS! صوّب وأطلق في نفس الوقت باللمس، بدّل بين
-          منظور الكتف (3P) والأول (1P)، وسيطر على البرج المركزي مع صحابك أو ضد البوتات!
+        <p className="text-xs sm:text-base text-slate-300 max-w-xl mb-4 sm:mb-6 leading-relaxed px-1">
+          ساحة المدينة المغربية وقت الغروب بـ 60 FPS! استكشف مباني مفتوحة، أسطح قناصة، مخابئ سرية
+          وزرابي طائرة نطاطة مع صحابك أو ضد البوتات!
         </p>
 
         {/* Feature Pills */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mb-5 sm:mb-7 text-[11px] sm:text-xs font-bold">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mb-4 sm:mb-6 text-[11px] sm:text-xs font-bold">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-cyan-400/35 text-cyan-200">
             <Smartphone className="w-3.5 h-3.5" /> تصويب أثناء الإطلاق
           </span>
@@ -170,7 +192,7 @@ function PaintballLauncherInner() {
         </div>
 
         {/* Main Card */}
-        <div className="w-full max-w-xl rounded-3xl bg-[#0e1326]/85 backdrop-blur-xl border border-white/15 p-4 sm:p-6 shadow-2xl space-y-3.5 sm:space-y-4">
+        <div className="w-full max-w-2xl rounded-3xl bg-[#0e1326]/85 backdrop-blur-xl border border-white/15 p-4 sm:p-6 shadow-2xl space-y-4">
           {/* Nickname */}
           <div className="text-right">
             <label className="block text-xs font-bold text-slate-300 mb-1.5">
@@ -186,6 +208,106 @@ function PaintballLauncherInner() {
             />
           </div>
 
+          {/* Stylish Arena Map Selector */}
+          <div className="text-right">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-black text-slate-200">
+                <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                <span>اختر الخريطة (Select Arena):</span>
+              </label>
+              <span
+                dir="ltr"
+                className="text-[11px] font-black text-cyan-300 bg-cyan-500/10 border border-cyan-400/30 rounded-full px-2.5 py-0.5"
+              >
+                {selectedMap.sizeLabel}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label="اختر الخريطة">
+              {SPLAT_MAP_ORDER.map((id) => {
+                const map = SPLAT_MAPS[id];
+                const isSelected = selectedMapId === id;
+                const isBigNew = id === "grand_souk_district";
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    data-map-id={id}
+                    onClick={() => setSelectedMapId(id)}
+                    className={`relative text-right rounded-2xl p-3.5 border transition-all active:scale-[0.985] flex flex-col justify-between gap-2 overflow-hidden ${
+                      isSelected
+                        ? isBigNew
+                          ? "bg-gradient-to-br from-amber-500/20 via-rose-500/15 to-cyan-500/20 border-amber-300/80 shadow-[0_0_24px_rgba(251,191,36,0.22)]"
+                          : "bg-gradient-to-br from-cyan-500/20 via-sky-500/10 to-indigo-500/15 border-cyan-300/80 shadow-[0_0_20px_rgba(0,242,254,0.2)]"
+                        : "bg-white/[0.04] border-white/12 hover:bg-white/[0.07] hover:border-white/25"
+                    }`}
+                  >
+                    {/* Top Row: Fun Badge + Size + Checkmark */}
+                    <div className="flex items-center justify-between gap-1.5 w-full">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                          isBigNew
+                            ? "bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 text-slate-950 shadow-sm"
+                            : "bg-cyan-500/20 border border-cyan-400/40 text-cyan-200"
+                        }`}
+                      >
+                        {map.badgeAr ?? (isBigNew ? "جديد 🔥 خريطة كبيرة" : "كلاسيك ⚡")}
+                      </span>
+
+                      <div className="flex items-center gap-1.5" dir="ltr">
+                        <span className="text-[10px] font-mono font-black text-slate-300 bg-black/35 px-2 py-0.5 rounded-full border border-white/10">
+                          {map.sizeLabel}
+                        </span>
+                        {isSelected && (
+                          <span className="w-5 h-5 rounded-full bg-cyan-400 text-slate-950 flex items-center justify-center shrink-0">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Titles & Tagline */}
+                    <div>
+                      <div className="text-sm sm:text-[15px] font-black text-white leading-snug">
+                        {isBigNew ? "🍲 " : "🕌 "}
+                        {map.nameAr}
+                      </div>
+                      <div className="text-[10px] font-bold text-slate-400 tracking-wide" dir="ltr">
+                        {map.nameEn}
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-relaxed mt-1 line-clamp-2">
+                        {map.taglineAr}
+                      </p>
+                    </div>
+
+                    {/* Highlights Chips */}
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {map.featuresAr.slice(0, 3).map((feat) => (
+                        <span
+                          key={feat}
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border ${
+                            isSelected
+                              ? "bg-black/35 border-white/20 text-slate-100"
+                              : "bg-black/25 border-white/10 text-slate-300"
+                          }`}
+                        >
+                          {feat}
+                        </span>
+                      ))}
+                      {map.bouncePads.length > 0 && (
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-300/35 text-amber-200">
+                          🧞 {map.bouncePads.length} بساط قفز
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* 1-Click Instant Solo Launch */}
           <button
             type="button"
@@ -193,7 +315,9 @@ function PaintballLauncherInner() {
             className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-xl shadow-cyan-500/25 hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2.5"
           >
             <Play className="w-5 h-5 fill-slate-950 shrink-0" />
-            <span>العب دابا Solo ضد البوتات (3v3) ⚡</span>
+            <span>
+              العب دابا فـ {selectedMap.nameAr} (Solo 3v3) ⚡
+            </span>
           </button>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">

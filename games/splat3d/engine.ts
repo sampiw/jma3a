@@ -6,12 +6,14 @@ import {
   ValidationResult,
 } from "@/games/registry";
 import { Player, PrivatePlayerGameView, PublicGameView } from "@/lib/types";
-import { createInitialPickups, pickBestSpawn } from "./arena";
+import { createInitialPickups, isValidSplatMapId, pickBestSpawn } from "./arena";
 import { createSoloBots, resetBotBrains } from "./bots";
 import {
+  DEFAULT_SPLAT_MAP_ID,
   SplatAction,
   SplatGameState,
   SplatKillFeedItem,
+  SplatMapId,
   SplatSettings,
   SplatTeam,
   SplatUnit,
@@ -24,7 +26,12 @@ export const DEFAULT_SPLAT_SETTINGS: SplatSettings = {
   botCount: 5,
   friendlyFire: false,
   mode: "BEACON_BLITZ",
+  mapId: DEFAULT_SPLAT_MAP_ID,
 };
+
+function resolveSettingsMapId(settings?: Partial<SplatSettings>): SplatMapId {
+  return isValidSplatMapId(settings?.mapId) ? settings.mapId : DEFAULT_SPLAT_MAP_ID;
+}
 
 function clampSettings(
   base: SplatSettings,
@@ -51,6 +58,9 @@ function clampSettings(
       patch.mode === "TEAM_SPLAT" || patch.mode === "BEACON_BLITZ"
         ? patch.mode
         : base.mode,
+    mapId: isValidSplatMapId(patch.mapId)
+      ? patch.mapId
+      : resolveSettingsMapId(base),
   };
 }
 
@@ -73,11 +83,12 @@ export function buildHumanSplatUnit(
   player: Player,
   existingUnits: Iterable<SplatUnit> = [],
   nowMs = Date.now(),
-  preferredTeam?: SplatTeam
+  preferredTeam?: SplatTeam,
+  mapId: SplatMapId = DEFAULT_SPLAT_MAP_ID
 ): SplatUnit {
   const unitList = Array.from(existingUnits);
   const team = chooseBalancedTeam(unitList, preferredTeam);
-  const sp = pickBestSpawn(team, unitList);
+  const sp = pickBestSpawn(team, unitList, mapId);
 
   return {
     id: player.id,
@@ -121,11 +132,12 @@ function buildInitialUnits(
   settings: SplatSettings,
   nowMs: number
 ): Record<string, SplatUnit> {
+  const mapId = resolveSettingsMapId(settings);
   const units: Record<string, SplatUnit> = {};
   const activeHumans = players.filter((p) => p.status !== "LEFT").slice(0, 8);
 
   for (const p of activeHumans) {
-    const unit = buildHumanSplatUnit(p, Object.values(units), nowMs);
+    const unit = buildHumanSplatUnit(p, Object.values(units), nowMs, undefined, mapId);
     units[unit.id] = unit;
   }
 
@@ -139,18 +151,18 @@ function buildInitialUnits(
   if (botsNeeded > 0) {
     if (humanCount === 1) {
       const humanTeam = Object.values(units)[0]?.team ?? "cyan";
-      for (const bot of createSoloBots(humanTeam, botsNeeded, nowMs)) {
+      for (const bot of createSoloBots(humanTeam, botsNeeded, nowMs, mapId)) {
         units[bot.id] = bot;
       }
     } else {
       // Balance bot teams around existing humans
       let cyanCount = Object.values(units).filter((u) => u.team === "cyan").length;
       let coralCount = Object.values(units).filter((u) => u.team === "coral").length;
-      const pool = createSoloBots("cyan", botsNeeded, nowMs);
+      const pool = createSoloBots("cyan", botsNeeded, nowMs, mapId);
       for (const bot of pool) {
         const assignTeam: SplatTeam = cyanCount <= coralCount ? "cyan" : "coral";
         bot.team = assignTeam;
-        const sp = pickBestSpawn(assignTeam, Object.values(units));
+        const sp = pickBestSpawn(assignTeam, Object.values(units), mapId);
         bot.x = sp.x;
         bot.y = sp.y;
         bot.z = sp.z;
@@ -176,8 +188,17 @@ export function hotJoinSplatPlayer(
 ): SplatGameState {
   if (state.units[player.id]) return state;
 
+  const mapId = isValidSplatMapId(state.mapId)
+    ? state.mapId
+    : resolveSettingsMapId(state.settings);
   const nextUnits: Record<string, SplatUnit> = { ...state.units };
-  const humanUnit = buildHumanSplatUnit(player, Object.values(nextUnits), nowMs);
+  const humanUnit = buildHumanSplatUnit(
+    player,
+    Object.values(nextUnits),
+    nowMs,
+    undefined,
+    mapId
+  );
   nextUnits[humanUnit.id] = humanUnit;
 
   // Auto-prune a bot (preferring a bot on the joining human's team) so teams stay balanced
@@ -260,12 +281,14 @@ function createMatchState(
 ): SplatGameState {
   resetBotBrains();
   const settings = clampSettings(DEFAULT_SPLAT_SETTINGS, rawSettings);
+  const mapId = resolveSettingsMapId(settings);
   const now = Date.now();
   const units = buildInitialUnits(players, settings, now);
 
   return {
     phase,
     mode: settings.mode,
+    mapId,
     round,
     startedAt: now,
     endsAt: now + settings.matchDurationSec * 1000,
@@ -281,7 +304,7 @@ function createMatchState(
     beaconOwner: "neutral",
     beaconProgress: 0,
     units,
-    pickups: createInitialPickups(),
+    pickups: createInitialPickups(mapId),
     killFeed: [],
     leaderId: computeLeaderId(units),
     winnerId: null,
@@ -373,6 +396,7 @@ export const Splat3DEngine: GameDefinition<SplatGameState, SplatAction, SplatSet
         const updated: SplatGameState = {
           ...state,
           mode: nextSettings.mode,
+          mapId: resolveSettingsMapId(nextSettings),
           endsAt: nextEndsAt,
           settings: nextSettings,
         };
@@ -553,6 +577,7 @@ export const Splat3DEngine: GameDefinition<SplatGameState, SplatAction, SplatSet
       case "REMATCH": {
         const nextSettings = clampSettings(state.settings, {
           ...(action.mode ? { mode: action.mode } : {}),
+          ...(action.mapId ? { mapId: action.mapId } : {}),
         });
         const fresh = createMatchState(
           ctx.players,
@@ -588,6 +613,7 @@ export const Splat3DEngine: GameDefinition<SplatGameState, SplatAction, SplatSet
       publicData: {
         phase: s.phase,
         mode: s.mode,
+        mapId: s.mapId,
         round: s.round,
         startedAt: s.startedAt,
         endsAt: s.endsAt,

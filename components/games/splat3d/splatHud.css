@@ -365,14 +365,173 @@
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid rgba(0, 242, 254, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.splat-minimap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #e2e8f0;
+}
+
+.splat-minimap-map-name {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fde68a;
+}
+
+.splat-minimap-size {
+  font-size: 0.56rem;
+  font-weight: 800;
+  color: #67e8f9;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
 }
 
 .splat-minimap-canvas {
   display: block;
-  width: 148px;
-  height: 122px;
+  width: 164px;
+  height: 128px;
   border-radius: 11px;
   background: rgba(9, 12, 24, 0.88);
+}
+
+/* ==========================================================================
+   LIVE ZONE / LANDMARK HUD PILL (Desktop + Mobile Portrait & Landscape!)
+   ========================================================================== */
+
+.splat-zone-pill {
+  position: absolute;
+  top: max(84px, calc(env(safe-area-inset-top) + 74px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  pointer-events: none;
+  max-width: min(360px, calc(100vw - 240px));
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+  animation: splatZonePop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.splat-zone-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.splat-zone-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.splat-zone-ar {
+  font-size: 0.76rem;
+  font-weight: 900;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.splat-zone-en {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: rgba(203, 213, 225, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.splat-zone-kind-tag {
+  font-size: 0.56rem;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fde68a;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.splat-zone-sniper_nest {
+  border-color: rgba(251, 191, 36, 0.72);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.28), 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.splat-zone-sniper_nest .splat-zone-kind-tag {
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde68a;
+}
+
+.splat-zone-hiding_spot {
+  border-color: rgba(52, 211, 153, 0.72);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.26), 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.splat-zone-hiding_spot .splat-zone-kind-tag {
+  background: rgba(16, 185, 129, 0.24);
+  color: #a7f3d0;
+}
+
+.splat-zone-rooftop {
+  border-color: rgba(0, 242, 254, 0.62);
+  box-shadow: 0 0 16px rgba(0, 242, 254, 0.24), 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.splat-zone-rooftop .splat-zone-kind-tag {
+  background: rgba(0, 242, 254, 0.2);
+  color: #bae6fd;
+}
+
+.splat-zone-building {
+  border-color: rgba(251, 146, 60, 0.62);
+  box-shadow: 0 0 16px rgba(249, 115, 22, 0.22), 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.splat-zone-building .splat-zone-kind-tag {
+  background: rgba(249, 115, 22, 0.22);
+  color: #fed7aa;
+}
+
+.splat-zone-plaza {
+  border-color: rgba(255, 75, 110, 0.56);
+  box-shadow: 0 0 16px rgba(255, 75, 110, 0.22), 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.splat-zone-plaza .splat-zone-kind-tag {
+  background: rgba(255, 75, 110, 0.22);
+  color: #fecdd3;
+}
+
+.splat-zone-alley {
+  border-color: rgba(192, 132, 252, 0.52);
+}
+
+.splat-zone-alley .splat-zone-kind-tag {
+  background: rgba(192, 132, 252, 0.2);
+  color: #e9d5ff;
+}
+
+.splat-zone-spawn {
+  border-color: rgba(148, 163, 184, 0.48);
 }
 
 .splat-killfeed {
@@ -412,12 +571,40 @@
 .splat-is-touch .splat-minimap-frame {
   padding: 3px;
   border-radius: 11px;
+  gap: 2px;
+}
+
+.splat-is-touch .splat-minimap-header {
+  display: none;
 }
 
 .splat-is-touch .splat-minimap-canvas {
-  width: 76px;
-  height: 64px;
+  width: 84px;
+  height: 66px;
   border-radius: 8px;
+}
+
+/* Mobile Portrait: Zone Pill sits neatly TOP-LEFT below top actions, opposite the mini-radar! */
+.splat-is-touch .splat-zone-pill {
+  top: max(52px, calc(env(safe-area-inset-top) + 46px));
+  left: max(8px, env(safe-area-inset-left));
+  transform: none;
+  padding: 3px 9px;
+  gap: 5px;
+  max-width: calc(100vw - 114px);
+}
+
+.splat-is-touch .splat-zone-icon {
+  font-size: 0.82rem;
+}
+
+.splat-is-touch .splat-zone-ar {
+  font-size: 0.67rem;
+}
+
+.splat-is-touch .splat-zone-en,
+.splat-is-touch .splat-zone-kind-tag {
+  display: none;
 }
 
 .splat-is-touch .splat-killfeed {
@@ -435,11 +622,20 @@
   max-width: 58px;
 }
 
-/* Mobile Landscape: Mini-Radar sits cleanly TOP-RIGHT alongside top row! */
+/* Mobile Landscape: Mini-Radar sits cleanly TOP-RIGHT alongside top row, Zone Pill centered below scoreboard! */
 @media (orientation: landscape) {
   .splat-is-touch .splat-top-right {
     top: max(8px, env(safe-area-inset-top));
     right: max(10px, env(safe-area-inset-right));
+  }
+  .splat-is-touch .splat-zone-pill {
+    top: max(48px, calc(env(safe-area-inset-top) + 44px));
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: min(300px, calc(100vw - 240px));
+  }
+  .splat-is-touch .splat-zone-kind-tag {
+    display: inline-block;
   }
 }
 
@@ -586,10 +782,10 @@
   white-space: nowrap;
 }
 
-/* Move shield badge under top scoreboard on mobile so it never touches thumb controls */
+/* Move shield badge under top scoreboard + zone pill on mobile so it never touches thumb controls */
 .splat-is-touch .splat-shield-badge {
   bottom: auto;
-  top: max(54px, calc(env(safe-area-inset-top) + 48px));
+  top: max(84px, calc(env(safe-area-inset-top) + 78px));
   font-size: 0.66rem;
   padding: 3px 10px;
 }
@@ -1173,8 +1369,15 @@
     width: 68px;
   }
   .splat-root:not(.splat-is-touch) .splat-minimap-canvas {
-    width: 92px;
-    height: 76px;
+    width: 108px;
+    height: 84px;
+  }
+  .splat-root:not(.splat-is-touch) .splat-zone-pill {
+    top: max(76px, calc(env(safe-area-inset-top) + 66px));
+    padding: 3px 10px;
+  }
+  .splat-root:not(.splat-is-touch) .splat-zone-en {
+    display: none;
   }
   .splat-bottom-dock {
     bottom: max(8px, env(safe-area-inset-bottom));
@@ -1243,5 +1446,16 @@
   100% {
     opacity: 0.92;
     transform: scale(0.96);
+  }
+}
+
+@keyframes splatZonePop {
+  0% {
+    opacity: 0;
+    filter: brightness(1.35);
+  }
+  100% {
+    opacity: 1;
+    filter: brightness(1);
   }
 }

@@ -1,8 +1,6 @@
 import {
-  ARENA_SPAWNS,
-  ARENA_WAYPOINTS,
-  BEACON_CONFIG,
   dirToYawPitch,
+  getSplatMap,
   getUnitEyeHeight,
   hasLineOfSight,
   pickBestSpawn,
@@ -13,7 +11,10 @@ import {
 import {
   ArenaWaypoint,
   BeaconOwner,
+  DEFAULT_SPLAT_MAP_ID,
   PAINT_BOMB_CONFIG,
+  SplatMapDefinition,
+  SplatMapId,
   SplatMoveInput,
   SplatSettings,
   SplatTeam,
@@ -54,6 +55,7 @@ export interface BotTickResult {
 }
 
 interface BotBrain {
+  mapId: SplatMapId;
   goalWaypointId: string;
   path: string[];
   targetId: string | null;
@@ -84,9 +86,16 @@ const BOT_CALLSIGNS = [
   "فاس",
 ];
 
-const WAYPOINT_BY_ID = new Map<string, ArenaWaypoint>(
-  ARENA_WAYPOINTS.map((wp) => [wp.id, wp])
-);
+const waypointCache = new Map<SplatMapId, Map<string, ArenaWaypoint>>();
+
+function getWaypointMap(map: SplatMapDefinition): Map<string, ArenaWaypoint> {
+  let cached = waypointCache.get(map.id);
+  if (!cached) {
+    cached = new Map<string, ArenaWaypoint>(map.waypoints.map((wp) => [wp.id, wp]));
+    waypointCache.set(map.id, cached);
+  }
+  return cached;
+}
 
 const botBrains = new Map<string, BotBrain>();
 
@@ -116,15 +125,19 @@ function moveTowardsAngle(current: number, target: number, maxDelta: number): nu
   return wrapAngle(current + Math.sign(diff) * maxDelta);
 }
 
-function findNearestWaypoint(x: number, y: number, z: number): ArenaWaypoint {
-  let best = ARENA_WAYPOINTS[0];
+function findNearestWaypoint(
+  x: number,
+  y: number,
+  z: number,
+  map: SplatMapDefinition
+): ArenaWaypoint {
+  let best = map.waypoints[0];
   let bestScore = Infinity;
-  for (const wp of ARENA_WAYPOINTS) {
-    const dy = (wp.y - y) * 2.2;
+  for (const wp of map.waypoints) {
+    const dy = (wp.y - y) * 2.4;
     const dist = Math.hypot(wp.x - x, dy, wp.z - z);
-    // Strongly prefer waypoints with unobstructed horizontal LOS so bots don't try walking through walls
-    const blocked = !hasLineOfSight(x, y + 0.9, z, wp.x, wp.y + 0.9, wp.z);
-    const score = dist + (blocked ? 18 : 0);
+    const blocked = !hasLineOfSight(x, y + 0.9, z, wp.x, wp.y + 0.9, wp.z, map);
+    const score = dist + (blocked ? 22 : 0);
     if (score < bestScore) {
       bestScore = score;
       best = wp;
@@ -133,7 +146,11 @@ function findNearestWaypoint(x: number, y: number, z: number): ArenaWaypoint {
   return best;
 }
 
-function computeWaypointPath(startId: string, goalId: string): string[] {
+function computeWaypointPath(
+  startId: string,
+  goalId: string,
+  wpMap: Map<string, ArenaWaypoint>
+): string[] {
   if (startId === goalId) return [goalId];
   const visited = new Set<string>([startId]);
   const parent = new Map<string, string>();
@@ -151,7 +168,7 @@ function computeWaypointPath(startId: string, goalId: string): string[] {
       path.reverse();
       return path;
     }
-    const wp = WAYPOINT_BY_ID.get(curId);
+    const wp = wpMap.get(curId);
     if (!wp) continue;
     for (const nextId of wp.neighbors) {
       if (!visited.has(nextId)) {
@@ -165,13 +182,20 @@ function computeWaypointPath(startId: string, goalId: string): string[] {
   return [goalId];
 }
 
-function getOrCreateBrain(unit: SplatUnit, nowMs: number): BotBrain {
+function getOrCreateBrain(
+  unit: SplatUnit,
+  nowMs: number,
+  map: SplatMapDefinition
+): BotBrain {
   let brain = botBrains.get(unit.id);
-  if (!brain) {
+  if (!brain || brain.mapId !== map.id) {
     const seed = hashSeed(unit.id);
     const roles: BotBrain["role"][] = ["BEACON", "FLANK", "SNIPER"];
+    const defaultGoal =
+      map.waypoints.find((w) => w.tag === "beacon")?.id ?? map.waypoints[0].id;
     brain = {
-      goalWaypointId: "wp_beacon",
+      mapId: map.id,
+      goalWaypointId: defaultGoal,
       path: [],
       targetId: null,
       targetFirstSeenAt: 0,
@@ -201,8 +225,10 @@ function getOrCreateBrain(unit: SplatUnit, nowMs: number): BotBrain {
 export function createSoloBots(
   humanTeam: SplatTeam,
   count = 5,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  mapOrId?: SplatMapId | SplatMapDefinition
 ): SplatUnit[] {
+  const map = getSplatMap(mapOrId ?? DEFAULT_SPLAT_MAP_ID);
   const safeCount = Math.max(0, Math.min(7, Math.floor(count)));
   const enemyTeam: SplatTeam = humanTeam === "cyan" ? "coral" : "cyan";
   const friendlyCount = safeCount <= 1 ? 0 : Math.floor((safeCount - 1) / 2);
@@ -212,8 +238,7 @@ export function createSoloBots(
   const weapons: SplatWeaponId[] = ["MARKER", "SPLATTER", "LONGSHOT"];
 
   const spawnTeamBot = (team: SplatTeam, teamIdx: number, globalIdx: number) => {
-    const teamSpawns = ARENA_SPAWNS.filter((s) => s.team === team);
-    // Offset by +1 on humanTeam so bot doesn't overlap human spawn #0
+    const teamSpawns = map.spawns.filter((s) => s.team === team);
     const spIdx =
       (team === humanTeam ? teamIdx + 1 : teamIdx) % teamSpawns.length;
     const sp = teamSpawns[spIdx];
@@ -275,17 +300,45 @@ function chooseWeaponForRange(dist: number, current: SplatWeaponId): SplatWeapon
   return current;
 }
 
+function pickNearestByTags(
+  x: number,
+  z: number,
+  map: SplatMapDefinition,
+  tags: ArenaWaypoint["tag"][]
+): ArenaWaypoint | null {
+  let best: ArenaWaypoint | null = null;
+  let bestDist = Infinity;
+  for (const wp of map.waypoints) {
+    if (!tags.includes(wp.tag)) continue;
+    const d = Math.hypot(wp.x - x, wp.z - z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = wp;
+    }
+  }
+  return best;
+}
+
 function chooseTacticalGoal(
   unit: SplatUnit,
   brain: BotBrain,
   beaconOwner: BeaconOwner,
   nearestEnemy: SplatUnit | null,
   mode: SplatSettings["mode"],
-  nowMs: number
+  nowMs: number,
+  map: SplatMapDefinition
 ): string {
-  // Low HP -> seek cover or balcony health pickup
+  const beaconWp =
+    map.waypoints.find((w) => w.tag === "beacon")?.id ?? map.waypoints[0].id;
+
+  // Low HP -> retreat into nearest hiding spot, room, or balcony with health!
   if (unit.hp < 40) {
-    return unit.z < 0 ? "wp_balc_n" : "wp_balc_s";
+    const safeSpot = pickNearestByTags(unit.x, unit.z, map, [
+      "hiding",
+      "balcony",
+      "room",
+    ]);
+    if (safeSpot) return safeSpot.id;
   }
 
   // Contest / capture unowned or enemy beacon
@@ -294,47 +347,88 @@ function chooseTacticalGoal(
     (mode === "BEACON_BLITZ" && beaconNeedsCapture && brain.role !== "SNIPER") ||
     (brain.role === "BEACON" && beaconNeedsCapture)
   ) {
-    return "wp_beacon";
+    return beaconWp;
   }
 
-  // Sniper prefers elevated Kasbah balconies overlooking the courtyard
-  if (brain.role === "SNIPER") {
-    const cycle = Math.floor(nowMs / 12000) % 2;
-    return cycle === 0 ? "wp_balc_n" : "wp_balc_s";
+  // Sniper / LONGSHOT bots love elevated sniper perches, watchtowers, rooftops & balconies!
+  if (brain.role === "SNIPER" || unit.weapon === "LONGSHOT") {
+    const sniperSpots = map.waypoints.filter(
+      (w) => w.tag === "sniper" || w.tag === "balcony" || w.tag === "rooftop"
+    );
+    if (sniperSpots.length > 0) {
+      const idx = (hashSeed(unit.id) + Math.floor(nowMs / 14000)) % sniperSpots.length;
+      return sniperSpots[idx].id;
+    }
   }
 
-  // Flanker rotates through side cover lanes or chases enemy area
+  // SPLATTER / FLANK bots love room ambushes & sneaky hiding spots!
+  if (brain.role === "FLANK" && unit.weapon === "SPLATTER") {
+    const ambushSpots = map.waypoints.filter(
+      (w) => w.tag === "room" || w.tag === "hiding"
+    );
+    if (ambushSpots.length > 0 && Math.floor(nowMs / 9000) % 2 === 0) {
+      const idx = (hashSeed(unit.id) + Math.floor(nowMs / 9000)) % ambushSpots.length;
+      return ambushSpots[idx].id;
+    }
+  }
+
+  // Flanker rotates through adjacent flank/room cover around nearest enemy
   if (nearestEnemy) {
-    const nearEnemyWp = findNearestWaypoint(nearestEnemy.x, nearestEnemy.y, nearestEnemy.z);
+    const nearEnemyWp = findNearestWaypoint(
+      nearestEnemy.x,
+      nearestEnemy.y,
+      nearestEnemy.z,
+      map
+    );
     if (brain.role === "FLANK" && nearEnemyWp.neighbors.length > 0) {
-      const idx = (hashSeed(unit.id) + Math.floor(nowMs / 5000)) % nearEnemyWp.neighbors.length;
+      const idx =
+        (hashSeed(unit.id) + Math.floor(nowMs / 5000)) % nearEnemyWp.neighbors.length;
       return nearEnemyWp.neighbors[idx];
     }
     return nearEnemyWp.id;
   }
 
-  // Fallback patrol around center courtyard
-  const patrol = ["wp_beacon", "wp_flank_nw", "wp_flank_se", "wp_balc_n", "wp_balc_s"];
-  return patrol[(hashSeed(unit.id) + Math.floor(nowMs / 7000)) % patrol.length];
+  // Patrol key landmarks across the map
+  const patrol = map.waypoints.filter(
+    (w) =>
+      w.tag === "beacon" ||
+      w.tag === "cover" ||
+      w.tag === "room" ||
+      w.tag === "sniper" ||
+      w.tag === "balcony"
+  );
+  if (patrol.length > 0) {
+    return patrol[(hashSeed(unit.id) + Math.floor(nowMs / 7000)) % patrol.length].id;
+  }
+  return beaconWp;
 }
 
 /**
  * Computes 3-ray horizontal whisker obstacle avoidance at waist height (`y + 0.85`).
- * Uses short directional hysteresis so bots slide cleanly around walls without oscillating.
  */
 function applyWhiskerAvoidance(
   unit: SplatUnit,
   brain: BotBrain,
   desiredYaw: number,
-  nowMs: number
+  nowMs: number,
+  map: SplatMapDefinition
 ): { steerYaw: number; shouldJump: boolean } {
   const probeY = unit.y + 0.85;
-  const probeRange = 2.6;
-  const sideOffset = 0.72; // ~41 degrees
+  const probeRange = 2.4;
+  const sideOffset = 0.72;
 
   const castWhisker = (yaw: number): number => {
     const dir = yawPitchToDir(yaw, 0);
-    const hit = raycastArena(unit.x, probeY, unit.z, dir.dx, 0, dir.dz, probeRange);
+    const hit = raycastArena(
+      unit.x,
+      probeY,
+      unit.z,
+      dir.dx,
+      0,
+      dir.dz,
+      probeRange,
+      map
+    );
     return hit ? hit.dist : probeRange;
   };
 
@@ -353,9 +447,17 @@ function applyWhiskerAvoidance(
     brain.avoidUntil = nowMs + 420;
   }
 
-  // Check if it's waist-high cover (clear at chest+head height)
   const dirC = yawPitchToDir(desiredYaw, 0);
-  const highHit = raycastArena(unit.x, unit.y + 1.45, unit.z, dirC.dx, 0, dirC.dz, probeRange);
+  const highHit = raycastArena(
+    unit.x,
+    unit.y + 1.45,
+    unit.z,
+    dirC.dx,
+    0,
+    dirC.dz,
+    probeRange,
+    map
+  );
   const isLowCover = highHit === null && centerDist < 1.3;
 
   const turnWeight = 1.0 - Math.min(centerDist, probeRange) / probeRange;
@@ -365,21 +467,26 @@ function applyWhiskerAvoidance(
 }
 
 /**
- * Ticks all alive bots: waypoint navigation, 3-ray whisker obstacle avoidance,
- * unstuck recovery, tactical crouch/strafe, fair reaction-delayed aim, and
- * emits real `BotShotIntent` and `BotBombIntent` events for the match loop to resolve.
+ * Ticks all alive bots: multi-map waypoint navigation (rooms, ramps, bounce pads,
+ * sniper towers), 3-ray whisker avoidance, unstuck recovery, tactical crouch/strafe,
+ * fair reaction-delayed aim, and emits real `BotShotIntent` and `BotBombIntent` events.
  */
 export function tickBots(
   unitsInput: Record<string, SplatUnit> | SplatUnit[],
   dt: number,
   nowMs: number,
   beaconOwner: BeaconOwner,
-  matchSettings: SplatSettings
+  matchSettings: SplatSettings,
+  mapOrId?: SplatMapId | SplatMapDefinition
 ): BotTickResult {
   const shots: BotShotIntent[] = [];
   const bombs: BotBombIntent[] = [];
   const safeDt = Math.max(0, Math.min(0.05, dt));
   if (safeDt <= 0) return { shots, bombs };
+
+  const map = getSplatMap(mapOrId ?? matchSettings.mapId ?? DEFAULT_SPLAT_MAP_ID);
+  const wpMap = getWaypointMap(map);
+  const visionRange = Math.max(52, Math.min(72, map.halfX * 1.25));
 
   const allUnits: SplatUnit[] = Array.isArray(unitsInput)
     ? unitsInput
@@ -388,7 +495,6 @@ export function tickBots(
   for (const unit of allUnits) {
     if (!unit.isBot) continue;
 
-    // Decay hit tint smoothly
     if (unit.hitTint > 0) {
       unit.hitTint = Math.max(0, unit.hitTint - safeDt * 1.4);
     }
@@ -396,7 +502,7 @@ export function tickBots(
     // Handle respawn if eliminated and timer elapsed
     if (!unit.alive) {
       if (unit.respawnAt > 0 && nowMs >= unit.respawnAt) {
-        const sp = pickBestSpawn(unit.team, allUnits);
+        const sp = pickBestSpawn(unit.team, allUnits, map);
         unit.x = sp.x;
         unit.y = sp.y;
         unit.z = sp.z;
@@ -413,7 +519,7 @@ export function tickBots(
         unit.respawnAt = 0;
         unit.spawnShieldUntil = nowMs + 1600;
         unit.hitTint = 0;
-        const brain = getOrCreateBrain(unit, nowMs);
+        const brain = getOrCreateBrain(unit, nowMs, map);
         brain.path = [];
         brain.lastCheckX = unit.x;
         brain.lastCheckZ = unit.z;
@@ -430,7 +536,7 @@ export function tickBots(
       unit.reloadingUntil = 0;
     }
 
-    const brain = getOrCreateBrain(unit, nowMs);
+    const brain = getOrCreateBrain(unit, nowMs, map);
     const eyeY = unit.y + getUnitEyeHeight(unit.stance);
 
     // 1. Scan for visible enemies (respecting true LOS — no wallhacks!)
@@ -446,11 +552,10 @@ export function tickBots(
         nearestAnyDist = dist;
         nearestAnyEnemy = other;
       }
-      if (dist > 52) continue;
+      if (dist > visionRange) continue;
 
       const targetAimY = other.y + (other.stance === "crouch" ? 0.72 : 1.15);
-      if (hasLineOfSight(unit.x, eyeY, unit.z, other.x, targetAimY, other.z)) {
-        // Prioritize closer enemies & unshielded targets
+      if (hasLineOfSight(unit.x, eyeY, unit.z, other.x, targetAimY, other.z, map)) {
         const shieldedPenalty = other.spawnShieldUntil > nowMs ? 12 : 0;
         const scoreDist = dist + shieldedPenalty;
         if (scoreDist < bestTargetDist) {
@@ -465,8 +570,9 @@ export function tickBots(
       if (brain.targetId !== bestTarget.id) {
         brain.targetId = bestTarget.id;
         brain.targetFirstSeenAt = nowMs;
-        const jitter = (hashSeed(`${unit.id}:${bestTarget.id}:${Math.floor(nowMs / 1000)}`) % 201);
-        brain.reactionDelayMs = 220 + jitter; // 220..420ms
+        const jitter =
+          hashSeed(`${unit.id}:${bestTarget.id}:${Math.floor(nowMs / 1000)}`) % 201;
+        brain.reactionDelayMs = 220 + jitter;
       }
     } else {
       brain.targetId = null;
@@ -491,57 +597,69 @@ export function tickBots(
         beaconOwner,
         nearestAnyEnemy,
         matchSettings.mode,
-        nowMs
+        nowMs,
+        map
       );
-      const startWp = findNearestWaypoint(unit.x, unit.y, unit.z);
+      const startWp = findNearestWaypoint(unit.x, unit.y, unit.z, map);
       brain.goalWaypointId = goalId;
-      const computed = computeWaypointPath(startWp.id, goalId);
-      // If first step in path is blocked by a wall from current position, walk to startWp first!
-      const firstWp = computed.length > 0 ? WAYPOINT_BY_ID.get(computed[0]) : undefined;
+      const computed = computeWaypointPath(startWp.id, goalId, wpMap);
+      const firstWp = computed.length > 0 ? wpMap.get(computed[0]) : undefined;
       const distToStart = Math.hypot(startWp.x - unit.x, startWp.z - unit.z);
       if (
         distToStart > 1.8 &&
-        (!firstWp || !hasLineOfSight(unit.x, unit.y + 0.9, unit.z, firstWp.x, firstWp.y + 0.9, firstWp.z))
+        (!firstWp ||
+          !hasLineOfSight(
+            unit.x,
+            unit.y + 0.9,
+            unit.z,
+            firstWp.x,
+            firstWp.y + 0.9,
+            firstWp.z,
+            map
+          ))
       ) {
         brain.path = [startWp.id, ...computed];
       } else {
         brain.path = computed;
       }
-      brain.nextGoalAt = nowMs + 1600;
+      brain.nextGoalAt = nowMs + 1800;
     }
 
     // Advance reached waypoints
     while (brain.path.length > 0) {
-      const nextWp = WAYPOINT_BY_ID.get(brain.path[0]);
+      const nextWp = wpMap.get(brain.path[0]);
       if (!nextWp) {
         brain.path.shift();
         continue;
       }
       const dHoriz = Math.hypot(nextWp.x - unit.x, nextWp.z - unit.z);
       const dVert = Math.abs(nextWp.y - unit.y);
-      if (dHoriz < 1.8 && dVert < 1.2) {
+      const reachRadius = nextWp.tag === "bounce_pad" ? 1.15 : 1.9;
+      if (dHoriz < reachRadius && dVert < 1.35) {
         brain.path.shift();
       } else {
         break;
       }
     }
 
-    // Compute desired movement yaw toward next waypoint (or beacon fallback)
     const navTarget =
       brain.path.length > 0
-        ? WAYPOINT_BY_ID.get(brain.path[0]) ?? { x: BEACON_CONFIG.x, z: BEACON_CONFIG.z }
-        : { x: BEACON_CONFIG.x, z: BEACON_CONFIG.z };
+        ? wpMap.get(brain.path[0]) ?? { x: map.beacon.x, z: map.beacon.z }
+        : { x: map.beacon.x, z: map.beacon.z };
 
     const navDx = navTarget.x - unit.x;
     const navDz = navTarget.z - unit.z;
     const navDist = Math.hypot(navDx, navDz);
     const navYaw = navDist > 0.25 ? Math.atan2(-navDx, -navDz) : unit.yaw;
 
-    // 4. Windowed stuck detection & recovery timer (catches oscillation too!)
+    // 4. Windowed stuck detection & recovery timer
     let jump = false;
     const wantsToMove = navDist > 1.2 || bestTarget !== null;
     if (nowMs - brain.lastCheckMs >= 600) {
-      const movedWindow = Math.hypot(unit.x - brain.lastCheckX, unit.z - brain.lastCheckZ);
+      const movedWindow = Math.hypot(
+        unit.x - brain.lastCheckX,
+        unit.z - brain.lastCheckZ
+      );
       brain.lastCheckX = unit.x;
       brain.lastCheckZ = unit.z;
       brain.lastCheckMs = nowMs;
@@ -561,7 +679,7 @@ export function tickBots(
     const inUnstuck = nowMs < brain.unstuckUntil;
     let moveWorldYaw = inUnstuck ? brain.unstuckYaw : navYaw;
     if (!inUnstuck && navDist > 0.5) {
-      const avoided = applyWhiskerAvoidance(unit, brain, moveWorldYaw, nowMs);
+      const avoided = applyWhiskerAvoidance(unit, brain, moveWorldYaw, nowMs, map);
       moveWorldYaw = avoided.steerYaw;
       if (avoided.shouldJump) jump = true;
     }
@@ -579,26 +697,31 @@ export function tickBots(
       desiredYaw = aim.yaw;
       desiredPitch = aim.pitch;
 
-      // Low HP -> crouch behind waist cover while fighting/retreating
       if (unit.hp < 40) {
         crouch = true;
         sprint = false;
       }
 
-      // Alternate combat strafing every 0.8-1.5s
       if (nowMs >= brain.strafeSwitchAt) {
         brain.strafeDir = brain.strafeDir === 1 ? -1 : 1;
         brain.strafeSwitchAt = nowMs + 850 + (hashSeed(`${unit.id}:${nowMs}`) % 650);
       }
     } else if (unit.hp < 40) {
-      // Duck behind low cover when hurt and retreating
-      const covHit = raycastArena(unit.x, unit.y + 0.7, unit.z, -Math.sin(unit.yaw), 0, -Math.cos(unit.yaw), 2.5);
+      const covHit = raycastArena(
+        unit.x,
+        unit.y + 0.7,
+        unit.z,
+        -Math.sin(unit.yaw),
+        0,
+        -Math.cos(unit.yaw),
+        2.5,
+        map
+      );
       if (covHit && covHit.surface === "cover") {
         crouch = true;
       }
     }
 
-    // Smooth angular turn speed (fair, human-like aim tracking)
     const maxYawStep = (bestTarget ? 6.4 : 7.5) * safeDt;
     const maxPitchStep = 4.8 * safeDt;
     const nextYaw = moveTowardsAngle(unit.yaw, desiredYaw, maxYawStep);
@@ -608,17 +731,17 @@ export function tickBots(
         ? desiredPitch
         : unit.pitch + Math.sign(pitchDiff) * maxPitchStep;
 
-    // Convert desired world movement vector into unit-local forward/right input
     let forward = 0;
     let right = 0;
 
     if (bestTarget && !inUnstuck) {
       const targetDist = Math.hypot(bestTarget.x - unit.x, bestTarget.z - unit.z);
-      const idealMin = unit.weapon === "SPLATTER" ? 4.5 : unit.weapon === "LONGSHOT" ? 18 : 10;
-      const idealMax = unit.weapon === "SPLATTER" ? 10 : unit.weapon === "LONGSHOT" ? 32 : 20;
+      const idealMin =
+        unit.weapon === "SPLATTER" ? 4.5 : unit.weapon === "LONGSHOT" ? 18 : 10;
+      const idealMax =
+        unit.weapon === "SPLATTER" ? 10 : unit.weapon === "LONGSHOT" ? 36 : 22;
 
       if (unit.hp < 40) {
-        // Backpedal / disengage
         forward = -0.75;
         right = brain.strafeDir * 0.7;
       } else {
@@ -648,30 +771,35 @@ export function tickBots(
       crouch,
     };
 
-    stepUnitPhysics(unit, moveInput, safeDt, nowMs);
+    stepUnitPhysics(unit, moveInput, safeDt, nowMs, map);
 
-    // 6. Combat Firing & Paint Bomb Intents (with fair reaction delay & spread!)
+    // 6. Combat Firing & Paint Bomb Intents
     if (bestTarget && nowMs - brain.targetFirstSeenAt >= brain.reactionDelayMs) {
       const weaponSpec = WEAPONS[unit.weapon];
       const aimYawErr = Math.abs(wrapAngle(desiredYaw - unit.yaw));
       const aimPitchErr = Math.abs(desiredPitch - unit.pitch);
       const targetDist = Math.hypot(bestTarget.x - unit.x, bestTarget.z - unit.z);
 
-      // Paint Bomb throw opportunity (8m..24m away and off cooldown)
       if (
         nowMs >= unit.bombReadyAt &&
         targetDist >= 8 &&
         targetDist <= 24 &&
         aimYawErr < 0.35
       ) {
-        const flightTime = Math.max(0.35, Math.min(1.3, targetDist / PAINT_BOMB_CONFIG.throwSpeed));
+        const flightTime = Math.max(
+          0.35,
+          Math.min(1.3, targetDist / PAINT_BOMB_CONFIG.throwSpeed)
+        );
         const ox = unit.x;
         const oy = unit.y + getUnitEyeHeight(unit.stance) - 0.1;
         const oz = unit.z;
         const vx = (bestTarget.x - ox) / flightTime;
         const vz = (bestTarget.z - oz) / flightTime;
         const vy =
-          (bestTarget.y + 0.6 - oy + 0.5 * PAINT_BOMB_CONFIG.gravity * flightTime * flightTime) /
+          (bestTarget.y +
+            0.6 -
+            oy +
+            0.5 * PAINT_BOMB_CONFIG.gravity * flightTime * flightTime) /
           flightTime;
 
         unit.bombReadyAt = nowMs + PAINT_BOMB_CONFIG.cooldownMs;
@@ -688,7 +816,6 @@ export function tickBots(
         });
       }
 
-      // Marker shot intent
       if (unit.reloadingUntil === 0) {
         if (unit.ammo <= 0) {
           unit.reloadingUntil = nowMs + weaponSpec.reloadMs;
@@ -705,7 +832,6 @@ export function tickBots(
             unit.reloadingUntil = nowMs + weaponSpec.reloadMs;
           }
 
-          // Natural bot aim spread (fair, never 100% laser accuracy)
           const spreadRad = weaponSpec.spread * 1.45;
           const sHash = hashSeed(`${unit.id}:${nowMs}:${unit.ammo}`);
           const jitterYaw = (((sHash % 1000) / 1000) * 2 - 1) * spreadRad;

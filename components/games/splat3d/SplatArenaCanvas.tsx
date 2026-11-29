@@ -15,17 +15,13 @@
 import React, { useEffect, useImperativeHandle, useRef } from "react";
 import * as THREE from "three";
 import {
-  ARENA_ARCHES,
-  ARENA_BOXES,
-  ARENA_HALF_X,
-  ARENA_HALF_Z,
-  ARENA_INFLATABLES,
-  ARENA_RAMPS,
-  BEACON_CONFIG,
   CROUCH_EYE_HEIGHT,
   STAND_EYE_HEIGHT,
   createInitialPickups,
+  getGroundHeight,
+  getSplatMap,
   getUnitEyeHeight,
+  getZoneAtPosition,
   hasLineOfSight,
   raycastArena,
   raycastUnits,
@@ -35,10 +31,14 @@ import {
 import {
   BeaconOwner,
   CameraPerspective,
+  DEFAULT_SPLAT_MAP_ID,
   PAINT_BOMB_CONFIG,
   PickupNode,
   SplatHudSnapshot,
+  SplatHudZoneSummary,
   SplatKillFeedItem,
+  SplatMapDefinition,
+  SplatMapId,
   SplatMatchPhase,
   SplatMode,
   SplatMoveInput,
@@ -49,7 +49,7 @@ import {
   WEAPONS,
   WEAPON_ORDER,
 } from "@/games/splat3d/types";
-import { buildMedinaSunsetArena, MedinaArenaHandle } from "./medinaArt";
+import { buildSplatArena, MedinaArenaHandle } from "./medinaArt";
 import {
   FirstPersonMarkerRig,
   SoldierRig,
@@ -198,6 +198,7 @@ export interface SplatNetBridge {
   ) => void;
   requestRematch: () => void;
   // Optional extensions supported gracefully if provided by host/bridge
+  mapId?: SplatMapId;
   pickupsRef?: React.MutableRefObject<PickupNode[]>;
   gameMode?: SplatMode;
   winnerTeam?: SplatTeam | "draw" | null;
@@ -227,6 +228,7 @@ export interface SplatArenaCanvasProps {
   localPlayerId: string;
   localPlayerName: string;
   localTeam: SplatTeam;
+  mapId?: SplatMapId;
   netBridge: SplatNetBridge;
   settings: SplatClientSettings;
   mobileInputRef: React.MutableRefObject<SplatMobileInputRef>;
@@ -306,6 +308,7 @@ const _pivot = new THREE.Vector3();
 
 function drawTacticalMinimap(
   canvas: HTMLCanvasElement,
+  map: SplatMapDefinition,
   units: SplatUnit[],
   localUnit: SplatUnit | null,
   localYaw: number,
@@ -321,14 +324,14 @@ function drawTacticalMinimap(
   if (w <= 0 || h <= 0) return;
 
   const pad = 8;
-  const arenaW = ARENA_HALF_X * 2;
-  const arenaD = ARENA_HALF_Z * 2;
+  const arenaW = map.halfX * 2;
+  const arenaD = map.halfZ * 2;
   const scale = Math.min((w - pad * 2) / arenaW, (h - pad * 2) / arenaD);
   const offX = (w - arenaW * scale) * 0.5;
   const offY = (h - arenaD * scale) * 0.5;
 
-  const toX = (wx: number) => offX + (wx + ARENA_HALF_X) * scale;
-  const toY = (wz: number) => offY + (wz + ARENA_HALF_Z) * scale;
+  const toX = (wx: number) => offX + (wx + map.halfX) * scale;
+  const toY = (wz: number) => offY + (wz + map.halfZ) * scale;
 
   ctx.clearRect(0, 0, w, h);
 
@@ -341,21 +344,32 @@ function drawTacticalMinimap(
   ctx.fillRect(offX, offY, arenaW * scale, arenaD * scale);
 
   // Ramps
-  ctx.fillStyle = "rgba(180, 136, 94, 0.55)";
-  for (let i = 0; i < ARENA_RAMPS.length; i++) {
-    const r = ARENA_RAMPS[i];
+  ctx.fillStyle = "rgba(180, 136, 94, 0.62)";
+  for (let i = 0; i < map.ramps.length; i++) {
+    const r = map.ramps[i];
     ctx.fillRect(toX(r.x - r.w / 2), toY(r.z - r.d / 2), r.w * scale, r.d * scale);
   }
 
-  // Solid architectural boxes (walls, balconies, cover, crates)
-  for (let i = 0; i < ARENA_BOXES.length; i++) {
-    const b = ARENA_BOXES[i];
-    if (b.id.startsWith("wall_")) {
+  // Solid architectural boxes (roofs softly tinted so rooms & sniper decks read cleanly!)
+  for (let i = 0; i < map.boxes.length; i++) {
+    const b = map.boxes[i];
+    if (b.surface === "roof") {
+      ctx.fillStyle =
+        b.teamTint === "cyan"
+          ? "rgba(0, 210, 235, 0.24)"
+          : b.teamTint === "coral"
+            ? "rgba(255, 85, 120, 0.24)"
+            : "rgba(230, 196, 148, 0.24)";
+    } else if (b.id.startsWith("wall_") || b.id.startsWith("gd_wall_")) {
       ctx.fillStyle = "rgba(217, 138, 95, 0.72)";
     } else if (b.style === "balcony") {
       ctx.fillStyle = "rgba(230, 190, 138, 0.5)";
-    } else if (b.style === "crate") {
+    } else if (b.style === "crate" || b.style === "metal_crate") {
       ctx.fillStyle = "rgba(196, 136, 78, 0.82)";
+    } else if (b.style === "sniper_parapet") {
+      ctx.fillStyle = "rgba(255, 209, 102, 0.68)";
+    } else if (b.isInterior) {
+      ctx.fillStyle = "rgba(148, 210, 224, 0.65)";
     } else {
       ctx.fillStyle = "rgba(235, 200, 152, 0.78)";
     }
@@ -364,16 +378,16 @@ function drawTacticalMinimap(
 
   // Horseshoe arches
   ctx.fillStyle = "rgba(255, 209, 102, 0.58)";
-  for (let i = 0; i < ARENA_ARCHES.length; i++) {
-    const a = ARENA_ARCHES[i];
+  for (let i = 0; i < map.arches.length; i++) {
+    const a = map.arches[i];
     const rw = a.orientation === "ew" ? a.thickness : a.span;
     const rd = a.orientation === "ew" ? a.span : a.thickness;
     ctx.fillRect(toX(a.x - rw / 2), toY(a.z - rd / 2), rw * scale, rd * scale);
   }
 
   // Speedball inflatables
-  for (let i = 0; i < ARENA_INFLATABLES.length; i++) {
-    const inf = ARENA_INFLATABLES[i];
+  for (let i = 0; i < map.inflatables.length; i++) {
+    const inf = map.inflatables[i];
     ctx.fillStyle =
       inf.teamTint === "cyan"
         ? "rgba(0, 242, 254, 0.55)"
@@ -383,10 +397,19 @@ function drawTacticalMinimap(
     ctx.fillRect(toX(inf.x - inf.w / 2), toY(inf.z - inf.d / 2), inf.w * scale, inf.d * scale);
   }
 
+  // Bounce / Launch Pads (glowing amber/cyan markers!)
+  for (let i = 0; i < map.bouncePads.length; i++) {
+    const bp = map.bouncePads[i];
+    ctx.beginPath();
+    ctx.arc(toX(bp.x), toY(bp.z), Math.max(2.6, bp.radius * scale), 0, Math.PI * 2);
+    ctx.fillStyle = bp.colorHex ? `${bp.colorHex}aa` : "rgba(251, 191, 36, 0.75)";
+    ctx.fill();
+  }
+
   // Central Beacon Ring
-  const bx = toX(BEACON_CONFIG.x);
-  const by = toY(BEACON_CONFIG.z);
-  const br = BEACON_CONFIG.radius * scale;
+  const bx = toX(map.beacon.x);
+  const by = toY(map.beacon.z);
+  const br = map.beacon.radius * scale;
   const beaconColor =
     beaconContested || beaconOwner === "contested"
       ? (Math.floor(epochNow / 180) % 2 === 0 ? "#ffffff" : "#ffd166")
@@ -413,7 +436,7 @@ function drawTacticalMinimap(
     // World fwd = (-sin(yaw), -cos(yaw)) -> canvas angle atan2(dy, dx)
     const dirAngle = Math.atan2(-Math.cos(localYaw), -Math.sin(localYaw));
     const coneHalf = 0.52;
-    const coneLen = 17 * scale;
+    const coneLen = Math.max(14, map.halfX * 0.44) * scale;
 
     ctx.save();
     const grad = ctx.createRadialGradient(lx, ly, 2, lx, ly, coneLen);
@@ -444,7 +467,7 @@ function drawTacticalMinimap(
         epochNow - u.lastFiredAt >= 0 &&
         epochNow - u.lastFiredAt < 3200;
       const inSight =
-        dist < 16 ||
+        dist < 18 ||
         recentlyFired ||
         hasLineOfSight(
           localUnit.x,
@@ -452,7 +475,8 @@ function drawTacticalMinimap(
           localUnit.z,
           u.x,
           u.y + 1.25,
-          u.z
+          u.z,
+          map
         );
       if (!inSight) continue;
     }
@@ -506,6 +530,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       localPlayerId,
       localPlayerName,
       localTeam,
+      mapId: mapIdProp,
       netBridge,
       settings,
       mobileInputRef,
@@ -519,6 +544,9 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
     // Keep latest props in refs so the 60 FPS RAF loop NEVER tears down WebGL on prop updates
     const netBridgeRef = useRef(netBridge);
     netBridgeRef.current = netBridge;
+
+    const mapIdRef = useRef<SplatMapId>(mapIdProp ?? netBridge.mapId ?? DEFAULT_SPLAT_MAP_ID);
+    mapIdRef.current = mapIdProp ?? netBridge.mapId ?? DEFAULT_SPLAT_MAP_ID;
 
     const settingsRef = useRef(settings);
     settingsRef.current = settings;
@@ -603,27 +631,32 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x141033);
 
+      let activeMapId: SplatMapId = mapIdRef.current ?? DEFAULT_SPLAT_MAP_ID;
+      let activeMap: SplatMapDefinition = getSplatMap(activeMapId);
+
       const camera = new THREE.PerspectiveCamera(
         initFov,
         initAspect,
         0.08,
-        360
+        activeMap.halfX > 40 ? 480 : 360
       );
       camera.rotation.order = "YXZ";
       scene.add(camera);
 
       // ---------------------------------------------------------------------
-      // 2. Medina Neon Sunset 3D Arena + Zero-GC Pooled VFX + 1P Viewmodel
+      // 2. Dynamic Splat 3D Arena + Zero-GC Pooled VFX + 1P Viewmodel
       // ---------------------------------------------------------------------
-      const medina: MedinaArenaHandle = buildMedinaSunsetArena(
+      let medina: MedinaArenaHandle = buildSplatArena(
         scene,
         renderer,
+        activeMap,
         activeQuality
       );
       const splatFx = new SplatFxManager(
         scene,
-        activeQuality === "low" ? 280 : 440
+        activeQuality === "low" ? 320 : 560
       );
+      splatFx.setFloorSampler((fx, fy, fz) => getGroundHeight(fx, fy, fz, activeMap));
 
       const fpMarker: FirstPersonMarkerRig = createFirstPersonMarker(
         initMeta.localTeam,
@@ -633,8 +666,10 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       camera.add(fpMarker.root);
 
       const rigs = new Map<string, RemoteRigEntry>();
-      const fallbackPickups = createInitialPickups();
+      const unitLastBounceAt = new Map<string, number>();
+      let fallbackPickups = createInitialPickups(activeMap);
       const recentKillFeed: SplatKillFeedItem[] = [];
+      let lastZoneId: string | null = null;
 
       // ---------------------------------------------------------------------
       // 3. Local Player Gameplay, Camera & Input State
@@ -767,7 +802,8 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           ox - localUnit.x,
           oy - eyeY,
           oz - localUnit.z,
-          0.65
+          0.65,
+          activeMap
         );
         if (checkHit) {
           ox = localUnit.x + dir.dx * Math.max(0.12, checkHit.dist - 0.15);
@@ -1119,7 +1155,8 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           camDir.dx,
           camDir.dy,
           camDir.dz,
-          cfg.range
+          cfg.range,
+          activeMap
         );
         const camUnitHit = raycastUnits(
           aimRayOx,
@@ -1233,7 +1270,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
 
           // Primary raycast from soldier eye/muzzle along converged pellet dir
           let originY = shotOriginY;
-          let wallHit = raycastArena(shotOriginX, originY, shotOriginZ, pdx, pdy, pdz, cfg.range);
+          let wallHit = raycastArena(shotOriginX, originY, shotOriginZ, pdx, pdy, pdz, cfg.range, activeMap);
 
           // Waist-cover clearance guard: if screen-center aim clearly cleared cover onto an enemy
           // or target above the cover lip, elevate origin by +0.14m so shots never clip your own cover!
@@ -1244,7 +1281,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             aimY > wallHit.y - 0.14
           ) {
             const raisedY = localUnit.y + eyeHeight + 0.1;
-            const raisedHit = raycastArena(shotOriginX, raisedY, shotOriginZ, pdx, pdy, pdz, cfg.range);
+            const raisedHit = raycastArena(shotOriginX, raisedY, shotOriginZ, pdx, pdy, pdz, cfg.range, activeMap);
             if (!raisedHit || raisedHit.dist > wallHit.dist + 0.5) {
               originY = raisedY;
               wallHit = raisedHit;
@@ -1272,7 +1309,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             p === 0 &&
             camUnitHit &&
             Math.hypot(camUnitHit.x - shotOriginX, camUnitHit.z - shotOriginZ) < 4.5 &&
-            hasLineOfSight(shotOriginX, originY, shotOriginZ, camUnitHit.x, camUnitHit.y, camUnitHit.z)
+            hasLineOfSight(shotOriginX, originY, shotOriginZ, camUnitHit.x, camUnitHit.y, camUnitHit.z, activeMap)
           ) {
             enemyHit = camUnitHit;
           }
@@ -1452,6 +1489,23 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
         const { localPlayerId: pid, localTeam: team } = localMetaRef.current;
         const mobile = mobileInputRef.current;
 
+        // Live map switching: cleanly rebuild 3D arena, scale camera/fog/shadows & clear decals
+        const desiredMapId = mapIdRef.current ?? bridge.mapId ?? DEFAULT_SPLAT_MAP_ID;
+        if (desiredMapId !== activeMapId) {
+          medina.dispose();
+          splatFx.clearAll();
+          unitLastBounceAt.clear();
+          activeMapId = desiredMapId;
+          activeMap = getSplatMap(activeMapId);
+          camera.far = activeMap.halfX > 40 ? 480 : 360;
+          camera.updateProjectionMatrix();
+          medina = buildSplatArena(scene, renderer, activeMap, activeQuality);
+          fallbackPickups = createInitialPickups(activeMap);
+          localSpawnSynced = false;
+          lastZoneId = null;
+          hudDirty = true;
+        }
+
         // Live DPR update if quality setting changed
         if (curSettings.quality !== activeQuality) {
           activeQuality = curSettings.quality;
@@ -1577,7 +1631,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             const angErr = Math.acos(clamp(dot, -1, 1));
             if (angErr >= AIM_ASSIST_FRICTION_ANGLE_RAD || angErr >= bestAssistAng) continue;
 
-            if (!hasLineOfSight(localUnit.x, localEyeY, localUnit.z, u.x, chestY, u.z)) {
+            if (!hasLineOfSight(localUnit.x, localEyeY, localUnit.z, u.x, chestY, u.z, activeMap)) {
               continue;
             }
 
@@ -1758,7 +1812,23 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           };
           jumpQueued = false;
 
-          stepUnitPhysics(localUnit, moveInput, dt, epochNow);
+          stepUnitPhysics(localUnit, moveInput, dt, epochNow, activeMap);
+
+          // Bounce pad launch sparkle FX + tactile boing feedback!
+          if (
+            localUnit.lastBounceAt &&
+            localUnit.lastBounceAt !== unitLastBounceAt.get(localUnit.id)
+          ) {
+            unitLastBounceAt.set(localUnit.id, localUnit.lastBounceAt);
+            splatSound.playJump();
+            splatFx.spawnBounceBurst(
+              localUnit.x,
+              localUnit.y,
+              localUnit.z,
+              team === "cyan" ? TEAM_COLORS.cyan.primaryInt : 0xffd166
+            );
+            cameraShake = Math.max(cameraShake, 0.014);
+          }
 
           // Footsteps, jump & landing tactile sound effects
           const groundedNow = localUnit.stance !== "air";
@@ -1877,7 +1947,25 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             const desiredRight = hipRight + (adsRight - hipRight) * adsBlend;
             const desiredBack = hipBack + (adsBack - hipBack) * adsBlend;
 
-            _pivotBase.set(localUnit.x, localUnit.y + currentEyeHeight + 0.08, localUnit.z);
+            // Indoor ceiling-aware shoulder pivot (prevents camera clipping into roofs or crouch hatches!)
+            const headRayY = localUnit.y + currentEyeHeight - 0.14;
+            const pivotCeilHit = raycastArena(
+              localUnit.x,
+              headRayY,
+              localUnit.z,
+              0,
+              1,
+              0,
+              0.52,
+              activeMap
+            );
+            const safePivotY = pivotCeilHit
+              ? Math.min(
+                  localUnit.y + currentEyeHeight + 0.08,
+                  headRayY + Math.max(0.06, pivotCeilHit.dist - 0.22)
+                )
+              : localUnit.y + currentEyeHeight + 0.08;
+            _pivotBase.set(localUnit.x, safePivotY, localUnit.z);
 
             // Prevent shoulder pivot from clipping right-hand walls
             const rightHit = raycastArena(
@@ -1887,7 +1975,8 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
               _right.x,
               0,
               _right.z,
-              desiredRight + 0.24
+              desiredRight + 0.24,
+              activeMap
             );
             const safeRightTarget = rightHit
               ? Math.max(0.06, rightHit.dist - 0.24)
@@ -1900,7 +1989,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
 
             _pivot.copy(_pivotBase).addScaledVector(_right, currentRightOffset);
 
-            // Cast spring-arm ray backward along -_fwd against all arena colliders
+            // Cast spring-arm ray backward along -_fwd against all arena walls, roofs & ceilings
             const armHit = raycastArena(
               _pivot.x,
               _pivot.y,
@@ -1908,19 +1997,39 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
               -_fwd.x,
               -_fwd.y,
               -_fwd.z,
-              desiredBack + 0.26
+              desiredBack + 0.28,
+              activeMap
             );
-            const safeDistTarget = armHit ? Math.max(0.42, armHit.dist - 0.26) : desiredBack;
+            const safeDistTarget = armHit ? Math.max(0.38, armHit.dist - 0.28) : desiredBack;
 
-            // Fast pull-in on wall contact, silky ease-out when space clears!
+            // Fast pull-in on wall/ceiling contact, silky ease-out when space clears!
             const armK =
               safeDistTarget < currentArmDist
-                ? 1 - Math.exp(-22 * dt)
+                ? 1 - Math.exp(-24 * dt)
                 : 1 - Math.exp(-8 * dt);
             currentArmDist += (safeDistTarget - currentArmDist) * armK;
 
             _camPos.copy(_pivot).addScaledVector(_fwd, -currentArmDist);
-            _camPos.y = Math.max(localUnit.y + 0.34, _camPos.y);
+            const minCamFloorY = Math.max(
+              localUnit.y + 0.34,
+              getGroundHeight(_camPos.x, _camPos.y + 0.35, _camPos.z, activeMap) + 0.26
+            );
+            _camPos.y = Math.max(minCamFloorY, _camPos.y);
+
+            // Final indoor ceiling clamp so camera never pops above a roof slab from inside a room
+            const camCeilHit = raycastArena(
+              _camPos.x,
+              Math.min(_pivot.y, _camPos.y - 0.12),
+              _camPos.z,
+              0,
+              1,
+              0,
+              0.42,
+              activeMap
+            );
+            if (camCeilHit) {
+              _camPos.y = Math.min(_camPos.y, camCeilHit.y - 0.22);
+            }
 
             camera.position.copy(_camPos);
             camera.rotation.set(viewPitch + shakePitch, viewYaw + shakeYaw, strafeRoll);
@@ -1947,7 +2056,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           const oz = cz + Math.cos(deathOrbitAngle) * orbitDist;
           const oy = cy + 3.4;
 
-          const hit = raycastArena(cx, cy + 1.2, cz, ox - cx, oy - (cy + 1.2), oz - cz, orbitDist + 0.4);
+          const hit = raycastArena(cx, cy + 1.2, cz, ox - cx, oy - (cy + 1.2), oz - cz, orbitDist + 0.4, activeMap);
           if (hit) {
             _camPos.set(
               hit.x - ((ox - cx) / orbitDist) * 0.35,
@@ -2047,6 +2156,11 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             (entry.interpX - _camPos.x) * (entry.interpX - _camPos.x) +
             (entry.interpZ - _camPos.z) * (entry.interpZ - _camPos.z);
 
+          if (!isLocal && u.lastBounceAt && u.lastBounceAt !== unitLastBounceAt.get(u.id)) {
+            unitLastBounceAt.set(u.id, u.lastBounceAt);
+            splatFx.spawnBounceBurst(u.x, u.y, u.z, 0xffd166);
+          }
+
           const spd = Math.hypot(u.vx, u.vz);
           updateSoldierRig(entry.rig, {
             dt,
@@ -2062,11 +2176,11 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
               ? reloadingUntil > epochNow
               : u.reloadingUntil > (u.reloadingUntil > 1e12 ? epochNow : nowMs),
             sprinting: isLocal ? isSprintingNow : spd > 7.8,
-            skipIK: !isLocal && distSqToCam > 36 * 36,
+            skipIK: !isLocal && distSqToCam > 44 * 44,
             name: u.name,
             hp: u.hp,
             maxHp: u.maxHp,
-            showHud: !isLocal && u.alive && distSqToCam < 44 * 44,
+            showHud: !isLocal && u.alive && distSqToCam < 62 * 62,
           });
         }
 
@@ -2275,13 +2389,14 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
         renderer.render(scene, camera);
 
         // -------------------------------------------------------------------
-        // Throttled 2D Minimap (~15 Hz) & HUD Snapshot (~12 Hz + instant on dirty)
+        // Throttled 2D Minimap (~15 Hz) & HUD Snapshot (~12 Hz + instant on zone/dirty)
         // -------------------------------------------------------------------
         const miniCanvas = minimapRef.current?.current;
         if (miniCanvas && nowMs - lastMinimapAt >= 66) {
           lastMinimapAt = nowMs;
           drawTacticalMinimap(
             miniCanvas,
+            activeMap,
             units,
             localUnit,
             localYaw,
@@ -2289,6 +2404,24 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
             bridge.beaconContested,
             epochNow
           );
+        }
+
+        const rawZone = localUnit
+          ? getZoneAtPosition(localUnit.x, localUnit.y, localUnit.z, activeMap)
+          : null;
+        const currentZone: SplatHudZoneSummary | null = rawZone
+          ? {
+              id: rawZone.id,
+              nameAr: rawZone.nameAr,
+              nameEn: rawZone.nameEn,
+              icon: rawZone.icon,
+              kind: rawZone.kind,
+            }
+          : null;
+        const nextZoneId = currentZone?.id ?? null;
+        if (nextZoneId !== lastZoneId) {
+          lastZoneId = nextZoneId;
+          hudDirty = true;
         }
 
         if (hudDirty || nowMs - lastHudPushAt >= 82) {
@@ -2326,6 +2459,8 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           callbacksRef.current.onHudUpdate({
             phase,
             mode: bridge.gameMode ?? "BEACON_BLITZ",
+            mapId: activeMapId,
+            currentZone,
             remainingSec: Math.max(0, bridge.timeRemainingSec),
             targetScore: bridge.targetScore,
             teamScores: {

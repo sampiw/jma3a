@@ -10,6 +10,16 @@ export type SplatStance = "stand" | "crouch" | "air";
 
 export type SplatMode = "TEAM_SPLAT" | "BEACON_BLITZ";
 
+export type SplatMapId = "grand_souk_district" | "medina_courtyard";
+
+export const DEFAULT_SPLAT_MAP_ID: SplatMapId = "grand_souk_district";
+export const DEFAULT_MAP_ID: SplatMapId = DEFAULT_SPLAT_MAP_ID;
+
+export const SPLAT_MAP_ORDER: SplatMapId[] = [
+  "grand_souk_district",
+  "medina_courtyard",
+];
+
 export type SplatMatchPhase = "LOBBY" | "PLAYING" | "GAME_OVER";
 
 export type BeaconOwner = SplatTeam | "neutral" | "contested";
@@ -197,6 +207,7 @@ export interface SplatUnit {
   paintScore: number;
   hitTint: number;
   speedBoostUntil?: number;
+  lastBounceAt?: number;
   lastFiredAt?: number;
   lastDamagedAt?: number;
   lastAttackerId?: string | null;
@@ -212,7 +223,34 @@ export interface SplatMoveInput {
   crouch: boolean;
 }
 
-export type ArenaSurfaceKind = "floor" | "wall" | "cover" | "inflatable" | "platform";
+export type ArenaSurfaceKind =
+  | "floor"
+  | "wall"
+  | "cover"
+  | "inflatable"
+  | "platform"
+  | "roof"
+  | "interior_wall"
+  | "ceiling";
+
+export type ArenaBoxStyle =
+  | "sandstone"
+  | "kasbah"
+  | "crate"
+  | "balcony"
+  | "fountain"
+  | "pillar"
+  | "trim"
+  | "stucco_cream"
+  | "stucco_terracotta"
+  | "zellige_tile"
+  | "hammam_marble"
+  | "wood_roof"
+  | "carpet_awning"
+  | "shop_counter"
+  | "sniper_parapet"
+  | "metal_crate"
+  | "window_sill";
 
 /**
  * Axis-aligned architectural or cover volume in arena coordinates.
@@ -227,9 +265,12 @@ export interface ArenaBox {
   h: number;
   d: number;
   surface: ArenaSurfaceKind;
-  style: "sandstone" | "kasbah" | "crate" | "balcony" | "fountain" | "pillar" | "trim";
+  style: ArenaBoxStyle;
   teamTint?: SplatTeam;
   walkableTop?: boolean;
+  buildingId?: string;
+  isInterior?: boolean;
+  accentHex?: string;
 }
 
 /**
@@ -245,7 +286,7 @@ export interface ArenaRamp {
   yLow: number;
   yHigh: number;
   dir: "+x" | "-x" | "+z" | "-z";
-  style: "sandstone" | "kasbah";
+  style: "sandstone" | "kasbah" | "carpet_stairs" | "wood_plank";
 }
 
 /**
@@ -288,6 +329,102 @@ export interface ArenaLantern {
   intensity: number;
 }
 
+export type ArenaBouncePadStyle = "flying_carpet" | "steam_geyser" | "neon_spring";
+
+export interface ArenaBouncePad {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  launchVy: number;
+  launchVx?: number;
+  launchVz?: number;
+  cooldownMs?: number;
+  style: ArenaBouncePadStyle;
+  labelAr?: string;
+  labelEn?: string;
+  colorHex?: string;
+  teamTint?: SplatTeam;
+}
+
+export type ArenaZoneKind =
+  | "plaza"
+  | "building"
+  | "rooftop"
+  | "sniper_nest"
+  | "hiding_spot"
+  | "alley"
+  | "spawn";
+
+export interface ArenaZone {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  icon: string;
+  kind: ArenaZoneKind;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+  priority: number;
+  team?: SplatTeam;
+}
+
+export type ArenaPropKind =
+  | "giant_tagine"
+  | "petit_taxi"
+  | "cardboard_decoy"
+  | "tea_table"
+  | "hanout_shelf"
+  | "hammam_basin"
+  | "steam_vent"
+  | "rolled_carpets"
+  | "laundry_line"
+  | "satellite_dish"
+  | "water_tank"
+  | "ac_unit"
+  | "neon_sign"
+  | "inflatable_camel"
+  | "inflatable_chicken"
+  | "market_stall";
+
+export interface ArenaProp {
+  id: string;
+  kind: ArenaPropKind;
+  x: number;
+  y: number;
+  z: number;
+  rotY?: number;
+  scale?: number;
+  endX?: number;
+  endY?: number;
+  endZ?: number;
+  textAr?: string;
+  textEn?: string;
+  colorHex?: string;
+  teamTint?: SplatTeam;
+  hasCollider?: boolean;
+  colliderW?: number;
+  colliderH?: number;
+  colliderD?: number;
+  walkableTop?: boolean;
+}
+
+export interface SolidCollider {
+  id: string;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+  surface: ArenaSurfaceKind;
+  walkableTop: boolean;
+}
+
 export type PickupKind = "HEALTH" | "PAINT_REFILL" | "SPEED_BOOST";
 
 export interface PickupNode {
@@ -320,13 +457,70 @@ export interface SpawnPoint {
   yaw: number;
 }
 
+export type ArenaWaypointTag =
+  | "beacon"
+  | "lane"
+  | "ramp_bottom"
+  | "ramp_top"
+  | "balcony"
+  | "cover"
+  | "spawn"
+  | "room"
+  | "rooftop"
+  | "sniper"
+  | "hiding"
+  | "bounce_pad";
+
 export interface ArenaWaypoint {
   id: string;
   x: number;
   y: number;
   z: number;
   neighbors: string[];
-  tag: "beacon" | "lane" | "ramp_bottom" | "ramp_top" | "balcony" | "cover" | "spawn";
+  tag: ArenaWaypointTag;
+}
+
+export interface SplatMapTheme {
+  skyTopHex: string;
+  skyHorizonHex: string;
+  fogColorHex: string;
+  fogNear: number;
+  fogFar: number;
+  floorPrimaryHex: string;
+  floorAccentHex: string;
+  sunColorHex: string;
+  ambientColorHex: string;
+}
+
+export interface SplatMapDefinition {
+  id: SplatMapId;
+  nameAr: string;
+  nameEn: string;
+  taglineAr: string;
+  taglineEn: string;
+  badgeAr?: string;
+  badgeEn?: string;
+  sizeLabel: string;
+  featuresAr: string[];
+  featuresEn: string[];
+  halfX: number;
+  halfZ: number;
+  perimeterWallHeight: number;
+  defaultRoofHeight: number;
+  beacon: BeaconConfig;
+  boxes: ArenaBox[];
+  ramps: ArenaRamp[];
+  arches: ArenaArch[];
+  inflatables: ArenaInflatable[];
+  lanterns: ArenaLantern[];
+  bouncePads: ArenaBouncePad[];
+  props: ArenaProp[];
+  zones: ArenaZone[];
+  spawns: SpawnPoint[];
+  pickups: PickupNode[];
+  waypoints: ArenaWaypoint[];
+  colliders: SolidCollider[];
+  theme: SplatMapTheme;
 }
 
 export interface ArenaRaycastHit {
@@ -359,6 +553,7 @@ export interface SplatSettings {
   botCount: number;
   friendlyFire: boolean;
   mode: SplatMode;
+  mapId?: SplatMapId;
 }
 
 export interface SplatKillFeedItem {
@@ -378,6 +573,7 @@ export interface SplatKillFeedItem {
 export interface SplatGameState {
   phase: SplatMatchPhase;
   mode: SplatMode;
+  mapId: SplatMapId;
   round: number;
   startedAt: number;
   endsAt: number;
@@ -442,6 +638,7 @@ export type SplatAction =
   | {
       type: "REMATCH";
       mode?: SplatMode;
+      mapId?: SplatMapId;
     };
 
 export type SplatNetPacket =
@@ -525,6 +722,7 @@ export type SplatNetPacket =
       arbiterId: string;
       seq: number;
       phase: SplatMatchPhase;
+      mapId?: SplatMapId;
       endsAt: number;
       teamScores: { cyan: number; coral: number };
       paintCoverage: { cyan: number; coral: number };
@@ -536,9 +734,16 @@ export type SplatNetPacket =
       winnerSummaryAr?: string | null;
     };
 
+export type SplatHudZoneSummary = Pick<
+  ArenaZone,
+  "id" | "nameAr" | "nameEn" | "icon" | "kind"
+>;
+
 export interface SplatHudSnapshot {
   phase: SplatMatchPhase;
   mode: SplatMode;
+  mapId: SplatMapId;
+  currentZone?: SplatHudZoneSummary | null;
   remainingSec: number;
   targetScore: number;
   teamScores: {

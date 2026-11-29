@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { getSupabaseBrowser } from "@/lib/realtime/supabaseBrowser";
 import {
-  BEACON_CONFIG,
   createInitialPickups,
+  getSplatMap,
+  isValidSplatMapId,
   pickBestSpawn,
   raycastArena,
   raycastUnits,
@@ -14,12 +15,14 @@ import { createSoloBots, resetBotBrains, tickBots } from "@/games/splat3d/bots";
 import { DEFAULT_SPLAT_SETTINGS } from "@/games/splat3d/engine";
 import {
   BeaconOwner,
+  DEFAULT_SPLAT_MAP_ID,
   PAINT_BOMB_CONFIG,
   PickupNode,
   SplatAction,
   SplatDamageSource,
   SplatGameState,
   SplatKillFeedItem,
+  SplatMapId,
   SplatSettings,
   SplatTeam,
   SplatUnit,
@@ -32,6 +35,11 @@ import type {
   SplatRemoteShotEvent,
 } from "./SplatArenaCanvas";
 
+export interface UseSplatNetBridge extends SplatNetBridge {
+  mapId: SplatMapId;
+  switchMap: (mapId: SplatMapId) => void;
+}
+
 export interface UseSplatNetOptions {
   mode: "solo" | "room";
   roomCode?: string;
@@ -42,6 +50,7 @@ export interface UseSplatNetOptions {
   initialState?: Partial<SplatGameState>;
   settings?: Partial<SplatSettings>;
   onRoomAction?: (action: SplatAction) => void;
+  onMapChange?: (mapId: SplatMapId) => void;
 }
 
 interface ActivePaintBomb {
@@ -95,6 +104,7 @@ interface WireHitClaim {
 interface WireWorldPacket {
   arbiterId: string;
   seq: number;
+  mapId?: SplatMapId;
   matchStatus: "countdown" | "playing" | "ended";
   countdownSec: number;
   timeRemainingSec: number;
@@ -118,6 +128,15 @@ const POS_BROADCAST_INTERVAL_MS = 55;
 const WORLD_BROADCAST_INTERVAL_MS = 100; // ~10Hz
 const CHECKPOINT_INTERVAL_MS = 10_000;
 
+function resolveMapId(
+  ...candidates: Array<unknown>
+): SplatMapId {
+  for (const c of candidates) {
+    if (isValidSplatMapId(c)) return c;
+  }
+  return DEFAULT_SPLAT_MAP_ID;
+}
+
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -127,9 +146,10 @@ function makeHumanUnit(
   name: string,
   team: SplatTeam,
   existing: SplatUnit[],
-  nowMs: number
+  nowMs: number,
+  mapId: SplatMapId
 ): SplatUnit {
-  const sp = pickBestSpawn(team, existing);
+  const sp = pickBestSpawn(team, existing, mapId);
   return {
     id,
     name,
@@ -175,16 +195,17 @@ function buildBalancedRoster(
   roomPlayers: Array<{ id: string; name: string }> | undefined,
   initialUnits: Record<string, SplatUnit> | undefined,
   settings: SplatSettings,
-  nowMs: number
+  nowMs: number,
+  mapId: SplatMapId
 ): SplatUnit[] {
   resetBotBrains();
   const units: SplatUnit[] = [];
 
   if (mode === "solo") {
-    const me = makeHumanUnit(localPlayerId, localPlayerName || "البطل", "cyan", [], nowMs);
+    const me = makeHumanUnit(localPlayerId, localPlayerName || "البطل", "cyan", [], nowMs, mapId);
     units.push(me);
     const botCount = settings.botCount ?? 5;
-    const bots = createSoloBots("cyan", botCount, nowMs);
+    const bots = createSoloBots("cyan", botCount, nowMs, mapId);
     for (const b of bots) {
       b.spawnShieldUntil = nowMs + SPAWN_SHIELD_MS;
       units.push(b);
@@ -216,7 +237,7 @@ function buildBalancedRoster(
     if (team === "cyan") cyanHumans++;
     else coralHumans++;
 
-    const u = makeHumanUnit(hp.id, hp.name || existing?.name || "لاعب", team, units, nowMs);
+    const u = makeHumanUnit(hp.id, hp.name || existing?.name || "لاعب", team, units, nowMs, mapId);
     if (existing && !existing.isBot) {
       u.tags = existing.tags ?? 0;
       u.deaths = existing.deaths ?? 0;
@@ -234,12 +255,12 @@ function buildBalancedRoster(
   if (botsNeeded > 0) {
     let cyanTotal = units.filter((u) => u.team === "cyan").length;
     let coralTotal = units.filter((u) => u.team === "coral").length;
-    const pool = createSoloBots("cyan", botsNeeded, nowMs);
+    const pool = createSoloBots("cyan", botsNeeded, nowMs, mapId);
 
     for (const bot of pool) {
       const team: SplatTeam = cyanTotal <= coralTotal ? "cyan" : "coral";
       bot.team = team;
-      const sp = pickBestSpawn(team, units);
+      const sp = pickBestSpawn(team, units, mapId);
       bot.x = sp.x;
       bot.y = sp.y;
       bot.z = sp.z;
@@ -271,7 +292,7 @@ function spreadDirection(
   return { dx: nx / len, dy: ny / len, dz: nz / len };
 }
 
-export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
+export function useSplatNet(options: UseSplatNetOptions): UseSplatNetBridge {
   const {
     mode,
     roomCode,
@@ -282,15 +303,29 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
     initialState,
     settings: settingsOverride,
     onRoomAction,
+    onMapChange,
   } = options;
+
+  const resolvedInitialMapId = useMemo<SplatMapId>(
+    () =>
+      resolveMapId(
+        settingsOverride?.mapId,
+        initialState?.mapId,
+        initialState?.settings?.mapId,
+        DEFAULT_SPLAT_SETTINGS.mapId,
+        DEFAULT_SPLAT_MAP_ID
+      ),
+    [settingsOverride?.mapId, initialState?.mapId, initialState?.settings?.mapId]
+  );
 
   const mergedSettings = useMemo<SplatSettings>(
     () => ({
       ...DEFAULT_SPLAT_SETTINGS,
       ...(initialState?.settings || {}),
       ...(settingsOverride || {}),
+      mapId: resolvedInitialMapId,
     }),
-    [initialState?.settings, settingsOverride]
+    [initialState?.settings, settingsOverride, resolvedInitialMapId]
   );
 
   // Refs for all high-frequency simulation state (ZERO per-frame React re-renders!)
@@ -302,10 +337,19 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
   localIdRef.current = localPlayerId;
   const localNameRef = useRef(localPlayerName);
   localNameRef.current = localPlayerName;
-  const settingsRef = useRef<SplatSettings>(mergedSettings);
-  settingsRef.current = mergedSettings;
+  const activeMapIdRef = useRef<SplatMapId>(resolvedInitialMapId);
+  const settingsRef = useRef<SplatSettings>({
+    ...mergedSettings,
+    mapId: activeMapIdRef.current,
+  });
+  settingsRef.current = {
+    ...mergedSettings,
+    mapId: activeMapIdRef.current,
+  };
   const onRoomActionRef = useRef(onRoomAction);
   onRoomActionRef.current = onRoomAction;
+  const onMapChangeRef = useRef(onMapChange);
+  onMapChangeRef.current = onMapChange;
   const roomPlayersRef = useRef(roomPlayers);
   roomPlayersRef.current = roomPlayers;
 
@@ -318,13 +362,14 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
       roomPlayers,
       initialState?.units,
       mergedSettings,
-      initNow
+      initNow,
+      activeMapIdRef.current
     )
   );
   const pickupsRef = useRef<PickupNode[]>(
     initialState?.pickups && initialState.pickups.length > 0
       ? initialState.pickups.map((p) => ({ ...p }))
-      : createInitialPickups()
+      : createInitialPickups(activeMapIdRef.current)
   );
 
   const matchStatusRef = useRef<"countdown" | "playing" | "ended">(
@@ -498,8 +543,13 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
     }
   );
 
-  // Reset match for instant rematch
-  const resetMatchLocal = useRef((nowMs: number) => {
+  // Reset match for instant rematch or map switch
+  const resetMatchLocal = useRef((nowMs: number, nextMapId?: SplatMapId) => {
+    const mapId = nextMapId && isValidSplatMapId(nextMapId) ? nextMapId : activeMapIdRef.current;
+    const mapChanged = mapId !== activeMapIdRef.current;
+    activeMapIdRef.current = mapId;
+    settingsRef.current = { ...settingsRef.current, mapId };
+
     const freshUnits = buildBalancedRoster(
       modeRef.current,
       localIdRef.current,
@@ -507,10 +557,11 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
       roomPlayersRef.current,
       undefined,
       settingsRef.current,
-      nowMs
+      nowMs,
+      mapId
     );
     unitsRef.current = freshUnits;
-    pickupsRef.current = createInitialPickups();
+    pickupsRef.current = createInitialPickups(mapId);
     activeBombsRef.current = [];
     shotEventsRef.current = [];
     bombEventsRef.current = [];
@@ -532,13 +583,25 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
     beaconContestedRef.current = false;
     beaconTickAccMsRef.current = 0;
     endMatchSentRef.current = false;
+
+    if (mapChanged) {
+      onMapChangeRef.current?.(mapId);
+    }
   });
+
+  // Sync external mapId changes from server/parent props (e.g. room settings or solo override)
+  useEffect(() => {
+    if (resolvedInitialMapId !== activeMapIdRef.current) {
+      resetMatchLocal.current(Date.now(), resolvedInitialMapId);
+    }
+  }, [resolvedInitialMapId]);
 
   // Dynamic hot-join & bot auto-pruning when `roomPlayers` updates in Room Mode
   useEffect(() => {
     if (mode !== "room" || !roomPlayers || roomPlayers.length === 0) return;
     const now = Date.now();
     const list = unitsRef.current;
+    const mapId = activeMapIdRef.current;
 
     // 1. Add any newly joined human players onto the lighter team
     let changed = false;
@@ -547,7 +610,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
       const cyanHumans = list.filter((u) => !u.isBot && u.team === "cyan").length;
       const coralHumans = list.filter((u) => !u.isBot && u.team === "coral").length;
       const team: SplatTeam = cyanHumans <= coralHumans ? "cyan" : "coral";
-      const unit = makeHumanUnit(p.id, p.name || "لاعب", team, list, now);
+      const unit = makeHumanUnit(p.id, p.name || "لاعب", team, list, now, mapId);
       list.push(unit);
       changed = true;
     }
@@ -580,7 +643,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
     // 4. Re-balance if bots dropped below 6 in room mode
     if (changed && settingsRef.current.botCount > 0 && list.length < targetTotal) {
       const needed = targetTotal - list.length;
-      const freshBots = createSoloBots("cyan", needed, now);
+      const freshBots = createSoloBots("cyan", needed, now, mapId);
       for (const b of freshBots) {
         if (list.some((u) => u.id === b.id)) {
           b.id = uid("bot");
@@ -588,7 +651,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
         const cCount = list.filter((u) => u.team === "cyan").length;
         const rCount = list.filter((u) => u.team === "coral").length;
         b.team = cCount <= rCount ? "cyan" : "coral";
-        const sp = pickBestSpawn(b.team, list);
+        const sp = pickBestSpawn(b.team, list, mapId);
         b.x = sp.x;
         b.y = sp.y;
         b.z = sp.z;
@@ -730,8 +793,15 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
         killFeedEventsRef.current.push(kf);
         recentKillFeedHistoryRef.current = [kf, ...recentKillFeedHistoryRef.current].slice(0, 10);
       })
-      .on("broadcast", { event: "rematch" }, () => {
-        resetMatchLocal.current(Date.now());
+      .on("broadcast", { event: "map_change" }, ({ payload }) => {
+        const nextMap = payload?.mapId;
+        if (isValidSplatMapId(nextMap)) {
+          resetMatchLocal.current(Date.now(), nextMap);
+        }
+      })
+      .on("broadcast", { event: "rematch" }, ({ payload }) => {
+        const nextMap = isValidSplatMapId(payload?.mapId) ? payload.mapId : undefined;
+        resetMatchLocal.current(Date.now(), nextMap);
       })
       .on("broadcast", { event: "world" }, ({ payload }) => {
         const w = payload as WireWorldPacket;
@@ -740,6 +810,16 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
 
         lastArbiterHeardAtRef.current = Date.now();
         worldSeqRef.current = w.seq;
+
+        let mapChanged = false;
+        if (isValidSplatMapId(w.mapId) && w.mapId !== activeMapIdRef.current) {
+          activeMapIdRef.current = w.mapId;
+          settingsRef.current = { ...settingsRef.current, mapId: w.mapId };
+          pickupsRef.current = createInitialPickups(w.mapId);
+          mapChanged = true;
+          onMapChangeRef.current?.(w.mapId);
+        }
+
         matchStatusRef.current = w.matchStatus;
         countdownSecRef.current = w.countdownSec;
         timeRemainingSecRef.current = w.timeRemainingSec;
@@ -768,11 +848,11 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
           for (const incoming of w.units) {
             const prev = prevMap.get(incoming.id);
             const isMe = incoming.id === localIdRef.current;
-            if (isMe && prev) {
+            if (isMe && prev && !mapChanged) {
               const justRespawned = !prev.alive && incoming.alive;
               nextUnits.push({
                 ...incoming,
-                // Keep client-predicted local movement unless just respawned
+                // Keep client-predicted local movement unless just respawned or map switched
                 x: justRespawned ? incoming.x : prev.x,
                 y: justRespawned ? incoming.y : prev.y,
                 z: justRespawned ? incoming.z : prev.z,
@@ -804,10 +884,13 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
   }, [mode, roomCode]);
 
   // Stable bridge object with live ref-backed getters (zero WebGL teardown or 20Hz re-renders!)
-  const bridge = useMemo<SplatNetBridge>(() => {
-    const obj: SplatNetBridge = {
+  const bridge = useMemo<UseSplatNetBridge>(() => {
+    const obj: UseSplatNetBridge = {
       get mode() {
         return modeRef.current;
+      },
+      get mapId() {
+        return activeMapIdRef.current;
       },
       get isHost() {
         return isHostRef.current;
@@ -1081,7 +1164,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
         if (!isActingAuthority(epochNow)) return;
         if (matchStatusRef.current === "ended") return;
 
-        // 1. Pre-match 3-2-1 countdown
+        // 1. Pre-match 3-2-1 countdown (still broadcast world + mapId in Room Mode so guests sync immediately)
         if (matchStatusRef.current === "countdown") {
           const remMs = countdownEndsAtRef.current - epochNow;
           if (remMs <= 0) {
@@ -1090,6 +1173,40 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
             matchStartedAtRef.current = epochNow;
           } else {
             countdownSecRef.current = Math.max(1, Math.ceil(remMs / 1000));
+            if (
+              modeRef.current === "room" &&
+              channelRef.current &&
+              epochNow - lastWorldSentAtRef.current >= WORLD_BROADCAST_INTERVAL_MS
+            ) {
+              lastWorldSentAtRef.current = epochNow;
+              worldSeqRef.current += 1;
+              const pkt: WireWorldPacket = {
+                arbiterId: localIdRef.current,
+                seq: worldSeqRef.current,
+                mapId: activeMapIdRef.current,
+                matchStatus: "countdown",
+                countdownSec: countdownSecRef.current,
+                timeRemainingSec: Math.round(timeRemainingSecRef.current * 10) / 10,
+                targetScore: settingsRef.current.targetScore,
+                cyanScore: cyanScoreRef.current,
+                coralScore: coralScoreRef.current,
+                beaconOwner: beaconOwnerRef.current,
+                beaconProgress: Math.round(beaconProgressRef.current * 10) / 10,
+                beaconContested: beaconContestedRef.current,
+                paintCoverage: paintCoverageRef.current,
+                units: unitsRef.current.map((u) => ({ ...u })),
+                pickups: pickupsRef.current.map((p) => ({
+                  id: p.id,
+                  available: p.available,
+                  respawnAt: p.respawnAt,
+                })),
+              };
+              channelRef.current.send({
+                type: "broadcast",
+                event: "world",
+                payload: pkt,
+              });
+            }
             return;
           }
         }
@@ -1099,6 +1216,8 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
 
         const units = unitsRef.current;
         const settings = settingsRef.current;
+        const activeMapId = activeMapIdRef.current;
+        const activeMap = getSplatMap(activeMapId);
 
         // 3. Respawn eliminated units (humans + bots) with 2.0s Fresnel spawn shield + decay hitTint
         for (const u of units) {
@@ -1106,7 +1225,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
             u.hitTint = Math.max(0, u.hitTint - safeDt * 1.4);
           }
           if (!u.alive && u.respawnAt > 0 && epochNow >= u.respawnAt) {
-            const sp = pickBestSpawn(u.team, units);
+            const sp = pickBestSpawn(u.team, units, activeMap);
             u.x = sp.x;
             u.y = sp.y;
             u.z = sp.z;
@@ -1142,7 +1261,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
 
           const hit =
             stepDist > 1e-4
-              ? raycastArena(b.x, b.y, b.z, stepDx, stepDy, stepDz, stepDist)
+              ? raycastArena(b.x, b.y, b.z, stepDx, stepDy, stepDz, stepDist, activeMap)
               : null;
 
           if (hit || nextY <= 0.12 || b.fuseRemainingMs <= 0) {
@@ -1189,7 +1308,8 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
           safeDt,
           epochNow,
           beaconOwnerRef.current,
-          settings
+          settings,
+          activeMap
         );
 
         for (const botShot of botResult.shots) {
@@ -1211,7 +1331,8 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
               dir.dx,
               dir.dy,
               dir.dz,
-              spec.range
+              spec.range,
+              activeMap
             );
             const maxUnitDist = wallHit ? wallHit.dist : spec.range;
             const unitHit = raycastUnits(
@@ -1362,13 +1483,14 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
           }
         }
 
-        // 6. Central Beacon Control (BEACON_CONFIG, radius 4.8m, -100..+100 progress, +1 pt / 2.5s)
+        // 6. Central Beacon Control (activeMap.beacon, -100..+100 progress, +1 pt / tickIntervalMs)
+        const beacon = activeMap.beacon;
         let cyanInBeacon = 0;
         let coralInBeacon = 0;
         for (const u of units) {
           if (!u.alive) continue;
-          const dXZ = Math.hypot(u.x - BEACON_CONFIG.x, u.z - BEACON_CONFIG.z);
-          if (dXZ <= BEACON_CONFIG.radius && Math.abs(u.y - BEACON_CONFIG.y) < 1.8) {
+          const dXZ = Math.hypot(u.x - beacon.x, u.z - beacon.z);
+          if (dXZ <= beacon.radius && Math.abs(u.y - beacon.y) < 2.2) {
             if (u.team === "cyan") cyanInBeacon++;
             else coralInBeacon++;
           }
@@ -1382,7 +1504,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
             const mult = 1 + Math.min(2, cyanInBeacon - 1) * 0.25;
             beaconProgressRef.current = Math.min(
               100,
-              beaconProgressRef.current + BEACON_CONFIG.captureRatePerSec * mult * safeDt
+              beaconProgressRef.current + beacon.captureRatePerSec * mult * safeDt
             );
             if (beaconProgressRef.current >= 100) {
               beaconOwnerRef.current = "cyan";
@@ -1393,7 +1515,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
             const mult = 1 + Math.min(2, coralInBeacon - 1) * 0.25;
             beaconProgressRef.current = Math.max(
               -100,
-              beaconProgressRef.current - BEACON_CONFIG.captureRatePerSec * mult * safeDt
+              beaconProgressRef.current - beacon.captureRatePerSec * mult * safeDt
             );
             if (beaconProgressRef.current <= -100) {
               beaconOwnerRef.current = "coral";
@@ -1408,8 +1530,8 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
           (beaconOwnerRef.current === "cyan" || beaconOwnerRef.current === "coral")
         ) {
           beaconTickAccMsRef.current += safeDt * 1000;
-          if (beaconTickAccMsRef.current >= BEACON_CONFIG.tickIntervalMs) {
-            beaconTickAccMsRef.current -= BEACON_CONFIG.tickIntervalMs;
+          if (beaconTickAccMsRef.current >= beacon.tickIntervalMs) {
+            beaconTickAccMsRef.current -= beacon.tickIntervalMs;
             if (beaconOwnerRef.current === "cyan") {
               cyanScoreRef.current += BEACON_TICK_POINTS;
             } else {
@@ -1490,6 +1612,7 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
             const pkt: WireWorldPacket = {
               arbiterId: localIdRef.current,
               seq: worldSeqRef.current,
+              mapId: activeMapIdRef.current,
               matchStatus: matchStatusRef.current,
               countdownSec: countdownSecRef.current,
               timeRemainingSec: Math.round(timeRemainingSecRef.current * 10) / 10,
@@ -1539,16 +1662,38 @@ export function useSplatNet(options: UseSplatNetOptions): SplatNetBridge {
         }
       },
 
+      switchMap(nextMapId: SplatMapId) {
+        if (!isValidSplatMapId(nextMapId)) return;
+        const now = Date.now();
+        resetMatchLocal.current(now, nextMapId);
+        if (modeRef.current === "room") {
+          channelRef.current?.send({
+            type: "broadcast",
+            event: "map_change",
+            payload: { mapId: nextMapId, at: now },
+          });
+          onRoomActionRef.current?.({
+            type: "UPDATE_SETTINGS",
+            settings: { mapId: nextMapId },
+          });
+          onRoomActionRef.current?.({
+            type: "REMATCH",
+            mapId: nextMapId,
+          });
+        }
+      },
+
       requestRematch() {
         const now = Date.now();
-        resetMatchLocal.current(now);
+        const mapId = activeMapIdRef.current;
+        resetMatchLocal.current(now, mapId);
         if (modeRef.current === "room") {
           channelRef.current?.send({
             type: "broadcast",
             event: "rematch",
-            payload: { at: now },
+            payload: { at: now, mapId },
           });
-          onRoomActionRef.current?.({ type: "REMATCH" });
+          onRoomActionRef.current?.({ type: "REMATCH", mapId });
         }
       },
     };

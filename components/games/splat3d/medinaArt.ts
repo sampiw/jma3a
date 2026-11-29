@@ -15,15 +15,8 @@
 
 import * as THREE from "three";
 import {
-  ARENA_ARCHES,
-  ARENA_BOXES,
-  ARENA_HALF_X,
-  ARENA_HALF_Z,
-  ARENA_INFLATABLES,
-  ARENA_LANTERNS,
-  ARENA_RAMPS,
-  BEACON_CONFIG,
   createInitialPickups,
+  getSplatMap,
 } from "@/games/splat3d/arena";
 import {
   ArenaArch,
@@ -31,8 +24,14 @@ import {
   BeaconOwner,
   PickupKind,
   PickupNode,
+  SplatMapDefinition,
+  SplatMapId,
   TEAM_COLORS,
 } from "@/games/splat3d/types";
+import {
+  buildGrandDistrictExtensions,
+  createExtendedDistrictMaterials,
+} from "./grandDistrictArt";
 
 export type MedinaQuality = "auto" | "high" | "low";
 
@@ -64,7 +63,7 @@ const SUN_DIR = new THREE.Vector3(-0.62, 0.5, -0.6).normalize();
 // Procedural Canvas Textures (Moroccan Zellige Courtyard + Speedball Vinyl)
 // ---------------------------------------------------------------------------
 
-function createZelligeCourtyardTextures(): {
+function createZelligeCourtyardTextures(repeatX = 17, repeatY = 14): {
   diffuse: THREE.CanvasTexture | null;
   bump: THREE.CanvasTexture | null;
 } {
@@ -176,13 +175,13 @@ function createZelligeCourtyardTextures(): {
   diffuse.colorSpace = THREE.SRGBColorSpace;
   diffuse.wrapS = THREE.RepeatWrapping;
   diffuse.wrapT = THREE.RepeatWrapping;
-  diffuse.repeat.set(17, 14);
+  diffuse.repeat.set(repeatX, repeatY);
   diffuse.needsUpdate = true;
 
   const bump = new THREE.CanvasTexture(bumpCanvas);
   bump.wrapS = THREE.RepeatWrapping;
   bump.wrapT = THREE.RepeatWrapping;
-  bump.repeat.set(17, 14);
+  bump.repeat.set(repeatX, repeatY);
   bump.needsUpdate = true;
 
   return { diffuse, bump };
@@ -252,12 +251,12 @@ function createInflatableVinylTexture(): THREE.CanvasTexture | null {
 // Custom GLSL Neon Sunset Sky Dome
 // ---------------------------------------------------------------------------
 
-function createNeonSunsetSkyDome(): {
+function createNeonSunsetSkyDome(radius = 360): {
   mesh: THREE.Mesh;
   material: THREE.ShaderMaterial;
   geometry: THREE.SphereGeometry;
 } {
-  const geometry = new THREE.SphereGeometry(260, 32, 20);
+  const geometry = new THREE.SphereGeometry(radius, 32, 20);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -791,10 +790,24 @@ interface PickupVisualSlot {
 export function buildMedinaSunsetArena(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
+  quality: MedinaQuality = "auto",
+  mapOrId: SplatMapId | SplatMapDefinition = "medina_courtyard"
+): MedinaArenaHandle {
+  return buildSplatArena(scene, renderer, mapOrId, quality);
+}
+
+export function buildSplatArena(
+  scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
+  mapOrId?: SplatMapId | SplatMapDefinition,
   quality: MedinaQuality = "auto"
 ): MedinaArenaHandle {
+  const map = getSplatMap(mapOrId);
+  const isBigDistrict = map.id === "grand_souk_district" || map.halfX > 40;
+  const beaconCfg = map.beacon;
+
   const root = new THREE.Group();
-  root.name = "MedinaSunsetArenaRoot";
+  root.name = `SplatArenaRoot_${map.id}`;
   scene.add(root);
 
   // Track all GPU resources for leak-free disposal
@@ -820,18 +833,19 @@ export function buildMedinaSunsetArena(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = isBigDistrict ? 1.12 : 1.08;
 
   const envRT = buildSunsetEnvironment(renderer);
   const prevEnv = scene.environment;
   const prevFog = scene.fog;
   scene.environment = envRT.texture;
-  scene.fog = new THREE.FogExp2(0x2b1944, 0.0086);
+  const fogHex = new THREE.Color(map.theme?.fogColorHex ?? "#2b1944").getHex();
+  scene.fog = new THREE.FogExp2(fogHex, isBigDistrict ? 0.0046 : 0.0086);
 
   // -------------------------------------------------------------------------
   // 2. Custom GLSL Neon Sunset Sky Dome
   // -------------------------------------------------------------------------
-  const sky = createNeonSunsetSkyDome();
+  const sky = createNeonSunsetSkyDome(isBigDistrict ? 380 : 280);
   trackGeo(sky.geometry);
   trackMat(sky.material);
   scene.add(sky.mesh);
@@ -839,11 +853,15 @@ export function buildMedinaSunsetArena(
   // -------------------------------------------------------------------------
   // 3. Lighting & Texel-Snapped Dynamic Sunset Shadows
   // -------------------------------------------------------------------------
-  const hemiLight = new THREE.HemisphereLight(0xffbe7d, 0x3b2458, 0.9);
+  const hemiLight = new THREE.HemisphereLight(
+    0xffc78a,
+    isBigDistrict ? 0x4b326e : 0x3b2458,
+    isBigDistrict ? 1.08 : 0.9
+  );
   root.add(hemiLight);
 
   const shadowMapSize = quality === "low" ? 1024 : 2048;
-  const shadowHalfExtent = 44; // Cleanly covers entire 68x56m courtyard with zero clipping
+  const shadowHalfExtent = Math.ceil(Math.hypot(map.halfX, map.halfZ) * 0.94);
   const sunLight = new THREE.DirectionalLight(0xffb86b, 2.25);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
@@ -852,9 +870,9 @@ export function buildMedinaSunsetArena(
   sunLight.shadow.camera.top = shadowHalfExtent;
   sunLight.shadow.camera.bottom = -shadowHalfExtent;
   sunLight.shadow.camera.near = 4;
-  sunLight.shadow.camera.far = 145;
+  sunLight.shadow.camera.far = isBigDistrict ? 215 : 145;
   sunLight.shadow.bias = -0.00045;
-  sunLight.shadow.normalBias = 0.032;
+  sunLight.shadow.normalBias = 0.036;
 
   // Texel-snap directional sun target so shadow texels never swim
   const texelWorldSize = (shadowHalfExtent * 2) / shadowMapSize;
@@ -863,21 +881,22 @@ export function buildMedinaSunsetArena(
   sunLight.target.position.set(snappedTargetX, 0, snappedTargetZ);
   sunLight.position
     .copy(SUN_DIR)
-    .multiplyScalar(72)
+    .multiplyScalar(isBigDistrict ? 96 : 72)
     .add(sunLight.target.position);
   root.add(sunLight, sunLight.target);
 
   // Subtle Cyan (West) & Coral (East) Team-Base Rim Lights + Dynamic Central Beacon Light
-  const westCyanLight = new THREE.PointLight(CYAN_HEX, 2.0, 28, 1.5);
-  westCyanLight.position.set(-27.5, 4.6, 0);
+  const baseLightX = Math.max(20, map.halfX - 7.5);
+  const westCyanLight = new THREE.PointLight(CYAN_HEX, 2.1, isBigDistrict ? 36 : 28, 1.5);
+  westCyanLight.position.set(-baseLightX, 5.2, 0);
   root.add(westCyanLight);
 
-  const eastCoralLight = new THREE.PointLight(CORAL_HEX, 2.0, 28, 1.5);
-  eastCoralLight.position.set(27.5, 4.6, 0);
+  const eastCoralLight = new THREE.PointLight(CORAL_HEX, 2.1, isBigDistrict ? 36 : 28, 1.5);
+  eastCoralLight.position.set(baseLightX, 5.2, 0);
   root.add(eastCoralLight);
 
-  const beaconLight = new THREE.PointLight(GOLD_HEX, 1.9, 20, 1.6);
-  beaconLight.position.set(BEACON_CONFIG.x, 2.6, BEACON_CONFIG.z);
+  const beaconLight = new THREE.PointLight(GOLD_HEX, 2.0, isBigDistrict ? 24 : 20, 1.55);
+  beaconLight.position.set(beaconCfg.x, 2.8, beaconCfg.z);
   root.add(beaconLight);
 
   // -------------------------------------------------------------------------
@@ -911,8 +930,11 @@ export function buildMedinaSunsetArena(
   const woodBump = loadPbrTex("/textures/shooter/hardwood2_bump.jpg", false, 1, 1);
   const woodRough = loadPbrTex("/textures/shooter/hardwood2_roughness.jpg", false, 1, 1);
 
-  // Procedural Zellige floor & glossy speedball vinyl
-  const zellige = createZelligeCourtyardTextures();
+  // Procedural Zellige floor & glossy speedball vinyl (scaled proportionally to map dimensions)
+  const zellige = createZelligeCourtyardTextures(
+    Math.max(12, Math.round(map.halfX / 2)),
+    Math.max(10, Math.round(map.halfZ / 2))
+  );
   if (zellige.diffuse) {
     zellige.diffuse.anisotropy = maxAniso;
     trackTex(zellige.diffuse);
@@ -927,6 +949,17 @@ export function buildMedinaSunsetArena(
     vinylTex.anisotropy = maxAniso;
     trackTex(vinylTex);
   }
+
+  const tracker = { trackGeo, trackMat, trackTex };
+  const extMats = createExtendedDistrictMaterials(tracker, {
+    brickDiff,
+    brickBump,
+    brickRough,
+    woodDiff,
+    woodBump,
+    woodRough,
+    maxAniso,
+  });
 
   // Materials
   const floorMat = trackMat(
@@ -1125,33 +1158,35 @@ export function buildMedinaSunsetArena(
   // -------------------------------------------------------------------------
   // 5. Courtyard Floor + Outer Medina Desert Apron
   // -------------------------------------------------------------------------
-  const floorGeo = trackGeo(new THREE.PlaneGeometry(ARENA_HALF_X * 2, ARENA_HALF_Z * 2));
+  const floorGeo = trackGeo(new THREE.PlaneGeometry(map.halfX * 2, map.halfZ * 2));
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.y = 0;
   floorMesh.receiveShadow = true;
   root.add(floorMesh);
 
-  const apronGeo = trackGeo(new THREE.PlaneGeometry(240, 240));
+  const apronSpan = Math.max(260, Math.max(map.halfX, map.halfZ) * 6.5);
+  const apronGeo = trackGeo(new THREE.PlaneGeometry(apronSpan, apronSpan));
   const apronMesh = new THREE.Mesh(apronGeo, outerDesertMat);
   apronMesh.rotation.x = -Math.PI / 2;
   apronMesh.position.y = -0.08;
   root.add(apronMesh);
 
   // Subtle glowing team-side floor lane lines (West cyan / East coral) flush on floor
-  const laneStripGeo = trackGeo(new THREE.PlaneGeometry(0.18, ARENA_HALF_Z * 2 - 4));
+  const laneX = isBigDistrict ? map.halfX - 14.5 : 22.5;
+  const laneStripGeo = trackGeo(new THREE.PlaneGeometry(0.18, map.halfZ * 2 - 4));
   const westLane = new THREE.Mesh(laneStripGeo, neonCyanMat);
   westLane.rotation.x = -Math.PI / 2;
-  westLane.position.set(-22.5, 0.012, 0);
+  westLane.position.set(-laneX, 0.012, 0);
   root.add(westLane);
 
   const eastLane = new THREE.Mesh(laneStripGeo, neonCoralMat);
   eastLane.rotation.x = -Math.PI / 2;
-  eastLane.position.set(22.5, 0.012, 0);
+  eastLane.position.set(laneX, 0.012, 0);
   root.add(eastLane);
 
   // -------------------------------------------------------------------------
-  // 6. All ARENA_BOXES (Exact Colliders + Architectural Detailing)
+  // 6. All map.boxes (Exact Colliders + Architectural Detailing)
   // -------------------------------------------------------------------------
   const crateBraceMatrices: THREE.Matrix4[] = [];
   const merlonMatrices: THREE.Matrix4[] = [];
@@ -1160,12 +1195,14 @@ export function buildMedinaSunsetArena(
   const _p = new THREE.Vector3();
   const _s = new THREE.Vector3();
 
-  for (const b of ARENA_BOXES) {
-    const isPerimeter = b.id.startsWith("wall_");
-    const isTower = b.id.startsWith("tower_");
+  for (const b of map.boxes) {
+    const isPerimeter =
+      b.id.startsWith("wall_") || b.id.startsWith("gd_wall_");
+    const isClassicTower = b.id.startsWith("tower_");
 
     let mat: THREE.Material = sandstoneMat;
     if (isPerimeter) mat = kasbahWallMat;
+    else if (extMats.byStyle[b.style]) mat = extMats.byStyle[b.style]!;
     else if (b.style === "kasbah") mat = kasbahBlockMat;
     else if (b.style === "crate") mat = crateWoodMat;
     else if (b.style === "balcony") mat = balconyMat;
@@ -1183,7 +1220,7 @@ export function buildMedinaSunsetArena(
       // Stepped Moroccan Kasbah crenellations along top of perimeter walls
       const alongX = b.w > b.d;
       const span = alongX ? b.w - 2 : b.d - 2;
-      const count = Math.floor(span / 2.2);
+      const count = Math.floor(span / 2.6);
       for (let i = 0; i < count; i++) {
         const offset = -span / 2 + (i + 0.5) * (span / count);
         _p.set(
@@ -1203,18 +1240,18 @@ export function buildMedinaSunsetArena(
         const inwardX = b.teamTint === "cyan" ? b.x + b.w / 2 + 0.03 : b.x - b.w / 2 - 0.03;
         const bandGeo = trackGeo(new THREE.BoxGeometry(0.06, 0.16, b.d - 6));
         const band = new THREE.Mesh(bandGeo, stripMat);
-        band.position.set(inwardX, 4.6, b.z);
+        band.position.set(inwardX, Math.min(b.h - 1.2, 5.2), b.z);
         root.add(band);
       } else {
         // Warm sunset gold neon accent trim along North & South walls
         const inwardZ = b.z < 0 ? b.z + b.d / 2 + 0.03 : b.z - b.d / 2 - 0.03;
         const bandGeo = trackGeo(new THREE.BoxGeometry(b.w - 10, 0.12, 0.06));
         const band = new THREE.Mesh(bandGeo, neonGoldMat);
-        band.position.set(b.x, 4.8, inwardZ);
+        band.position.set(b.x, Math.min(b.h - 1.0, 5.4), inwardZ);
         root.add(band);
       }
-    } else if (b.style === "balcony") {
-      // Carved cedar cornice moulding beneath balcony edge + glowing gold accent bar
+    } else if (b.style === "balcony" && !b.buildingId) {
+      // Carved cedar cornice moulding beneath classic balcony edge + glowing gold accent bar
       const edgeZ = b.z < 0 ? b.z + b.d / 2 + 0.04 : b.z - b.d / 2 - 0.04;
       const trimGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.1, 0.24, 0.1));
       const trim = new THREE.Mesh(trimGeo, cedarTrimMat);
@@ -1233,6 +1270,37 @@ export function buildMedinaSunsetArena(
         rib.position.set(b.x + rx, b.y + (b.h - 0.3) / 2, edgeZ);
         root.add(rib);
       }
+    } else if (b.style === "sniper_parapet") {
+      // Crisp sniper parapet cap + subtle neon accent lip so sniper perches stand out!
+      const lipMat =
+        b.teamTint === "cyan"
+          ? neonCyanMat
+          : b.teamTint === "coral"
+            ? neonCoralMat
+            : neonGoldMat;
+      const lipGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.04, 0.065, b.d + 0.04));
+      const lip = new THREE.Mesh(lipGeo, lipMat);
+      lip.position.set(b.x, b.y + b.h - 0.02, b.z);
+      root.add(lip);
+    } else if (b.style === "window_sill") {
+      // Carved cedar window sill ledge so every shootable room window is crystal clear!
+      const sillCapGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.08, 0.09, b.d + 0.14));
+      const sillCap = new THREE.Mesh(sillCapGeo, cedarTrimMat);
+      sillCap.position.set(b.x, b.y + b.h - 0.04, b.z);
+      root.add(sillCap);
+    } else if (b.style === "shop_counter") {
+      // Brass trim bar on Ba Ali's Hanout counter
+      const capGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.08, 0.08, b.d + 0.12));
+      const cap = new THREE.Mesh(capGeo, goldTrimMat);
+      cap.position.set(b.x, b.y + b.h - 0.03, b.z);
+      root.add(cap);
+    } else if (b.style === "metal_crate") {
+      // Neon paintball cargo band on tactical metal crates
+      const stripMat = b.teamTint === "cyan" ? neonCyanMat : b.teamTint === "coral" ? neonCoralMat : neonGoldMat;
+      const bandGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.03, 0.08, b.d + 0.03));
+      const band = new THREE.Mesh(bandGeo, stripMat);
+      band.position.set(b.x, b.y + b.h * 0.72, b.z);
+      root.add(band);
     } else if (b.style === "fountain") {
       // Subtle beveled gold-edged stone cap on central courtyard cover walls
       const capGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.06, 0.08, b.d + 0.06));
@@ -1250,14 +1318,14 @@ export function buildMedinaSunsetArena(
           crateBraceMatrices.push(_m.clone());
         }
       }
-    } else if (b.id.startsWith("spawn_wall_") && b.teamTint) {
+    } else if ((b.id.startsWith("spawn_wall_") || b.id.startsWith("gd_spawn_wall_")) && b.teamTint) {
       // Team neon emblem bar on both faces of spawn anti-camp walls
       const tMat = b.teamTint === "cyan" ? neonCyanMat : neonCoralMat;
       const stripGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.06, 0.16, b.d - 0.8));
       const strip = new THREE.Mesh(stripGeo, tMat);
       strip.position.set(b.x, b.y + b.h - 0.35, b.z);
       root.add(strip);
-    } else if (isTower) {
+    } else if (isClassicTower) {
       // Decorative Kasbah tower crown, glowing neon slit windows & Moroccan finial spire (above y = 4.4m)
       const capGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.24, 0.26, b.d + 0.24));
       const cap = new THREE.Mesh(capGeo, sandstoneMat);
@@ -1315,37 +1383,68 @@ export function buildMedinaSunsetArena(
   }
 
   // -------------------------------------------------------------------------
-  // 7. All ARENA_RAMPS (Exact Sloped Wedges + Side Guide Strips)
+  // 7. All map.ramps (Exact Sloped Wedges + 4-Direction Side Guide Rails!)
   // -------------------------------------------------------------------------
-  for (const ramp of ARENA_RAMPS) {
+  for (const ramp of map.ramps) {
     const rampGeo = trackGeo(createExactRampGeometry(ramp));
-    const rampMesh = new THREE.Mesh(rampGeo, sandstoneMat);
+    const rampMat =
+      ramp.style === "carpet_stairs"
+        ? extMats.carpetStairsMat
+        : ramp.style === "wood_plank"
+          ? extMats.woodPlankMat
+          : ramp.style === "kasbah"
+            ? kasbahBlockMat
+            : sandstoneMat;
+    const rampMesh = new THREE.Mesh(rampGeo, rampMat);
     rampMesh.position.set(ramp.x, 0, ramp.z);
     rampMesh.castShadow = true;
     rampMesh.receiveShadow = true;
     root.add(rampMesh);
 
-    // Subtle low sloped neon guide rails on the outer/inner edges of each ramp
-    const slopeLen = Math.hypot(ramp.w, ramp.yHigh - ramp.yLow);
-    const slopeAngle = Math.atan2(ramp.yHigh - ramp.yLow, ramp.w);
-    const dirSign = ramp.dir === "+x" ? 1 : -1;
-    const railGeo = trackGeo(new THREE.BoxGeometry(slopeLen, 0.14, 0.12));
-    for (const sz of [-ramp.d / 2 + 0.07, ramp.d / 2 - 0.07]) {
-      const rail = new THREE.Mesh(railGeo, cedarTrimMat);
-      rail.position.set(ramp.x, (ramp.yLow + ramp.yHigh) / 2 + 0.07, ramp.z + sz);
-      rail.rotation.z = dirSign * slopeAngle;
-      root.add(rail);
+    // Subtle low sloped neon guide rails aligned accurately for +x, -x, +z, AND -z ramps!
+    const alongX = ramp.dir === "+x" || ramp.dir === "-x";
+    const runLen = alongX ? ramp.w : ramp.d;
+    const rise = ramp.yHigh - ramp.yLow;
+    const slopeLen = Math.hypot(runLen, rise);
+    const slopeAngle = Math.atan2(rise, runLen);
+    const midY = (ramp.yLow + ramp.yHigh) / 2;
 
+    if (alongX) {
+      const dirSign = ramp.dir === "+x" ? 1 : -1;
+      const railGeo = trackGeo(new THREE.BoxGeometry(slopeLen, 0.14, 0.12));
       const neonRailGeo = trackGeo(new THREE.BoxGeometry(slopeLen - 0.3, 0.04, 0.05));
-      const neonRail = new THREE.Mesh(neonRailGeo, neonGoldMat);
-      neonRail.position.set(ramp.x, (ramp.yLow + ramp.yHigh) / 2 + 0.15, ramp.z + sz);
-      neonRail.rotation.z = dirSign * slopeAngle;
-      root.add(neonRail);
+      for (const sz of [-ramp.d / 2 + 0.07, ramp.d / 2 - 0.07]) {
+        const rail = new THREE.Mesh(railGeo, cedarTrimMat);
+        rail.position.set(ramp.x, midY + 0.07, ramp.z + sz);
+        rail.rotation.z = dirSign * slopeAngle;
+        root.add(rail);
+
+        const neonRail = new THREE.Mesh(neonRailGeo, neonGoldMat);
+        neonRail.position.set(ramp.x, midY + 0.15, ramp.z + sz);
+        neonRail.rotation.z = dirSign * slopeAngle;
+        root.add(neonRail);
+      }
+    } else {
+      // +z rises toward +Z (rotation.x = -slopeAngle), -z rises toward -Z (rotation.x = +slopeAngle)
+      const dirSign = ramp.dir === "-z" ? 1 : -1;
+      const railGeo = trackGeo(new THREE.BoxGeometry(0.12, 0.14, slopeLen));
+      const neonRailGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.04, slopeLen - 0.3));
+      for (const sx of [-ramp.w / 2 + 0.07, ramp.w / 2 - 0.07]) {
+        const rail = new THREE.Mesh(railGeo, cedarTrimMat);
+        rail.position.set(ramp.x + sx, midY + 0.07, ramp.z);
+        rail.rotation.x = dirSign * slopeAngle;
+        root.add(rail);
+
+        const neonRail = new THREE.Mesh(neonRailGeo, neonGoldMat);
+        neonRail.position.set(ramp.x + sx, midY + 0.15, ramp.z);
+        neonRail.rotation.x = dirSign * slopeAngle;
+        root.add(neonRail);
+      }
     }
   }
 
   // -------------------------------------------------------------------------
-  // 8. All ARENA_ARCHES (Horseshoe Moroccan Arches + Hanging Brass Lanterns)
+  // 8. All map.arches (Horseshoe Moroccan Arches + Hanging Brass Lanterns)
   // -------------------------------------------------------------------------
   const archLanternGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1357,7 +1456,7 @@ export function buildMedinaSunsetArena(
     })
   );
 
-  for (const arch of ARENA_ARCHES) {
+  for (const arch of map.arches) {
     const accentMat =
       arch.accent === "cyan"
         ? neonCyanMat
@@ -1379,9 +1478,9 @@ export function buildMedinaSunsetArena(
   }
 
   // -------------------------------------------------------------------------
-  // 9. All ARENA_INFLATABLES (Glossy Rounded Speedball Bunkers)
+  // 9. All map.inflatables (Glossy Rounded Speedball Bunkers)
   // -------------------------------------------------------------------------
-  for (const inf of ARENA_INFLATABLES) {
+  for (const inf of map.inflatables) {
     const bodyMat =
       inf.teamTint === "cyan"
         ? inflatableCyanMat
@@ -1480,9 +1579,9 @@ export function buildMedinaSunsetArena(
   }
 
   // -------------------------------------------------------------------------
-  // 10. All ARENA_LANTERNS (Instanced Wrought-Iron Posts + Glowing Crystals)
+  // 10. All map.lanterns (Instanced Wrought-Iron Posts + Glowing Crystals)
   // -------------------------------------------------------------------------
-  const lanternCount = ARENA_LANTERNS.length;
+  const lanternCount = map.lanterns.length;
   const postGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.095, 1, 8));
   const lanternCageGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.18, 0.42, 6));
   const lanternCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.18, 0));
@@ -1493,42 +1592,44 @@ export function buildMedinaSunsetArena(
     })
   );
 
-  const postInst = new THREE.InstancedMesh(postGeo, darkIronMat, lanternCount);
-  const cageInst = new THREE.InstancedMesh(lanternCageGeo, goldTrimMat, lanternCount);
-  const coreInst = new THREE.InstancedMesh(lanternCoreGeo, lanternCrystalMat, lanternCount);
-  postInst.castShadow = true;
-
   const _col = new THREE.Color();
-  for (let i = 0; i < lanternCount; i++) {
-    const lan = ARENA_LANTERNS[i];
+  if (lanternCount > 0) {
+    const postInst = new THREE.InstancedMesh(postGeo, darkIronMat, lanternCount);
+    const cageInst = new THREE.InstancedMesh(lanternCageGeo, goldTrimMat, lanternCount);
+    const coreInst = new THREE.InstancedMesh(lanternCoreGeo, lanternCrystalMat, lanternCount);
+    postInst.castShadow = true;
 
-    // Pole
-    _p.set(lan.x, lan.y + lan.height * 0.5, lan.z);
-    _q.identity();
-    _s.set(1, lan.height, 1);
-    _m.compose(_p, _q, _s);
-    postInst.setMatrixAt(i, _m);
+    for (let i = 0; i < lanternCount; i++) {
+      const lan = map.lanterns[i];
 
-    // Ornate Moroccan cap crown
-    _p.set(lan.x, lan.y + lan.height + 0.14, lan.z);
-    _s.set(1, 0.35, 1);
-    _m.compose(_p, _q, _s);
-    cageInst.setMatrixAt(i, _m);
+      // Pole
+      _p.set(lan.x, lan.y + lan.height * 0.5, lan.z);
+      _q.identity();
+      _s.set(1, lan.height, 1);
+      _m.compose(_p, _q, _s);
+      postInst.setMatrixAt(i, _m);
 
-    // Glowing crystal bulb
-    _p.set(lan.x, lan.y + lan.height - 0.1, lan.z);
-    _s.set(1, 1.35, 1);
-    _m.compose(_p, _q, _s);
-    coreInst.setMatrixAt(i, _m);
+      // Ornate Moroccan cap crown
+      _p.set(lan.x, lan.y + lan.height + 0.14, lan.z);
+      _s.set(1, 0.35, 1);
+      _m.compose(_p, _q, _s);
+      cageInst.setMatrixAt(i, _m);
 
-    _col.set(lan.colorHex);
-    coreInst.setColorAt(i, _col);
+      // Glowing crystal bulb
+      _p.set(lan.x, lan.y + lan.height - 0.1, lan.z);
+      _s.set(1, 1.35, 1);
+      _m.compose(_p, _q, _s);
+      coreInst.setMatrixAt(i, _m);
+
+      _col.set(lan.colorHex);
+      coreInst.setColorAt(i, _col);
+    }
+    postInst.instanceMatrix.needsUpdate = true;
+    cageInst.instanceMatrix.needsUpdate = true;
+    coreInst.instanceMatrix.needsUpdate = true;
+    if (coreInst.instanceColor) coreInst.instanceColor.needsUpdate = true;
+    root.add(postInst, cageInst, coreInst);
   }
-  postInst.instanceMatrix.needsUpdate = true;
-  cageInst.instanceMatrix.needsUpdate = true;
-  coreInst.instanceMatrix.needsUpdate = true;
-  if (coreInst.instanceColor) coreInst.instanceColor.needsUpdate = true;
-  root.add(postInst, cageInst, coreInst);
 
   // -------------------------------------------------------------------------
   // 11. Distant Moroccan Medina Skyline Silhouette (Minarets, Domes & Kasbahs)
@@ -1552,18 +1653,18 @@ export function buildMedinaSunsetArena(
   const domeMats: THREE.Matrix4[] = [];
   const spireMats: THREE.Matrix4[] = [];
 
-  // Ring of distant Moroccan Medina structures outside the 68x56m walls
+  // Ring of distant Moroccan Medina structures outside the arena perimeter walls
   let skySeed = 7731;
   const sRand = () => {
     skySeed = (skySeed * 1664525 + 1013904223) >>> 0;
     return skySeed / 4294967296;
   };
 
-  const skylineCount = 36;
+  const skylineCount = isBigDistrict ? 44 : 36;
   for (let i = 0; i < skylineCount; i++) {
     const ang = (i / skylineCount) * Math.PI * 2 + (sRand() - 0.5) * 0.08;
-    const radX = ARENA_HALF_X + 18 + sRand() * 34;
-    const radZ = ARENA_HALF_Z + 18 + sRand() * 30;
+    const radX = map.halfX + 18 + sRand() * 34;
+    const radZ = map.halfZ + 18 + sRand() * 30;
     const bx = Math.cos(ang) * radX;
     const bz = Math.sin(ang) * radZ;
 
@@ -1644,11 +1745,11 @@ export function buildMedinaSunsetArena(
   // 12. Central Beacon Courtyard Plinth & Custom GLSL Pulsing Beacon Zone
   // -------------------------------------------------------------------------
   const beaconGroup = new THREE.Group();
-  beaconGroup.position.set(BEACON_CONFIG.x, BEACON_CONFIG.y, BEACON_CONFIG.z);
+  beaconGroup.position.set(beaconCfg.x, beaconCfg.y, beaconCfg.z);
   root.add(beaconGroup);
 
   // Subtle decorative octagonal zellige floor inlay rim (flush so physics stays flat)
-  const plinthRingGeo = trackGeo(new THREE.RingGeometry(BEACON_CONFIG.radius - 0.25, BEACON_CONFIG.radius + 0.12, 32));
+  const plinthRingGeo = trackGeo(new THREE.RingGeometry(beaconCfg.radius - 0.25, beaconCfg.radius + 0.12, 32));
   const plinthRingMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xe6b85c,
@@ -1664,7 +1765,7 @@ export function buildMedinaSunsetArena(
 
   // Custom GLSL floor capture-arc & pulsing Moroccan compass ring
   const beaconFloorMat = trackMat(createBeaconFloorRingMaterial());
-  const beaconFloorGeo = trackGeo(new THREE.PlaneGeometry(BEACON_CONFIG.radius * 2.08, BEACON_CONFIG.radius * 2.08));
+  const beaconFloorGeo = trackGeo(new THREE.PlaneGeometry(beaconCfg.radius * 2.08, beaconCfg.radius * 2.08));
   const beaconFloorMesh = new THREE.Mesh(beaconFloorGeo, beaconFloorMat);
   beaconFloorMesh.rotation.x = -Math.PI / 2;
   beaconFloorMesh.position.y = 0.026;
@@ -1674,14 +1775,15 @@ export function buildMedinaSunsetArena(
   // Custom GLSL vertical pulsing Fresnel energy cylinder wall
   const beaconWallMat = trackMat(createBeaconWallMaterial());
   const beaconWallGeo = trackGeo(
-    new THREE.CylinderGeometry(BEACON_CONFIG.radius, BEACON_CONFIG.radius, 2.3, 40, 1, true)
+    new THREE.CylinderGeometry(beaconCfg.radius, beaconCfg.radius, 2.3, 40, 1, true)
   );
   const beaconWallMesh = new THREE.Mesh(beaconWallGeo, beaconWallMat);
   beaconWallMesh.position.y = 1.15;
   beaconWallMesh.renderOrder = 4;
   beaconGroup.add(beaconWallMesh);
 
-  // Elevated landmark holographic Beacon crystal (high at y = 3.85m, never blocks movement!)
+  // Elevated landmark holographic Beacon crystal (floats above Giant Tagine on big map!)
+  const holoBaseY = isBigDistrict ? 8.9 : 3.85;
   const holoCrystalMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: GOLD_HEX,
@@ -1693,21 +1795,21 @@ export function buildMedinaSunsetArena(
       opacity: 0.9,
     })
   );
-  const holoCrystalGeo = trackGeo(new THREE.OctahedronGeometry(0.52, 0));
+  const holoCrystalGeo = trackGeo(new THREE.OctahedronGeometry(isBigDistrict ? 0.68 : 0.52, 0));
   const holoCrystal = new THREE.Mesh(holoCrystalGeo, holoCrystalMat);
-  holoCrystal.position.y = 3.85;
+  holoCrystal.position.y = holoBaseY;
   holoCrystal.scale.set(0.85, 1.35, 0.85);
   beaconGroup.add(holoCrystal);
 
-  const holoRingGeo = trackGeo(new THREE.TorusGeometry(0.86, 0.036, 8, 28));
+  const holoRingGeo = trackGeo(new THREE.TorusGeometry(isBigDistrict ? 1.1 : 0.86, 0.04, 8, 28));
   const holoRing = new THREE.Mesh(holoRingGeo, holoCrystalMat);
-  holoRing.position.y = 3.85;
+  holoRing.position.y = holoBaseY;
   beaconGroup.add(holoRing);
 
   // -------------------------------------------------------------------------
   // 13. Animated Spinning Pickup Holo-Pads (`PickupNode`s)
   // -------------------------------------------------------------------------
-  const initialPickups = createInitialPickups();
+  const initialPickups = createInitialPickups(map);
   const pickupSlots: PickupVisualSlot[] = [];
 
   const padRingGeo = trackGeo(new THREE.RingGeometry(0.42, 0.68, 24));
@@ -1785,6 +1887,28 @@ export function buildMedinaSunsetArena(
   }
 
   // -------------------------------------------------------------------------
+  // 14. Grand Souk District Extensions (Interiors, Warm Lamps, Comedy Props & Bounce Pads!)
+  // -------------------------------------------------------------------------
+  const districtHooks =
+    map.id === "grand_souk_district" || map.props.length > 0 || map.bouncePads.length > 0
+      ? buildGrandDistrictExtensions(
+          root,
+          map,
+          tracker,
+          {
+            darkIronMat,
+            goldTrimMat,
+            woodMat: crateWoodMat,
+            neonCyanMat,
+            neonCoralMat,
+            neonGoldMat,
+            maxAniso,
+          },
+          quality === "low"
+        )
+      : null;
+
+  // -------------------------------------------------------------------------
   // Zero-GC Per-Frame Update
   // -------------------------------------------------------------------------
   const _targetBeaconColor = new THREE.Color(GOLD_HEX);
@@ -1849,10 +1973,15 @@ export function buildMedinaSunsetArena(
     holoCrystalMat.color.copy(_curBeaconColor);
     holoCrystalMat.emissive.copy(_curBeaconColor);
     holoCrystal.rotation.y = elapsedSec * 1.15;
-    holoCrystal.position.y = 3.85 + Math.sin(elapsedSec * 2.4) * 0.16;
+    holoCrystal.position.y = holoBaseY + Math.sin(elapsedSec * 2.4) * 0.18;
     holoRing.rotation.x = Math.PI * 0.35 + Math.sin(elapsedSec * 1.4) * 0.25;
     holoRing.rotation.y = -elapsedSec * 1.65;
     holoRing.position.y = holoCrystal.position.y;
+
+    // 3. Animate Grand Souk District Props, Steam, Laundry & Bounce Pads
+    if (districtHooks) {
+      districtHooks.update(step, elapsedSec);
+    }
 
     // 3. Animate Pickup Holo-Pads
     for (let i = 0; i < pickupSlots.length; i++) {

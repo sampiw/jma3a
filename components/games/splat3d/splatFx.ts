@@ -429,6 +429,7 @@ export class SplatFxManager {
   private muzzlePuffHead = 0;
   private readonly flashLight: THREE.PointLight;
   private flashLightIntensity = 0;
+  private floorSampler: ((x: number, y: number, z: number) => number) | null = null;
 
   private disposed = false;
 
@@ -451,10 +452,10 @@ export class SplatFxManager {
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
-      roughness: 0.18,
+      roughness: 0.16,
       metalness: 0.08,
-      emissive: new THREE.Color(0x181822),
-      emissiveIntensity: 0.25,
+      emissive: new THREE.Color(0x202436),
+      emissiveIntensity: 0.34,
     });
 
     for (let v = 0; v < 4; v++) {
@@ -999,17 +1000,22 @@ export class SplatFxManager {
     // 2. Massive Paint Droplet Burst
     this.spawnSplash(x, Math.max(0.25, y), z, 0, 1, 0, team, 42, 11.5);
 
-    // 3. Ring of Persistent Surface Splats on Ground
-    const floorY = Math.max(0, y - 0.15);
-    this.spawnDecal(x, floorY, z, 0, 1, 0, team, Math.min(2.1, radius * 0.36));
+    // 3. Ring of Persistent Surface Splats on Ground / Rooftop Surface
+    const centerFloorY = this.floorSampler
+      ? this.floorSampler(x, y + 0.5, z)
+      : Math.max(0, y - 0.15);
+    this.spawnDecal(x, centerFloorY, z, 0, 1, 0, team, Math.min(2.1, radius * 0.36));
     const ringCount = Math.max(0, Math.min(14, splatCount - 1));
     for (let i = 0; i < ringCount; i++) {
       const ang = (i / Math.max(1, ringCount)) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
       const dist = radius * (0.28 + Math.random() * 0.48);
+      const sx = x + Math.cos(ang) * dist;
+      const sz = z + Math.sin(ang) * dist;
+      const sy = this.floorSampler ? this.floorSampler(sx, y + 0.6, sz) : centerFloorY;
       this.spawnDecal(
-        x + Math.cos(ang) * dist,
-        floorY,
-        z + Math.sin(ang) * dist,
+        sx,
+        sy,
+        sz,
         0,
         1,
         0,
@@ -1025,6 +1031,60 @@ export class SplatFxManager {
     this.flashLightIntensity = 9.0;
     this.flashLight.intensity = 9.0;
     this.flashLight.visible = true;
+  }
+
+  /**
+   * Registers an active-map floor height sampler so paint bombs & rooftop explosions
+   * bounce and splat cleanly on elevated roofs, balconies, and multi-story interiors.
+   */
+  public setFloorSampler(sampler: ((x: number, y: number, z: number) => number) | null): void {
+    this.floorSampler = sampler;
+  }
+
+  /**
+   * Triggers a crisp upward sparkle & ring burst when a unit launches off a bounce pad.
+   */
+  public spawnBounceBurst(x: number, y: number, z: number, colorHex = 0xffd166): void {
+    if (this.disposed) return;
+
+    // Expanding low ring shockwave
+    let swIdx = this.shockwaves.findIndex((s) => !s.active);
+    if (swIdx === -1) swIdx = 0;
+    const sw = this.shockwaves[swIdx];
+    sw.active = true;
+    sw.age = 0;
+    sw.duration = 0.34;
+    sw.maxRadius = 2.6;
+    sw.mat.uniforms.uColor.value.setHex(colorHex);
+    sw.mat.uniforms.uOpacity.value = 0.85;
+    sw.mat.uniforms.uProgress.value = 0;
+    sw.mesh.position.set(x, y + 0.15, z);
+    sw.mesh.scale.setScalar(0.35);
+    sw.mesh.visible = true;
+
+    // Upward golden/cyan sparkle droplets
+    _color.setHex(colorHex);
+    for (let i = 0; i < 16; i++) {
+      const slot = this.particleHead;
+      this.particleHead = (this.particleHead + 1) % MAX_PARTICLES;
+      const p = this.particles[slot];
+      const ang = (i / 16) * Math.PI * 2 + Math.random() * 0.25;
+      const radSpd = 1.6 + Math.random() * 2.4;
+      p.active = true;
+      p.x = x + Math.cos(ang) * 0.55;
+      p.y = y + 0.18;
+      p.z = z + Math.sin(ang) * 0.55;
+      p.vx = Math.cos(ang) * radSpd;
+      p.vy = 5.5 + Math.random() * 4.5;
+      p.vz = Math.sin(ang) * radSpd;
+      p.size = 0.65 + Math.random() * 0.85;
+      p.age = 0;
+      p.maxLife = 0.38 + Math.random() * 0.28;
+      this.particleMesh.setColorAt(slot, _color);
+    }
+    if (this.particleMesh.instanceColor) {
+      this.particleMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1197,9 +1257,12 @@ export class SplatFxManager {
       b.y += b.vy * step;
       b.z += b.vz * step;
 
-      // Ground bounce
-      if (b.y <= b.floorY) {
-        b.y = b.floorY;
+      // Ground / rooftop bounce using active map floor sampler when available
+      const surfaceY = this.floorSampler
+        ? Math.max(b.floorY, this.floorSampler(b.x, b.y + 0.35, b.z) + 0.12)
+        : b.floorY;
+      if (b.y <= surfaceY) {
+        b.y = surfaceY;
         b.vy = Math.abs(b.vy) * 0.42;
         b.vx *= 0.72;
         b.vz *= 0.72;
