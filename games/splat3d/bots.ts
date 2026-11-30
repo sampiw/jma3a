@@ -486,7 +486,7 @@ export function tickBots(
 
   const map = getSplatMap(mapOrId ?? matchSettings.mapId ?? DEFAULT_SPLAT_MAP_ID);
   const wpMap = getWaypointMap(map);
-  const visionRange = Math.max(52, Math.min(72, map.halfX * 1.25));
+  const visionRange = Math.max(52, Math.min(115, map.halfX * 1.25));
 
   const allUnits: SplatUnit[] = Array.isArray(unitsInput)
     ? unitsInput

@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { CASA_TEXTURE_FILES } from "@/components/games/splat3d/casaTextures";
 import {
   ARENA_ARCHES,
   ARENA_BOXES,
@@ -10,6 +13,7 @@ import {
   ARENA_SPAWNS,
   BALCONY_HEIGHT,
   BEACON_CONFIG,
+  CASABLANCA_STREETS_MAP,
   CROUCH_EYE_HEIGHT,
   CROUCH_HEIGHT,
   DEFAULT_SPLAT_MAP_ID,
@@ -164,7 +168,7 @@ describe("Splat 3D: Medina Paintball — Core Types & Weapons", () => {
       adsSpread: 0.001,
       pellets: 1,
       reloadMs: 1800,
-      range: 95,
+      range: 155,
       recoilPitch: 0.042,
       splatRadius: 0.85,
       adsFov: 34,
@@ -668,44 +672,55 @@ describe("Splat 3D: JMA3A Engine Lifecycle (Solo, Hot-Join, Checkpoint, Settings
 });
 
 describe("Splat 3D: Multi-Map Registry & Switching", () => {
-  it("registers Grand Souk District as default while preserving classic Medina Courtyard", () => {
-    expect(DEFAULT_SPLAT_MAP_ID).toBe("grand_souk_district");
-    expect(DEFAULT_SPLAT_SETTINGS.mapId).toBe("grand_souk_district");
-    expect(SPLAT_MAP_ORDER).toEqual(["grand_souk_district", "medina_courtyard"]);
+  it("registers Casablanca Streets as default while preserving Grand Souk District and classic Medina Courtyard", () => {
+    expect(DEFAULT_SPLAT_MAP_ID).toBe("casablanca_streets");
+    expect(DEFAULT_SPLAT_SETTINGS.mapId).toBe("casablanca_streets");
+    expect(SPLAT_MAP_ORDER).toEqual([
+      "casablanca_streets",
+      "grand_souk_district",
+      "medina_courtyard",
+    ]);
 
+    expect(isValidSplatMapId("casablanca_streets")).toBe(true);
     expect(isValidSplatMapId("grand_souk_district")).toBe(true);
     expect(isValidSplatMapId("medina_courtyard")).toBe(true);
     expect(isValidSplatMapId("nonexistent_map")).toBe(false);
 
+    expect(getSplatMap("casablanca_streets")).toBe(CASABLANCA_STREETS_MAP);
     expect(getSplatMap("grand_souk_district")).toBe(GRAND_SOUK_DISTRICT_MAP);
     expect(getSplatMap("medina_courtyard")).toBe(MEDINA_COURTYARD_MAP);
-    expect(getSplatMap()).toBe(GRAND_SOUK_DISTRICT_MAP);
+    expect(getSplatMap()).toBe(CASABLANCA_STREETS_MAP);
     expect(SPLAT_MAPS.medina_courtyard.halfX).toBe(ARENA_HALF_X);
     expect(SPLAT_MAPS.medina_courtyard.halfZ).toBe(ARENA_HALF_Z);
     expect(SPLAT_MAPS.medina_courtyard.boxes).toBe(ARENA_BOXES);
 
-    // Grand Souk District is significantly bigger than classic (> 2x floor area)
+    // Grand Souk is >2x classic area; Casablanca Streets is >2x Grand Souk and >5x classic!
     const classicArea = MEDINA_COURTYARD_MAP.halfX * 2 * (MEDINA_COURTYARD_MAP.halfZ * 2);
-    const bigArea = GRAND_SOUK_DISTRICT_MAP.halfX * 2 * (GRAND_SOUK_DISTRICT_MAP.halfZ * 2);
+    const soukArea = GRAND_SOUK_DISTRICT_MAP.halfX * 2 * (GRAND_SOUK_DISTRICT_MAP.halfZ * 2);
+    const casaArea = CASABLANCA_STREETS_MAP.halfX * 2 * (CASABLANCA_STREETS_MAP.halfZ * 2);
     expect(GRAND_SOUK_DISTRICT_MAP.halfX).toBe(54);
     expect(GRAND_SOUK_DISTRICT_MAP.halfZ).toBe(42);
-    expect(bigArea).toBeGreaterThan(classicArea * 2.2);
+    expect(CASABLANCA_STREETS_MAP.halfX).toBe(88);
+    expect(CASABLANCA_STREETS_MAP.halfZ).toBe(66);
+    expect(soukArea).toBeGreaterThan(classicArea * 2.2);
+    expect(casaArea).toBeGreaterThan(soukArea * 2.4);
+    expect(casaArea).toBeGreaterThan(classicArea * 5.5);
   });
 
-  it("threads mapId across createInitialState, hotJoinSplatPlayer, REMATCH, and public views", () => {
+  it("threads mapId across createInitialState, hotJoinSplatPlayer, REMATCH, and public views for all 3 maps", () => {
     const players = makePlayers(2);
 
-    // 1. Default match starts on Grand Souk District with valid big-map spawns & 8 pickups
-    const bigState = Splat3DEngine.createInitialState([players[0]], DEFAULT_SPLAT_SETTINGS);
-    expect(bigState.mapId).toBe("grand_souk_district");
-    expect(bigState.pickups.length).toBe(GRAND_SOUK_DISTRICT_MAP.pickups.length);
-    expect(Math.abs(bigState.units["p1"].x)).toBeGreaterThan(40); // West/East Kasbah Gate spawn
+    // 1. Default match starts on Casablanca Streets (176m x 132m) with valid big-city spawns & 12 pickups
+    const casaState = Splat3DEngine.createInitialState([players[0]], DEFAULT_SPLAT_SETTINGS);
+    expect(casaState.mapId).toBe("casablanca_streets");
+    expect(casaState.pickups.length).toBe(CASABLANCA_STREETS_MAP.pickups.length);
+    expect(Math.abs(casaState.units["p1"].x)).toBeGreaterThan(65); // West/East Casablanca Gate spawn
 
-    // Hot-join on Grand Souk District spawns the new human at valid big-map coords
-    const afterHotJoin = hotJoinSplatPlayer(bigState, players[1], Date.now());
+    // Hot-join on Casablanca Streets spawns the new human at valid Casablanca coords
+    const afterHotJoin = hotJoinSplatPlayer(casaState, players[1], Date.now());
     const p2 = afterHotJoin.units["p2"];
     expect(p2).toBeDefined();
-    expect(Math.abs(p2.x)).toBeGreaterThan(40);
+    expect(Math.abs(p2.x)).toBeGreaterThan(65);
     expect(
       resolveHorizontalCollision(
         p2.x,
@@ -713,17 +728,31 @@ describe("Splat 3D: Multi-Map Registry & Switching", () => {
         p2.z,
         PLAYER_RADIUS,
         STAND_HEIGHT,
-        "grand_souk_district"
+        "casablanca_streets"
       ).collided
     ).toBe(false);
 
     // Public view exposes active mapId
-    const pubBig = Splat3DEngine.getPublicView(makeCtx(players, afterHotJoin));
-    expect((pubBig.publicData as { mapId?: string }).mapId).toBe("grand_souk_district");
+    const pubCasa = Splat3DEngine.getPublicView(makeCtx(players, afterHotJoin));
+    expect((pubCasa.publicData as { mapId?: string }).mapId).toBe("casablanca_streets");
 
-    // 2. REMATCH switches cleanly from Grand Souk District -> classic Medina Courtyard
-    const toClassic = Splat3DEngine.handleAction(
+    // 2. REMATCH switches cleanly Casablanca Streets -> Grand Souk District
+    const toSouk = Splat3DEngine.handleAction(
       makeCtx(players, afterHotJoin),
+      "p1",
+      { type: "REMATCH", mapId: "grand_souk_district", mode: "TEAM_SPLAT" }
+    );
+    expect(toSouk.success).toBe(true);
+    expect(toSouk.newState.mapId).toBe("grand_souk_district");
+    expect(toSouk.newState.pickups.length).toBe(GRAND_SOUK_DISTRICT_MAP.pickups.length);
+    for (const u of Object.values(toSouk.newState.units)) {
+      expect(Math.abs(u.x)).toBeLessThan(GRAND_SOUK_DISTRICT_MAP.halfX);
+      expect(Math.abs(u.z)).toBeLessThan(GRAND_SOUK_DISTRICT_MAP.halfZ);
+    }
+
+    // 3. REMATCH switches cleanly Grand Souk District -> classic Medina Courtyard
+    const toClassic = Splat3DEngine.handleAction(
+      makeCtx(players, toSouk.newState, toSouk.newState.settings),
       "p1",
       { type: "REMATCH", mapId: "medina_courtyard", mode: "BEACON_BLITZ" }
     );
@@ -736,15 +765,15 @@ describe("Splat 3D: Multi-Map Registry & Switching", () => {
       expect(Math.abs(u.z)).toBeLessThan(MEDINA_COURTYARD_MAP.halfZ);
     }
 
-    // 3. REMATCH switches back to Grand Souk District cleanly
-    const backToBig = Splat3DEngine.handleAction(
+    // 4. REMATCH switches back to Casablanca Streets cleanly
+    const backToCasa = Splat3DEngine.handleAction(
       makeCtx(players, toClassic.newState, toClassic.newState.settings),
       "p1",
-      { type: "REMATCH", mapId: "grand_souk_district", mode: "TEAM_SPLAT" }
+      { type: "REMATCH", mapId: "casablanca_streets", mode: "BEACON_BLITZ" }
     );
-    expect(backToBig.success).toBe(true);
-    expect(backToBig.newState.mapId).toBe("grand_souk_district");
-    expect(backToBig.newState.pickups.length).toBe(GRAND_SOUK_DISTRICT_MAP.pickups.length);
+    expect(backToCasa.success).toBe(true);
+    expect(backToCasa.newState.mapId).toBe("casablanca_streets");
+    expect(backToCasa.newState.pickups.length).toBe(CASABLANCA_STREETS_MAP.pickups.length);
   });
 });
 
@@ -1087,5 +1116,259 @@ describe("Splat 3D: Grand Souk District — Layout, Rooms, Sniper Perches, Hidin
     }
     const distFromRoom = Math.hypot(roomBot.x - -8.8, roomBot.z - -27.0);
     expect(distFromRoom).toBeGreaterThan(5.0);
+  });
+});
+
+describe("Splat 3D: Casablanca Boulevard & Derb Alleys (176m x 132m) — Multi-Story City, Alleys, Textures & Bots", () => {
+  const map = CASABLANCA_STREETS_MAP;
+
+  it("has all 10 seamless Casablanca PBR texture PNGs present on disk", () => {
+    expect(CASA_TEXTURE_FILES.length).toBe(10);
+    for (const tex of CASA_TEXTURE_FILES) {
+      const diskPath = path.join(process.cwd(), "public", tex.path.replace(/^\//, ""));
+      expect(fs.existsSync(diskPath), `Missing Casablanca texture asset: ${diskPath}`).toBe(true);
+      const stat = fs.statSync(diskPath);
+      expect(stat.size, `Empty Casablanca texture asset: ${diskPath}`).toBeGreaterThan(5_000);
+    }
+  });
+
+  it("maintains exact X-mirror symmetry, valid spawns/pickups/beacon, and intact waypoint graph", () => {
+    // 1. Exact X-mirror symmetry across boxes, ramps, inflatables, bounce pads & spawns
+    for (const box of map.boxes) {
+      const mirror = map.boxes.find(
+        (b) =>
+          Math.abs(b.x + box.x) < 1e-3 &&
+          Math.abs(b.z - box.z) < 1e-3 &&
+          Math.abs(b.y - box.y) < 1e-3 &&
+          Math.abs(b.w - box.w) < 1e-3 &&
+          Math.abs(b.h - box.h) < 1e-3 &&
+          Math.abs(b.d - box.d) < 1e-3
+      );
+      expect(mirror, `Missing X-mirror for Casablanca box ${box.id}`).toBeDefined();
+    }
+
+    for (const ramp of map.ramps) {
+      const mirror = map.ramps.find(
+        (r) =>
+          Math.abs(r.x + ramp.x) < 1e-3 &&
+          Math.abs(r.z - ramp.z) < 1e-3 &&
+          Math.abs(r.yHigh - ramp.yHigh) < 1e-3
+      );
+      expect(mirror, `Missing X-mirror for Casablanca ramp ${ramp.id}`).toBeDefined();
+    }
+
+    for (const pad of map.bouncePads) {
+      const mirror = map.bouncePads.find(
+        (p) =>
+          Math.abs(p.x + pad.x) < 1e-3 &&
+          Math.abs(p.z - pad.z) < 1e-3 &&
+          Math.abs(p.y - pad.y) < 1e-3
+      );
+      expect(mirror, `Missing X-mirror for Casablanca bounce pad ${pad.id}`).toBeDefined();
+    }
+
+    // 2. Spawns: 6v6 balanced, strictly inside bounds, zero solid overlap, standing on valid ground
+    const cyanSpawns = map.spawns.filter((s) => s.team === "cyan");
+    const coralSpawns = map.spawns.filter((s) => s.team === "coral");
+    expect(cyanSpawns.length).toBe(6);
+    expect(coralSpawns.length).toBe(6);
+    for (const sp of map.spawns) {
+      expect(Math.abs(sp.x)).toBeLessThan(map.halfX - PLAYER_RADIUS);
+      expect(Math.abs(sp.z)).toBeLessThan(map.halfZ - PLAYER_RADIUS);
+      expect(
+        resolveHorizontalCollision(sp.x, sp.y, sp.z, PLAYER_RADIUS, STAND_HEIGHT, map).collided,
+        `Casablanca spawn ${sp.id} overlaps collider`
+      ).toBe(false);
+      expect(getGroundHeight(sp.x, sp.z, sp.y, map)).toBeCloseTo(sp.y, 2);
+    }
+
+    // 3. Beacon & all 12 pickups unobstructed and standing on reachable floors/rooftops
+    expect(
+      resolveHorizontalCollision(map.beacon.x, 0, map.beacon.z, PLAYER_RADIUS, STAND_HEIGHT, map)
+        .collided
+    ).toBe(false);
+    expect(getGroundHeight(map.beacon.x, map.beacon.z, 0, map)).toBe(0);
+
+    const pickups = createInitialPickups(map);
+    expect(pickups.length).toBe(12);
+    for (const pk of pickups) {
+      expect(Math.abs(pk.x)).toBeLessThan(map.halfX - PLAYER_RADIUS);
+      expect(Math.abs(pk.z)).toBeLessThan(map.halfZ - PLAYER_RADIUS);
+      expect(
+        resolveHorizontalCollision(pk.x, pk.y, pk.z, PLAYER_RADIUS, STAND_HEIGHT, map).collided,
+        `Casablanca pickup ${pk.id} overlaps collider`
+      ).toBe(false);
+      expect(getGroundHeight(pk.x, pk.z, pk.y, map)).toBeCloseTo(pk.y, 2);
+    }
+
+    // 4. Waypoint graph integrity
+    const wpIds = new Set(map.waypoints.map((w) => w.id));
+    expect(map.waypoints.length).toBeGreaterThanOrEqual(60);
+    for (const wp of map.waypoints) {
+      expect(wp.neighbors.length).toBeGreaterThan(0);
+      for (const nId of wp.neighbors) {
+        expect(wpIds.has(nId), `Casablanca waypoint ${wp.id} missing neighbor ${nId}`).toBe(true);
+      }
+    }
+  });
+
+  it("supports 4 vertical tiers (ground rooms, 4.2m balconies, 8.2m rooftops, 11.4m sniper perches) and tight Derb alleys", () => {
+    // 1. Walk through Café Casablanca south doorway into ground room under 3.8m ceiling
+    const cafeWalker = makeUnit({ x: 0, y: 0, z: -12.5, yaw: 0 });
+    for (let i = 0; i < 65; i++) {
+      stepUnitPhysics(
+        cafeWalker,
+        { forward: 1, right: 0, yaw: 0, pitch: 0, jump: false, sprint: true, crouch: false },
+        1 / 60,
+        1000 + i * 16,
+        map
+      );
+    }
+    expect(cafeWalker.z).toBeLessThan(-17.0);
+    expect(cafeWalker.y).toBeCloseTo(0, 3);
+    expect(getZoneAtPosition(cafeWalker.x, cafeWalker.y, cafeWalker.z, map)?.id).toBe(
+      "cs_zone_cafe_f1"
+    );
+
+    // 2. Verify 2nd-floor balcony (y = 4.2m), 3rd-floor rooftop (y = 8.2m), and 4th-tier Sniper Perch (y = 11.4m)
+    expect(getGroundHeight(0, -15.6, 4.2, map)).toBeCloseTo(4.2, 2);
+    expect(getZoneAtPosition(0, 4.2, -15.6, map)?.id).toBe("cs_zone_cafe_f2");
+
+    expect(getGroundHeight(0, -22.5, 8.2, map)).toBeCloseTo(8.2, 2);
+    expect(getZoneAtPosition(0, 8.2, -22.5, map)?.id).toBe("cs_zone_cafe_f3");
+
+    expect(getGroundHeight(-31.0, -20.6, 11.4, map)).toBeCloseTo(11.4, 2);
+    expect(getZoneAtPosition(-31.0, 11.4, -20.6, map)?.id).toBe("cs_zone_perch_nw");
+    expect(getZoneAtPosition(-31.0, 11.4, -20.6, map)?.kind).toBe("sniper_nest");
+
+    // 3. Elevated sniper sightlines across the 176m Casablanca Boulevard (within boosted 155m LONGSHOT range)
+    expect(
+      hasLineOfSight(-31.0, 11.4 + STAND_EYE_HEIGHT, -20.6, 31.0, 11.4 + STAND_EYE_HEIGHT, -20.6, map)
+    ).toBe(true);
+    expect(
+      hasLineOfSight(-31.0, 11.4 + STAND_EYE_HEIGHT, -18.5, 0, STAND_EYE_HEIGHT, 6.0, map)
+    ).toBe(true);
+
+    // 4. Tight Derb alleys (North-South alley x = -18 & Bakery East-West alley z = -37) are clear and navigable
+    expect(resolveHorizontalCollision(-18.0, 0, -25.0, PLAYER_RADIUS, STAND_HEIGHT, map).collided).toBe(false);
+    expect(resolveHorizontalCollision(-8.5, 0, -37.0, PLAYER_RADIUS, STAND_HEIGHT, map).collided).toBe(false);
+    expect(getZoneAtPosition(-8.5, 0, -37.0, map)?.id).toBe("cs_zone_alley_n");
+    expect(getZoneAtPosition(0, 0, -44.5, map)?.id).toBe("cs_zone_bakery");
+    expect(getZoneAtPosition(-31.0, 0, 25.0, map)?.id).toBe("cs_zone_barb_sw");
+  });
+
+  it("enforces Casablanca secret crouch hatches and hiding closets (Flour Closet, Cyber Backroom, Juice Closet)", () => {
+    // 1. Derb Bakery Secret Flour Closet west crouch hatch (x = -4.2, z = -60.1, topHeight = 1.50m)
+    expect(resolveHorizontalCollision(-4.2, 0, -60.1, PLAYER_RADIUS, STAND_HEIGHT, map).collided).toBe(true);
+    expect(resolveHorizontalCollision(-4.2, 0, -60.1, PLAYER_RADIUS, CROUCH_HEIGHT, map).collided).toBe(false);
+    expect(hasStandClearance(-4.2, 0, -60.1, map)).toBe(false);
+    expect(getZoneAtPosition(0, 0, -60.1, map)?.id).toBe("cs_zone_flour_closet");
+    expect(getZoneAtPosition(0, 0, -60.1, map)?.kind).toBe("hiding_spot");
+
+    // 2. Cyber Café 2DH Secret Backroom crouch hatch (x = -31.0, z = -30.5, topHeight = 1.50m)
+    expect(resolveHorizontalCollision(-31.0, 0, -30.5, PLAYER_RADIUS, STAND_HEIGHT, map).collided).toBe(true);
+    expect(resolveHorizontalCollision(-31.0, 0, -30.5, PLAYER_RADIUS, CROUCH_HEIGHT, map).collided).toBe(false);
+    expect(getZoneAtPosition(-31.0, 0, -32.5, map)?.id).toBe("cs_zone_cyb_nw_closet");
+    expect(getZoneAtPosition(-31.0, 0, -32.5, map)?.kind).toBe("hiding_spot");
+
+    // 3. Mahlaba Saada Secret Juice Closet behind counter
+    expect(resolveHorizontalCollision(0, 0, 31.0, PLAYER_RADIUS, STAND_HEIGHT, map).collided).toBe(false);
+    expect(getZoneAtPosition(0, 0, 31.0, map)?.id).toBe("cs_zone_mah_closet");
+    expect(getZoneAtPosition(0, 0, 31.0, map)?.kind).toBe("hiding_spot");
+  });
+
+  it("climbs Casablanca ramps cleanly and launches onto 4.2m balconies, 8.2m roofs & 11.4m Sniper Perches via bounce pads", () => {
+    // 1. Climb Cyber Café NW exterior ramp (x = -44.8, z = -17.2 -> -28.8) onto 4.2m 2nd Floor
+    const climber = makeUnit({ x: -44.8, y: 0, z: -17.2, yaw: 0 });
+    for (let i = 0; i < 105; i++) {
+      stepUnitPhysics(
+        climber,
+        { forward: 1, right: 0, yaw: 0, pitch: 0, jump: false, sprint: true, crouch: false },
+        1 / 60,
+        5000 + i * 16,
+        map
+      );
+    }
+    expect(climber.y).toBeCloseTo(4.2, 2);
+    expect(climber.z).toBeLessThan(-27.0);
+
+    // Clear ground corridor between Cyber west wall (-41) and solid ramp side (-44.8)
+    expect(resolveHorizontalCollision(-42.4, 0, -25.0, PLAYER_RADIUS, STAND_HEIGHT, map).collided).toBe(false);
+
+    // 2. Test bounce pads across all 4 vertical tiers (4.2m, 8.2m, 11.4m!)
+    const padCases = [
+      { id: "cs_pad_clock_n", expectedMinY: 4.1, expectedZone: "cs_zone_clock_terrace" },
+      { id: "cs_pad_cafe_w", expectedMinY: 4.1, expectedZone: "cs_zone_cafe_f2" },
+      { id: "cs_pad_roof3_nw", expectedMinY: 8.1, expectedZone: "cs_zone_cyb_nw_f3" },
+      { id: "cs_pad_perch_nw", expectedMinY: 11.3, expectedZone: "cs_zone_perch_nw" },
+    ];
+
+    for (const tc of padCases) {
+      const pad = map.bouncePads.find((p) => p.id === tc.id);
+      expect(pad, `Casablanca bounce pad ${tc.id} missing`).toBeDefined();
+
+      const flyer = makeUnit({ x: pad!.x, y: pad!.y, z: pad!.z });
+      let t = 15_000;
+      for (let step = 0; step < 95; step++) {
+        t += 20;
+        stepUnitPhysics(
+          flyer,
+          { forward: 0, right: 0, yaw: 0, pitch: 0, jump: false, sprint: false, crouch: false },
+          0.02,
+          t,
+          map
+        );
+      }
+      expect(flyer.lastBounceAt, `Pad ${tc.id} did not trigger`).toBeDefined();
+      expect(flyer.y, `Pad ${tc.id} failed to land on target tier`).toBeGreaterThanOrEqual(
+        tc.expectedMinY
+      );
+      expect(getZoneAtPosition(flyer.x, flyer.y, flyer.z, map)?.id).toBe(tc.expectedZone);
+    }
+  });
+
+  it("navigates bots across the 176m x 132m Casablanca Streets map without getting stuck", () => {
+    resetBotBrains();
+    const casaSettings: SplatSettings = {
+      ...DEFAULT_SPLAT_SETTINGS,
+      mapId: "casablanca_streets",
+    };
+    const bots = createSoloBots("cyan", 5, 1000, "casablanca_streets");
+    expect(bots.length).toBe(5);
+    const startPos = bots.map((b) => ({ id: b.id, x: b.x, z: b.z }));
+
+    let now = 20_000;
+    for (let step = 0; step < 400; step++) {
+      now += 25;
+      tickBots(bots, 0.025, now, "neutral", casaSettings, "casablanca_streets");
+    }
+
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      expect(Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.z)).toBe(true);
+      expect(Math.abs(b.x)).toBeLessThanOrEqual(map.halfX);
+      expect(Math.abs(b.z)).toBeLessThanOrEqual(map.halfZ);
+      const moved = Math.hypot(b.x - startPos[i].x, b.z - startPos[i].z);
+      expect(moved, `Casablanca bot ${b.id} appears stuck near spawn`).toBeGreaterThan(8.0);
+    }
+
+    // Bot placed inside Café Casablanca navigates out cleanly through doorways
+    resetBotBrains();
+    const cafeBot = makeUnit({
+      id: "bot_casa_cafe",
+      team: "cyan",
+      isBot: true,
+      x: 0,
+      y: 0,
+      z: -20.5,
+      yaw: 0,
+    });
+    let t = 60_000;
+    for (let step = 0; step < 220; step++) {
+      t += 25;
+      tickBots([cafeBot], 0.025, t, "neutral", casaSettings, "casablanca_streets");
+    }
+    const distFromCafe = Math.hypot(cafeBot.x - 0, cafeBot.z - -20.5);
+    expect(distFromCafe).toBeGreaterThan(6.0);
   });
 });

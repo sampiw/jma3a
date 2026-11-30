@@ -1016,9 +1016,15 @@
   line-height: 1.1;
 }
 
+/* Portrait: when Sniper is equipped, shift combat strip up slightly to leave clean breathing room above Left Sniper Fire button */
+.splat-sniper-left-fire .splat-mobile-combat-strip {
+  bottom: max(238px, calc(env(safe-area-inset-bottom) + 234px));
+}
+
 /* Landscape Mobile: Combat Strip sits cleanly at BOTTOM-CENTER between joystick & right cluster! */
 @media (orientation: landscape) {
-  .splat-mobile-combat-strip {
+  .splat-mobile-combat-strip,
+  .splat-sniper-left-fire .splat-mobile-combat-strip {
     bottom: max(8px, env(safe-area-inset-bottom));
     width: min(286px, calc(100vw - 320px));
     padding: 5px 8px;
@@ -1204,6 +1210,52 @@
   box-shadow: 0 0 32px rgba(255, 75, 110, 0.92), 0 0 12px rgba(251, 191, 36, 0.7);
 }
 
+/* 1b. SNIPER LEFT-SIDE FIRE BUTTON (Shown on LEFT above joystick when LONGSHOT is equipped so right thumb aims scope!) */
+.splat-tbtn-fire-left {
+  left: max(22px, env(safe-area-inset-left));
+  bottom: max(148px, calc(env(safe-area-inset-bottom) + 146px));
+  right: auto;
+  width: 74px;
+  height: 74px;
+  z-index: 6;
+  background: radial-gradient(circle at 35% 30%, #ff5c7c, #be123c);
+  border: 2.5px solid #fde047;
+  box-shadow: 0 0 26px rgba(255, 75, 110, 0.68), 0 0 12px rgba(251, 191, 36, 0.42);
+}
+
+.splat-tbtn-fire-left.splat-tbtn-firing {
+  transform: scale(0.93);
+  background: radial-gradient(circle at 35% 30%, #ff8099, #9f1239);
+  border-color: #ffffff;
+  box-shadow: 0 0 34px rgba(255, 75, 110, 0.95), 0 0 16px rgba(251, 191, 36, 0.85);
+}
+
+/* Ergonomic Right-Thumb Layout when Sniper is equipped (no right Fire button; Scope button takes prime thumb spot!) */
+.splat-touch-cluster-sniper .splat-tbtn-ads {
+  right: 22px;
+  bottom: 26px;
+  width: 64px;
+  height: 64px;
+  border-color: rgba(0, 242, 254, 0.78);
+  background: rgba(11, 18, 36, 0.84);
+  box-shadow: 0 0 20px rgba(0, 242, 254, 0.32);
+}
+
+.splat-touch-cluster-sniper .splat-tbtn-jump {
+  right: 102px;
+  bottom: 16px;
+}
+
+.splat-touch-cluster-sniper .splat-tbtn-bomb {
+  right: 94px;
+  bottom: 88px;
+}
+
+.splat-touch-cluster-sniper .splat-tbtn-reload {
+  right: 18px;
+  bottom: 108px;
+}
+
 /* 2. Jump / Crouch Button (54px) */
 .splat-tbtn-jump {
   right: 108px;
@@ -1276,6 +1328,12 @@
     bottom: max(14px, env(safe-area-inset-bottom));
     width: 98px;
     height: 98px;
+  }
+  .splat-tbtn-fire-left {
+    left: max(18px, env(safe-area-inset-left));
+    bottom: max(124px, calc(env(safe-area-inset-bottom) + 122px));
+    width: 70px;
+    height: 70px;
   }
   .splat-touch-cluster {
     right: max(10px, env(safe-area-inset-right));

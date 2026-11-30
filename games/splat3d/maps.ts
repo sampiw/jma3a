@@ -1,3 +1,4 @@
+import { CASABLANCA_STREETS_MAP } from "./casablancaMap";
 import {
   ArenaArch,
   ArenaBouncePad,
@@ -11,6 +12,7 @@ import {
   ArenaWaypoint,
   ArenaZone,
   BeaconConfig,
+  DEFAULT_SPLAT_MAP_ID,
   PickupNode,
   SolidCollider,
   SpawnPoint,
@@ -18,6 +20,8 @@ import {
   SplatMapId,
   SplatTeam,
 } from "./types";
+
+export { CASABLANCA_STREETS_MAP };
 
 // ---------------------------------------------------------------------------
 // Shared Collider Builder (Boxes + Inflatables + Arches + Colliding Props)
@@ -1811,18 +1815,23 @@ export const GRAND_SOUK_DISTRICT_MAP: SplatMapDefinition = {
 // ---------------------------------------------------------------------------
 
 export const SPLAT_MAPS: Record<SplatMapId, SplatMapDefinition> = {
+  casablanca_streets: CASABLANCA_STREETS_MAP,
   grand_souk_district: GRAND_SOUK_DISTRICT_MAP,
   medina_courtyard: MEDINA_COURTYARD_MAP,
 };
 
 export function isValidSplatMapId(value: unknown): value is SplatMapId {
-  return value === "grand_souk_district" || value === "medina_courtyard";
+  return (
+    value === "casablanca_streets" ||
+    value === "grand_souk_district" ||
+    value === "medina_courtyard"
+  );
 }
 
 export function getSplatMap(mapOrId?: SplatMapId | SplatMapDefinition): SplatMapDefinition {
-  if (!mapOrId) return GRAND_SOUK_DISTRICT_MAP;
+  if (!mapOrId) return SPLAT_MAPS[DEFAULT_SPLAT_MAP_ID];
   if (typeof mapOrId !== "string") return mapOrId;
-  return SPLAT_MAPS[mapOrId] ?? GRAND_SOUK_DISTRICT_MAP;
+  return SPLAT_MAPS[mapOrId] ?? SPLAT_MAPS[DEFAULT_SPLAT_MAP_ID];
 }
 
 /**
@@ -1832,7 +1841,7 @@ export function getZoneAtPosition(
   x: number,
   y: number,
   z: number,
-  mapOrId: SplatMapId | SplatMapDefinition = "grand_souk_district"
+  mapOrId: SplatMapId | SplatMapDefinition = DEFAULT_SPLAT_MAP_ID
 ): ArenaZone | null {
   const map = getSplatMap(mapOrId);
   let best: ArenaZone | null = null;

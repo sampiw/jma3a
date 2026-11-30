@@ -22,6 +22,12 @@ import { DEFAULT_SPLAT_MAP_ID, SPLAT_MAP_ORDER, type SplatMapId } from "@/games/
 
 const CALLSIGN_KEY = "jma3a_splat_callsign_v1";
 
+const MAP_ICONS: Record<SplatMapId, string> = {
+  casablanca_streets: "🏙️",
+  grand_souk_district: "🍲",
+  medina_courtyard: "🕌",
+};
+
 function PaintballLauncherInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -171,8 +177,8 @@ function PaintballLauncherInner() {
         </h1>
 
         <p className="text-xs sm:text-base text-slate-300 max-w-xl mb-4 sm:mb-6 leading-relaxed px-1">
-          ساحة المدينة المغربية وقت الغروب بـ 60 FPS! استكشف مباني مفتوحة، أسطح قناصة، مخابئ سرية
-          وزرابي طائرة نطاطة مع صحابك أو ضد البوتات!
+          معركة الصباغة المغربية بـ 60 FPS! اكتشف شوارع وأزقة الدار البيضاء العملاقة، 10 عمارات
+          مفتوحة بـ 3 طوابق، أسطح قناصة ومخابئ سرية مع صحابك أو ضد البوتات!
         </p>
 
         {/* Feature Pills */}
@@ -227,7 +233,9 @@ function PaintballLauncherInner() {
               {SPLAT_MAP_ORDER.map((id) => {
                 const map = SPLAT_MAPS[id];
                 const isSelected = selectedMapId === id;
-                const isBigNew = id === "grand_souk_district";
+                const isMegaCasa = id === "casablanca_streets";
+                const isBigSouk = id === "grand_souk_district";
+                const icon = MAP_ICONS[id] ?? "🗺️";
                 return (
                   <button
                     key={id}
@@ -237,9 +245,13 @@ function PaintballLauncherInner() {
                     data-map-id={id}
                     onClick={() => setSelectedMapId(id)}
                     className={`relative text-right rounded-2xl p-3.5 border transition-all active:scale-[0.985] flex flex-col justify-between gap-2 overflow-hidden ${
+                      isMegaCasa ? "sm:col-span-2" : ""
+                    } ${
                       isSelected
-                        ? isBigNew
-                          ? "bg-gradient-to-br from-amber-500/20 via-rose-500/15 to-cyan-500/20 border-amber-300/80 shadow-[0_0_24px_rgba(251,191,36,0.22)]"
+                        ? isMegaCasa
+                          ? "bg-gradient-to-br from-rose-500/25 via-amber-500/20 to-cyan-500/20 border-amber-300/90 shadow-[0_0_28px_rgba(251,191,36,0.28)]"
+                          : isBigSouk
+                          ? "bg-gradient-to-br from-amber-500/20 via-orange-500/15 to-cyan-500/15 border-amber-300/80 shadow-[0_0_22px_rgba(251,191,36,0.2)]"
                           : "bg-gradient-to-br from-cyan-500/20 via-sky-500/10 to-indigo-500/15 border-cyan-300/80 shadow-[0_0_20px_rgba(0,242,254,0.2)]"
                         : "bg-white/[0.04] border-white/12 hover:bg-white/[0.07] hover:border-white/25"
                     }`}
@@ -248,16 +260,18 @@ function PaintballLauncherInner() {
                     <div className="flex items-center justify-between gap-1.5 w-full">
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-                          isBigNew
+                          isMegaCasa
+                            ? "bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 text-slate-950 shadow-sm"
+                            : isBigSouk
                             ? "bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 text-slate-950 shadow-sm"
                             : "bg-cyan-500/20 border border-cyan-400/40 text-cyan-200"
                         }`}
                       >
-                        {map.badgeAr ?? (isBigNew ? "جديد 🔥 خريطة كبيرة" : "كلاسيك ⚡")}
+                        {map.badgeAr ?? (isMegaCasa ? "الأضخم 🔥 كازا" : isBigSouk ? "جديد 🔥 خريطة كبيرة" : "كلاسيك ⚡")}
                       </span>
 
                       <div className="flex items-center gap-1.5" dir="ltr">
-                        <span className="text-[10px] font-mono font-black text-slate-300 bg-black/35 px-2 py-0.5 rounded-full border border-white/10">
+                        <span className="text-[10px] font-mono font-black text-slate-200 bg-black/40 px-2 py-0.5 rounded-full border border-white/15">
                           {map.sizeLabel}
                         </span>
                         {isSelected && (
@@ -270,9 +284,8 @@ function PaintballLauncherInner() {
 
                     {/* Titles & Tagline */}
                     <div>
-                      <div className="text-sm sm:text-[15px] font-black text-white leading-snug">
-                        {isBigNew ? "🍲 " : "🕌 "}
-                        {map.nameAr}
+                      <div className={`${isMegaCasa ? "text-base sm:text-lg" : "text-sm sm:text-[15px]"} font-black text-white leading-snug`}>
+                        {icon} {map.nameAr}
                       </div>
                       <div className="text-[10px] font-bold text-slate-400 tracking-wide" dir="ltr">
                         {map.nameEn}
@@ -284,7 +297,7 @@ function PaintballLauncherInner() {
 
                     {/* Highlights Chips */}
                     <div className="flex flex-wrap gap-1 pt-0.5">
-                      {map.featuresAr.slice(0, 3).map((feat) => (
+                      {map.featuresAr.slice(0, isMegaCasa ? 4 : 3).map((feat) => (
                         <span
                           key={feat}
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border ${
@@ -299,6 +312,11 @@ function PaintballLauncherInner() {
                       {map.bouncePads.length > 0 && (
                         <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-300/35 text-amber-200">
                           🧞 {map.bouncePads.length} بساط قفز
+                        </span>
+                      )}
+                      {isMegaCasa && (
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-cyan-400/15 border border-cyan-300/35 text-cyan-200">
+                          📍 {map.zones.length} منطقة
                         </span>
                       )}
                     </div>

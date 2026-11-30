@@ -10,12 +10,16 @@ export type SplatStance = "stand" | "crouch" | "air";
 
 export type SplatMode = "TEAM_SPLAT" | "BEACON_BLITZ";
 
-export type SplatMapId = "grand_souk_district" | "medina_courtyard";
+export type SplatMapId =
+  | "casablanca_streets"
+  | "grand_souk_district"
+  | "medina_courtyard";
 
-export const DEFAULT_SPLAT_MAP_ID: SplatMapId = "grand_souk_district";
+export const DEFAULT_SPLAT_MAP_ID: SplatMapId = "casablanca_streets";
 export const DEFAULT_MAP_ID: SplatMapId = DEFAULT_SPLAT_MAP_ID;
 
 export const SPLAT_MAP_ORDER: SplatMapId[] = [
+  "casablanca_streets",
   "grand_souk_district",
   "medina_courtyard",
 ];
@@ -142,7 +146,7 @@ export const WEAPONS: Record<SplatWeaponId, SplatWeaponConfig> = {
     adsSpread: 0.001,
     pellets: 1,
     reloadMs: 1800,
-    range: 95,
+    range: 155,
     recoilPitch: 0.042,
     recoilYaw: 0.006,
     splatRadius: 0.85,
@@ -250,7 +254,16 @@ export type ArenaBoxStyle =
   | "shop_counter"
   | "sniper_parapet"
   | "metal_crate"
-  | "window_sill";
+  | "window_sill"
+  | "casa_artdeco"
+  | "casa_alley_wall"
+  | "casa_shop_shutter"
+  | "casa_asphalt"
+  | "casa_sidewalk"
+  | "casa_cafe_tile"
+  | "casa_rooftop"
+  | "casa_wood_shutter"
+  | "casa_balcony_rail";
 
 /**
  * Axis-aligned architectural or cover volume in arena coordinates.
@@ -389,7 +402,17 @@ export type ArenaPropKind =
   | "neon_sign"
   | "inflatable_camel"
   | "inflatable_chicken"
-  | "market_stall";
+  | "market_stall"
+  | "palm_tree"
+  | "street_lamp"
+  | "traffic_light"
+  | "dumpster"
+  | "cafe_awning"
+  | "delivery_van"
+  | "street_mural"
+  | "clock_tower_top"
+  | "cyber_booth"
+  | "barber_pole";
 
 export interface ArenaProp {
   id: string;

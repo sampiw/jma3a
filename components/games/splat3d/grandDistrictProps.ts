@@ -547,6 +547,7 @@ export function buildGrandDistrictPropsAndBouncePads(
     neonCyanMat?: THREE.MeshStandardMaterial;
     neonCoralMat?: THREE.MeshStandardMaterial;
     neonGoldMat?: THREE.MeshStandardMaterial;
+    skipKinds?: Set<string>;
   }
 ): AnimatedPropHooks {
   const mats: PropSharedMaterials = {
@@ -709,6 +710,7 @@ export function buildGrandDistrictPropsAndBouncePads(
   // -------------------------------------------------------------------------
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
+    if (shared?.skipKinds?.has(p.kind)) continue;
     const hSeed = hashString(p.id || `prop_${i}`);
     const g = new THREE.Group();
     g.name = p.id;

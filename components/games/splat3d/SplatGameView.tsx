@@ -94,6 +94,12 @@ const ZONE_KIND_LABELS: Record<ArenaZoneKind, string> = {
   spawn: "قاعدة",
 };
 
+const MAP_ICONS: Record<SplatMapId, string> = {
+  casablanca_streets: "🏙️",
+  grand_souk_district: "🍲",
+  medina_courtyard: "🕌",
+};
+
 export interface SplatGameViewProps {
   mode: "solo" | "room";
   // Room mode props (wired from /room/[code])
@@ -268,6 +274,8 @@ export function SplatGameView({
   const fireBtnRef = useRef<HTMLButtonElement | null>(null);
   const firePointerIdRef = useRef<number | null>(null);
   const fireLastRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const fireDownAtRef = useRef<number>(0);
+  const fireReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const jumpPointerIdRef = useRef<number | null>(null);
   const jumpHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -293,6 +301,10 @@ export function SplatGameView({
     lookPointerIdRef.current = null;
     firePointerIdRef.current = null;
     jumpPointerIdRef.current = null;
+    if (fireReleaseTimerRef.current) {
+      clearTimeout(fireReleaseTimerRef.current);
+      fireReleaseTimerRef.current = null;
+    }
     if (jumpHoldTimerRef.current) {
       clearTimeout(jumpHoldTimerRef.current);
       jumpHoldTimerRef.current = null;
@@ -542,6 +554,7 @@ export function SplatGameView({
   const hp = Math.max(0, Math.round(localUnit?.hp ?? 100));
   const maxHp = localUnit?.maxHp ?? 100;
   const activeWeapon: SplatWeaponId = localUnit?.weapon ?? "MARKER";
+  const isSniperEquipped = activeWeapon === "LONGSHOT";
   const activeWeaponSpec = WEAPONS[activeWeapon];
   const ammo = localUnit?.ammo ?? activeWeaponSpec.mag;
   const isReloading = Boolean(hud?.isReloading);
@@ -551,6 +564,19 @@ export function SplatGameView({
   const spawnShieldMs = hud?.spawnShieldRemainingMs ?? 0;
 
   const isAlive = localUnit ? localUnit.alive : true;
+
+  // Release fire pointer cleanly when swapping to/from Sniper as the Shoot button switches sides
+  useEffect(() => {
+    firePointerIdRef.current = null;
+    if (fireReleaseTimerRef.current) {
+      clearTimeout(fireReleaseTimerRef.current);
+      fireReleaseTimerRef.current = null;
+    }
+    mobileInputRef.current.fireHeld = false;
+    if (fireBtnRef.current) {
+      fireBtnRef.current.classList.remove("splat-tbtn-firing");
+    }
+  }, [isSniperEquipped]);
 
   // Release all touch controls cleanly when settings open, player dies, or match leaves playing state
   useEffect(() => {
@@ -662,12 +688,17 @@ export function SplatGameView({
     lookPointerIdRef.current = null;
   };
 
-  // --- AIM-WHILE-FIRING PRIMARY FIRE BUTTON (ZERO-RERENDER POINTER CAPTURE + DRAG AIM) ---
+  // --- PRIMARY FIRE BUTTON (Right side aim-while-firing for Marker/Splatter; LEFT side crisp trigger for Sniper!) ---
   const handleFireDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     splatSound.unlock();
     if (firePointerIdRef.current !== null) return;
+    if (fireReleaseTimerRef.current) {
+      clearTimeout(fireReleaseTimerRef.current);
+      fireReleaseTimerRef.current = null;
+    }
     firePointerIdRef.current = e.pointerId;
+    fireDownAtRef.current = performance.now();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -682,16 +713,31 @@ export function SplatGameView({
     const dx = e.clientX - fireLastRef.current.x;
     const dy = e.clientY - fireLastRef.current.y;
     fireLastRef.current = { x: e.clientX, y: e.clientY };
-    mobileInputRef.current.lookDeltaX += dx;
-    mobileInputRef.current.lookDeltaY += dy;
+    // Right-side fire supports drag-to-aim; left-side Sniper fire keeps right-thumb scope aim rock-steady!
+    if (!isSniperEquipped) {
+      mobileInputRef.current.lookDeltaX += dx;
+      mobileInputRef.current.lookDeltaY += dy;
+    }
   };
 
   const handleFireEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (firePointerIdRef.current !== e.pointerId) return;
     e.stopPropagation();
     firePointerIdRef.current = null;
-    mobileInputRef.current.fireHeld = false;
     e.currentTarget.classList.remove("splat-tbtn-firing");
+    const heldMs = performance.now() - fireDownAtRef.current;
+    if (heldMs < 45) {
+      // Guarantee ultra-fast quick taps always survive at least 1 animation frame to fire cleanly
+      if (fireReleaseTimerRef.current) clearTimeout(fireReleaseTimerRef.current);
+      fireReleaseTimerRef.current = setTimeout(() => {
+        fireReleaseTimerRef.current = null;
+        if (firePointerIdRef.current === null) {
+          mobileInputRef.current.fireHeld = false;
+        }
+      }, 55);
+    } else {
+      mobileInputRef.current.fireHeld = false;
+    }
   };
 
   // --- ADS / SCOPE TOGGLE BUTTON ---
@@ -789,7 +835,12 @@ export function SplatGameView({
   const reloadRingCirc = 131.95;
 
   return (
-    <div className={`splat-root ${isTouchDevice ? "splat-is-touch" : ""}`} dir="rtl">
+    <div
+      className={`splat-root ${isTouchDevice ? "splat-is-touch" : ""} ${
+        isSniperEquipped ? "splat-sniper-left-fire" : ""
+      }`}
+      dir="rtl"
+    >
       {/* 3D WebGL Medina Arena Canvas */}
       <div className="splat-canvas-host">
         <SplatArenaCanvas
@@ -1060,8 +1111,7 @@ export function SplatGameView({
         <div className="splat-minimap-frame splat-glass">
           <div className="splat-minimap-header" dir="rtl">
             <span className="splat-minimap-map-name" title={activeMap.nameAr}>
-              {activeMap.id === "grand_souk_district" ? "🍲 " : "🕌 "}
-              {activeMap.nameAr}
+              {MAP_ICONS[activeMap.id] ?? "🗺️"} {activeMap.nameAr}
             </span>
             <span className="splat-minimap-size" dir="ltr">
               {activeMap.sizeLabel}
@@ -1431,6 +1481,25 @@ export function SplatGameView({
             </div>
           </div>
 
+          {/* SNIPER LEFT-SIDE FIRE BUTTON (Shown ONLY on LEFT when LONGSHOT is equipped so right thumb aims scope!) */}
+          {isSniperEquipped && (
+            <button
+              ref={fireBtnRef}
+              type="button"
+              data-fire-side="left"
+              className="splat-tbtn splat-tbtn-fire-left"
+              onPointerDown={handleFireDown}
+              onPointerMove={handleFireMove}
+              onPointerUp={handleFireEnd}
+              onPointerCancel={handleFireEnd}
+              onLostPointerCapture={handleFireEnd}
+              aria-label="إطلاق القناص"
+            >
+              <Crosshair className="w-7 h-7 text-amber-200 drop-shadow" />
+              <span className="text-[11px] leading-none mt-0.5">إطلاق</span>
+            </button>
+          )}
+
           {/* Right Touch-Look Surface */}
           <div
             className="splat-look-zone"
@@ -1441,23 +1510,30 @@ export function SplatGameView({
             onLostPointerCapture={handleLookEnd}
           />
 
-          {/* Ergonomic 5-Button Right-Thumb Arc (Zero Overlap!) */}
-          <div className="splat-touch-cluster">
-            {/* 1. Primary Fire + Aim-While-Firing Drag Button (78px) */}
-            <button
-              ref={fireBtnRef}
-              type="button"
-              className="splat-tbtn splat-tbtn-fire"
-              onPointerDown={handleFireDown}
-              onPointerMove={handleFireMove}
-              onPointerUp={handleFireEnd}
-              onPointerCancel={handleFireEnd}
-              onLostPointerCapture={handleFireEnd}
-              aria-label="إطلاق وتصويب"
-            >
-              <Crosshair className="w-7 h-7 drop-shadow" />
-              <span className="text-[11px] leading-none mt-0.5">إطلاق</span>
-            </button>
+          {/* Ergonomic Right-Thumb Arc (Zero Overlap! Fire moves to LEFT when Sniper is equipped) */}
+          <div
+            className={`splat-touch-cluster ${
+              isSniperEquipped ? "splat-touch-cluster-sniper" : ""
+            }`}
+          >
+            {/* 1. Primary Fire + Aim-While-Firing Drag Button (78px — Right side for Marker & Splatter only) */}
+            {!isSniperEquipped && (
+              <button
+                ref={fireBtnRef}
+                type="button"
+                data-fire-side="right"
+                className="splat-tbtn splat-tbtn-fire"
+                onPointerDown={handleFireDown}
+                onPointerMove={handleFireMove}
+                onPointerUp={handleFireEnd}
+                onPointerCancel={handleFireEnd}
+                onLostPointerCapture={handleFireEnd}
+                aria-label="إطلاق وتصويب"
+              >
+                <Crosshair className="w-7 h-7 drop-shadow" />
+                <span className="text-[11px] leading-none mt-0.5">إطلاق</span>
+              </button>
+            )}
 
             {/* 2. ADS / Scope Toggle Button (52px) */}
             <button
@@ -1598,7 +1674,7 @@ export function SplatGameView({
       {matchStatus === "countdown" && (
         <div className="splat-countdown-banner">
           <div className="px-4 py-1.5 rounded-full splat-glass text-xs font-black text-amber-300 mb-2 flex items-center gap-2">
-            <span>{activeMap.id === "grand_souk_district" ? "🍲" : "🕌"}</span>
+            <span>{MAP_ICONS[activeMap.id] ?? "🗺️"}</span>
             <span>{activeMap.nameAr}</span>
             <span className="text-[10px] text-cyan-300 font-mono" dir="ltr">
               {activeMap.sizeLabel}
@@ -1767,21 +1843,25 @@ export function SplatGameView({
                   {SPLAT_MAP_ORDER.map((id) => {
                     const m = SPLAT_MAPS[id];
                     const selected = activeMapId === id;
+                    const isMega = id === "casablanca_streets";
                     return (
                       <button
                         key={id}
                         type="button"
                         onClick={() => handleSwitchMap(id)}
                         className={`px-2.5 py-2 rounded-xl border text-right transition-all ${
+                          isMega ? "col-span-2" : ""
+                        } ${
                           selected
-                            ? "bg-cyan-500/20 border-cyan-400 text-white"
+                            ? isMega
+                              ? "bg-amber-500/20 border-amber-300 text-white"
+                              : "bg-cyan-500/20 border-cyan-400 text-white"
                             : "bg-black/25 border-white/10 text-slate-300 hover:border-white/25"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1 text-[11px] font-black">
                           <span className="truncate">
-                            {id === "grand_souk_district" ? "🍲 " : "🕌 "}
-                            {m.nameAr}
+                            {MAP_ICONS[id] ?? "🗺️"} {m.nameAr}
                           </span>
                           {selected && <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" />}
                         </div>
@@ -1865,6 +1945,7 @@ export function SplatGameView({
                     {SPLAT_MAP_ORDER.map((id) => {
                       const m = SPLAT_MAPS[id];
                       const selected = activeMapId === id;
+                      const isMega = id === "casablanca_streets";
                       const isBig = id === "grand_souk_district";
                       return (
                         <button
@@ -1874,8 +1955,10 @@ export function SplatGameView({
                             if (!selected) handleSwitchMap(id);
                           }}
                           className={`p-2.5 rounded-xl border text-right transition-all ${
+                            isMega ? "col-span-2" : ""
+                          } ${
                             selected
-                              ? isBig
+                              ? isMega || isBig
                                 ? "bg-amber-400/20 border-amber-300 text-white shadow-[0_0_12px_rgba(251,191,36,0.25)]"
                                 : "bg-cyan-400/20 border-cyan-300 text-white shadow-[0_0_12px_rgba(0,242,254,0.25)]"
                               : "bg-black/25 border-white/12 text-slate-300 hover:bg-white/10"
@@ -1884,18 +1967,19 @@ export function SplatGameView({
                           <div className="flex items-center justify-between gap-1">
                             <span
                               className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
-                                isBig
+                                isMega
+                                  ? "bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 text-slate-950"
+                                  : isBig
                                   ? "bg-amber-400 text-slate-950"
                                   : "bg-cyan-500/25 text-cyan-200"
                               }`}
                             >
-                              {m.badgeAr ?? (isBig ? "جديد 🔥" : "كلاسيك")}
+                              {m.badgeAr ?? (isMega ? "الأضخم 🔥" : isBig ? "جديد 🔥" : "كلاسيك")}
                             </span>
                             {selected && <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" />}
                           </div>
                           <div className="text-[11px] font-black text-white mt-1 truncate">
-                            {isBig ? "🍲 " : "🕌 "}
-                            {m.nameAr}
+                            {MAP_ICONS[id] ?? "🗺️"} {m.nameAr}
                           </div>
                           <div className="text-[9px] font-mono text-slate-400" dir="ltr">
                             {m.sizeLabel}
@@ -1907,8 +1991,7 @@ export function SplatGameView({
                 ) : (
                   <div className="flex items-center justify-between px-2.5 py-2 rounded-xl bg-black/25 border border-white/10">
                     <span className="font-black text-white">
-                      {activeMap.id === "grand_souk_district" ? "🍲 " : "🕌 "}
-                      {activeMap.nameAr}
+                      {MAP_ICONS[activeMap.id] ?? "🗺️"} {activeMap.nameAr}
                     </span>
                     <span className="text-[10px] text-slate-400">يختارها القائد</span>
                   </div>
@@ -2143,7 +2226,7 @@ export function SplatGameView({
               {isTouchDevice ? (
                 <div className="p-3 rounded-2xl bg-black/35 border border-white/10 space-y-1.5 text-[11px] text-slate-300">
                   <div className="font-black text-amber-300 mb-1">تحكم الهاتف الاحترافي:</div>
-                  <div>• <strong className="text-rose-300">زر الإطلاق:</strong> اضغط واسحب بإبهامك للتصويب أثناء الرمي!</div>
+                  <div>• <strong className="text-rose-300">زر الإطلاق:</strong> اضغط واسحب بإبهامك للتصويب أثناء الرمي — وعند اختيار <strong className="text-amber-300">القناص (Longshot)</strong> ينتقل لليسار حتى تصوّب باليمين وتضرب باليسار!</div>
                   <div>• <strong className="text-cyan-300">الجويستيك العائم:</strong> المس أي مكان يسار الشاشة — ادفع للأمام للجري السريع.</div>
                   <div>• <strong className="text-cyan-300">زر التصويب / المنظار:</strong> زووم قناص أو دقة أعلى للرشاش.</div>
                   <div>• <strong className="text-amber-300">القفز / الانحناء:</strong> لمسة = قفز • ضغط مطوّل = انحناء خلف السواتر.</div>

@@ -32,6 +32,12 @@ import {
   buildGrandDistrictExtensions,
   createExtendedDistrictMaterials,
 } from "./grandDistrictArt";
+import {
+  buildCasablancaCityExtensions,
+  CasablancaMaterialBundle,
+  createCasablancaMaterials,
+  createWorldUVBoxGeometry,
+} from "./casablancaArt";
 
 export type MedinaQuality = "auto" | "high" | "low";
 
@@ -803,7 +809,8 @@ export function buildSplatArena(
   quality: MedinaQuality = "auto"
 ): MedinaArenaHandle {
   const map = getSplatMap(mapOrId);
-  const isBigDistrict = map.id === "grand_souk_district" || map.halfX > 40;
+  const isCasablanca = map.id === "casablanca_streets" || map.halfX >= 70;
+  const isBigDistrict = isCasablanca || map.id === "grand_souk_district" || map.halfX > 40;
   const beaconCfg = map.beacon;
 
   const root = new THREE.Group();
@@ -833,19 +840,22 @@ export function buildSplatArena(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = isBigDistrict ? 1.12 : 1.08;
+  renderer.toneMappingExposure = isCasablanca ? 1.15 : isBigDistrict ? 1.12 : 1.08;
 
   const envRT = buildSunsetEnvironment(renderer);
   const prevEnv = scene.environment;
   const prevFog = scene.fog;
   scene.environment = envRT.texture;
   const fogHex = new THREE.Color(map.theme?.fogColorHex ?? "#2b1944").getHex();
-  scene.fog = new THREE.FogExp2(fogHex, isBigDistrict ? 0.0046 : 0.0086);
+  scene.fog = new THREE.FogExp2(
+    fogHex,
+    isCasablanca ? 0.0029 : isBigDistrict ? 0.0046 : 0.0086
+  );
 
   // -------------------------------------------------------------------------
   // 2. Custom GLSL Neon Sunset Sky Dome
   // -------------------------------------------------------------------------
-  const sky = createNeonSunsetSkyDome(isBigDistrict ? 380 : 280);
+  const sky = createNeonSunsetSkyDome(isCasablanca ? 480 : isBigDistrict ? 380 : 280);
   trackGeo(sky.geometry);
   trackMat(sky.material);
   scene.add(sky.mesh);
@@ -854,15 +864,19 @@ export function buildSplatArena(
   // 3. Lighting & Texel-Snapped Dynamic Sunset Shadows
   // -------------------------------------------------------------------------
   const hemiLight = new THREE.HemisphereLight(
-    0xffc78a,
-    isBigDistrict ? 0x4b326e : 0x3b2458,
-    isBigDistrict ? 1.08 : 0.9
+    0xffcc92,
+    isCasablanca ? 0x523978 : isBigDistrict ? 0x4b326e : 0x3b2458,
+    isCasablanca ? 1.14 : isBigDistrict ? 1.08 : 0.9
   );
   root.add(hemiLight);
 
   const shadowMapSize = quality === "low" ? 1024 : 2048;
-  const shadowHalfExtent = Math.ceil(Math.hypot(map.halfX, map.halfZ) * 0.94);
-  const sunLight = new THREE.DirectionalLight(0xffb86b, 2.25);
+  // On massive 176x132m Casablanca, follow camera with a crisp 48m radius texel-snapped box!
+  const shadowHalfExtent = isCasablanca
+    ? 48
+    : Math.ceil(Math.hypot(map.halfX, map.halfZ) * 0.94);
+  const sunDist = isCasablanca ? 112 : isBigDistrict ? 96 : 72;
+  const sunLight = new THREE.DirectionalLight(0xffb86b, 2.3);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   sunLight.shadow.camera.left = -shadowHalfExtent;
@@ -870,7 +884,7 @@ export function buildSplatArena(
   sunLight.shadow.camera.top = shadowHalfExtent;
   sunLight.shadow.camera.bottom = -shadowHalfExtent;
   sunLight.shadow.camera.near = 4;
-  sunLight.shadow.camera.far = isBigDistrict ? 215 : 145;
+  sunLight.shadow.camera.far = isCasablanca ? 255 : isBigDistrict ? 215 : 145;
   sunLight.shadow.bias = -0.00045;
   sunLight.shadow.normalBias = 0.036;
 
@@ -881,7 +895,7 @@ export function buildSplatArena(
   sunLight.target.position.set(snappedTargetX, 0, snappedTargetZ);
   sunLight.position
     .copy(SUN_DIR)
-    .multiplyScalar(isBigDistrict ? 96 : 72)
+    .multiplyScalar(sunDist)
     .add(sunLight.target.position);
   root.add(sunLight, sunLight.target);
 
@@ -960,6 +974,9 @@ export function buildSplatArena(
     woodRough,
     maxAniso,
   });
+  const casaMats: CasablancaMaterialBundle | null = isCasablanca
+    ? createCasablancaMaterials(renderer, tracker)
+    : null;
 
   // Materials
   const floorMat = trackMat(
@@ -1159,7 +1176,10 @@ export function buildSplatArena(
   // 5. Courtyard Floor + Outer Medina Desert Apron
   // -------------------------------------------------------------------------
   const floorGeo = trackGeo(new THREE.PlaneGeometry(map.halfX * 2, map.halfZ * 2));
-  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  const floorMesh = new THREE.Mesh(
+    floorGeo,
+    casaMats ? casaMats.sidewalkFloorMat : floorMat
+  );
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.y = 0;
   floorMesh.receiveShadow = true;
@@ -1173,20 +1193,22 @@ export function buildSplatArena(
   root.add(apronMesh);
 
   // Subtle glowing team-side floor lane lines (West cyan / East coral) flush on floor
-  const laneX = isBigDistrict ? map.halfX - 14.5 : 22.5;
-  const laneStripGeo = trackGeo(new THREE.PlaneGeometry(0.18, map.halfZ * 2 - 4));
-  const westLane = new THREE.Mesh(laneStripGeo, neonCyanMat);
-  westLane.rotation.x = -Math.PI / 2;
-  westLane.position.set(-laneX, 0.012, 0);
-  root.add(westLane);
+  if (!isCasablanca) {
+    const laneX = isBigDistrict ? map.halfX - 14.5 : 22.5;
+    const laneStripGeo = trackGeo(new THREE.PlaneGeometry(0.18, map.halfZ * 2 - 4));
+    const westLane = new THREE.Mesh(laneStripGeo, neonCyanMat);
+    westLane.rotation.x = -Math.PI / 2;
+    westLane.position.set(-laneX, 0.012, 0);
+    root.add(westLane);
 
-  const eastLane = new THREE.Mesh(laneStripGeo, neonCoralMat);
-  eastLane.rotation.x = -Math.PI / 2;
-  eastLane.position.set(laneX, 0.012, 0);
-  root.add(eastLane);
+    const eastLane = new THREE.Mesh(laneStripGeo, neonCoralMat);
+    eastLane.rotation.x = -Math.PI / 2;
+    eastLane.position.set(laneX, 0.012, 0);
+    root.add(eastLane);
+  }
 
   // -------------------------------------------------------------------------
-  // 6. All map.boxes (Exact Colliders + Architectural Detailing)
+  // 6. All map.boxes (Exact Colliders + World-Space UV Textures + Architectural Detailing)
   // -------------------------------------------------------------------------
   const crateBraceMatrices: THREE.Matrix4[] = [];
   const merlonMatrices: THREE.Matrix4[] = [];
@@ -1197,18 +1219,28 @@ export function buildSplatArena(
 
   for (const b of map.boxes) {
     const isPerimeter =
-      b.id.startsWith("wall_") || b.id.startsWith("gd_wall_");
+      b.id.startsWith("wall_") ||
+      b.id.startsWith("gd_wall_") ||
+      b.id.startsWith("cs_wall_");
     const isClassicTower = b.id.startsWith("tower_");
 
+    const casaStyleMat = casaMats?.byStyle[b.style];
     let mat: THREE.Material = sandstoneMat;
-    if (isPerimeter) mat = kasbahWallMat;
+    if (casaStyleMat) mat = casaStyleMat;
+    else if (isPerimeter) mat = kasbahWallMat;
     else if (extMats.byStyle[b.style]) mat = extMats.byStyle[b.style]!;
     else if (b.style === "kasbah") mat = kasbahBlockMat;
     else if (b.style === "crate") mat = crateWoodMat;
     else if (b.style === "balcony") mat = balconyMat;
     else if (b.style === "fountain") mat = fountainStoneMat;
 
-    const geo = trackGeo(new THREE.BoxGeometry(b.w, b.h, b.d));
+    // World-space UV scaling on Casablanca generated PBR textures so walls & alleys NEVER stretch!
+    const tileMeters = casaMats?.tileSizeByStyle[b.style];
+    const geo = trackGeo(
+      tileMeters
+        ? createWorldUVBoxGeometry(b.w, b.h, b.d, tileMeters)
+        : new THREE.BoxGeometry(b.w, b.h, b.d)
+    );
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(b.x, b.y + b.h / 2, b.z);
     mesh.castShadow = true;
@@ -1270,14 +1302,16 @@ export function buildSplatArena(
         rib.position.set(b.x + rx, b.y + (b.h - 0.3) / 2, edgeZ);
         root.add(rib);
       }
-    } else if (b.style === "sniper_parapet") {
-      // Crisp sniper parapet cap + subtle neon accent lip so sniper perches stand out!
+    } else if (b.style === "sniper_parapet" || b.style === "casa_balcony_rail") {
+      // Crisp sniper parapet / Art-Deco wrought-iron balcony top rail accent!
       const lipMat =
         b.teamTint === "cyan"
           ? neonCyanMat
           : b.teamTint === "coral"
             ? neonCoralMat
-            : neonGoldMat;
+            : b.style === "casa_balcony_rail"
+              ? goldTrimMat
+              : neonGoldMat;
       const lipGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.04, 0.065, b.d + 0.04));
       const lip = new THREE.Mesh(lipGeo, lipMat);
       lip.position.set(b.x, b.y + b.h - 0.02, b.z);
@@ -1318,7 +1352,12 @@ export function buildSplatArena(
           crateBraceMatrices.push(_m.clone());
         }
       }
-    } else if ((b.id.startsWith("spawn_wall_") || b.id.startsWith("gd_spawn_wall_")) && b.teamTint) {
+    } else if (
+      (b.id.startsWith("spawn_wall_") ||
+        b.id.startsWith("gd_spawn_wall_") ||
+        b.id.startsWith("cs_spawn_wall_")) &&
+      b.teamTint
+    ) {
       // Team neon emblem bar on both faces of spawn anti-camp walls
       const tMat = b.teamTint === "cyan" ? neonCyanMat : neonCoralMat;
       const stripGeo = trackGeo(new THREE.BoxGeometry(b.w + 0.06, 0.16, b.d - 0.8));
@@ -1389,12 +1428,12 @@ export function buildSplatArena(
     const rampGeo = trackGeo(createExactRampGeometry(ramp));
     const rampMat =
       ramp.style === "carpet_stairs"
-        ? extMats.carpetStairsMat
+        ? (casaMats ? casaMats.carpetStairsMat : extMats.carpetStairsMat)
         : ramp.style === "wood_plank"
           ? extMats.woodPlankMat
           : ramp.style === "kasbah"
             ? kasbahBlockMat
-            : sandstoneMat;
+            : casaMats?.byStyle.casa_sidewalk ?? sandstoneMat;
     const rampMesh = new THREE.Mesh(rampGeo, rampMat);
     rampMesh.position.set(ramp.x, 0, ramp.z);
     rampMesh.castShadow = true;
@@ -1660,7 +1699,7 @@ export function buildSplatArena(
     return skySeed / 4294967296;
   };
 
-  const skylineCount = isBigDistrict ? 44 : 36;
+  const skylineCount = isCasablanca ? 56 : isBigDistrict ? 44 : 36;
   for (let i = 0; i < skylineCount; i++) {
     const ang = (i / skylineCount) * Math.PI * 2 + (sRand() - 0.5) * 0.08;
     const radX = map.halfX + 18 + sRand() * 34;
@@ -1782,8 +1821,8 @@ export function buildSplatArena(
   beaconWallMesh.renderOrder = 4;
   beaconGroup.add(beaconWallMesh);
 
-  // Elevated landmark holographic Beacon crystal (floats above Giant Tagine on big map!)
-  const holoBaseY = isBigDistrict ? 8.9 : 3.85;
+  // Elevated landmark holographic Beacon crystal (floats above Clock Tower / Giant Tagine!)
+  const holoBaseY = isCasablanca ? 13.8 : isBigDistrict ? 8.9 : 3.85;
   const holoCrystalMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: GOLD_HEX,
@@ -1887,13 +1926,14 @@ export function buildSplatArena(
   }
 
   // -------------------------------------------------------------------------
-  // 14. Grand Souk District Extensions (Interiors, Warm Lamps, Comedy Props & Bounce Pads!)
+  // 14. Map-Specific City / District Extensions (Interiors, Warm Lamps, Props & Bounce Pads!)
   // -------------------------------------------------------------------------
   const districtHooks =
-    map.id === "grand_souk_district" || map.props.length > 0 || map.bouncePads.length > 0
-      ? buildGrandDistrictExtensions(
+    isCasablanca && casaMats
+      ? buildCasablancaCityExtensions(
           root,
           map,
+          casaMats,
           tracker,
           {
             darkIronMat,
@@ -1902,11 +1942,26 @@ export function buildSplatArena(
             neonCyanMat,
             neonCoralMat,
             neonGoldMat,
-            maxAniso,
           },
           quality === "low"
         )
-      : null;
+      : map.id === "grand_souk_district" || map.props.length > 0 || map.bouncePads.length > 0
+        ? buildGrandDistrictExtensions(
+            root,
+            map,
+            tracker,
+            {
+              darkIronMat,
+              goldTrimMat,
+              woodMat: crateWoodMat,
+              neonCyanMat,
+              neonCoralMat,
+              neonGoldMat,
+              maxAniso,
+            },
+            quality === "low"
+          )
+        : null;
 
   // -------------------------------------------------------------------------
   // Zero-GC Per-Frame Update
@@ -1932,6 +1987,23 @@ export function buildSplatArena(
     // 1. Keep Neon Sunset Sky Dome centered on camera XZ (NEVER clips past camera.far!)
     sky.mesh.position.set(cameraPos.x, 0, cameraPos.z);
     sky.material.uniforms.uTime.value = elapsedSec;
+
+    // 1b. On massive Casablanca (176×132m), smoothly track camera with texel-snapped shadows
+    // so shadows stay razor-sharp in every Derb alley, boulevard & sniper tower!
+    if (isCasablanca) {
+      const snapX = Math.round(cameraPos.x / texelWorldSize) * texelWorldSize;
+      const snapZ = Math.round(cameraPos.z / texelWorldSize) * texelWorldSize;
+      if (
+        sunLight.target.position.x !== snapX ||
+        sunLight.target.position.z !== snapZ
+      ) {
+        sunLight.target.position.set(snapX, 0, snapZ);
+        sunLight.position
+          .copy(SUN_DIR)
+          .multiplyScalar(sunDist)
+          .add(sunLight.target.position);
+      }
+    }
 
     // 2. Dynamic Central Beacon Color, Progress Ring & Floating Holo Crystal
     if (beaconContested || beaconOwner === "contested") {
@@ -2022,6 +2094,7 @@ export function buildSplatArena(
     scene.fog = prevFog;
 
     envRT.dispose();
+    if (casaMats) casaMats.texturePack.dispose();
     for (const g of ownedGeometries) g.dispose();
     for (const m of ownedMaterials) m.dispose();
     for (const t of ownedTextures) t.dispose();

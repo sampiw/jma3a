@@ -339,9 +339,25 @@ function drawTacticalMinimap(
   ctx.fillStyle = "rgba(15, 13, 34, 0.88)";
   ctx.fillRect(0, 0, w, h);
 
-  // Courtyard floor
-  ctx.fillStyle = "rgba(62, 42, 68, 0.82)";
+  // Courtyard / City Alleys floor
+  const isCasaMap = map.id === "casablanca_streets" || map.halfX >= 70;
+  ctx.fillStyle = isCasaMap ? "rgba(56, 46, 68, 0.88)" : "rgba(62, 42, 68, 0.82)";
   ctx.fillRect(offX, offY, arenaW * scale, arenaD * scale);
+
+  // Casablanca Central Asphalt Boulevard + dashed yellow road stripe!
+  if (isCasaMap) {
+    ctx.fillStyle = "rgba(28, 33, 48, 0.94)";
+    ctx.fillRect(offX, toY(-10.5), arenaW * scale, 21.0 * scale);
+    ctx.save();
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(offX + 4, toY(0));
+    ctx.lineTo(offX + arenaW * scale - 4, toY(0));
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Ramps
   ctx.fillStyle = "rgba(180, 136, 94, 0.62)";
@@ -350,20 +366,24 @@ function drawTacticalMinimap(
     ctx.fillRect(toX(r.x - r.w / 2), toY(r.z - r.d / 2), r.w * scale, r.d * scale);
   }
 
-  // Solid architectural boxes (roofs softly tinted so rooms & sniper decks read cleanly!)
+  // Solid architectural boxes (roofs softly tinted so rooms, alleys & sniper decks read cleanly!)
   for (let i = 0; i < map.boxes.length; i++) {
     const b = map.boxes[i];
     if (b.surface === "roof") {
       ctx.fillStyle =
         b.teamTint === "cyan"
-          ? "rgba(0, 210, 235, 0.24)"
+          ? "rgba(0, 210, 235, 0.22)"
           : b.teamTint === "coral"
-            ? "rgba(255, 85, 120, 0.24)"
-            : "rgba(230, 196, 148, 0.24)";
-    } else if (b.id.startsWith("wall_") || b.id.startsWith("gd_wall_")) {
+            ? "rgba(255, 85, 120, 0.22)"
+            : "rgba(230, 196, 148, 0.22)";
+    } else if (
+      b.id.startsWith("wall_") ||
+      b.id.startsWith("gd_wall_") ||
+      b.id.startsWith("cs_wall_")
+    ) {
       ctx.fillStyle = "rgba(217, 138, 95, 0.72)";
-    } else if (b.style === "balcony") {
-      ctx.fillStyle = "rgba(230, 190, 138, 0.5)";
+    } else if (b.style === "balcony" || b.style === "casa_balcony_rail") {
+      ctx.fillStyle = "rgba(230, 190, 138, 0.52)";
     } else if (b.style === "crate" || b.style === "metal_crate") {
       ctx.fillStyle = "rgba(196, 136, 78, 0.82)";
     } else if (b.style === "sniper_parapet") {
@@ -371,9 +391,24 @@ function drawTacticalMinimap(
     } else if (b.isInterior) {
       ctx.fillStyle = "rgba(148, 210, 224, 0.65)";
     } else {
-      ctx.fillStyle = "rgba(235, 200, 152, 0.78)";
+      ctx.fillStyle = isCasaMap
+        ? "rgba(242, 218, 178, 0.82)"
+        : "rgba(235, 200, 152, 0.78)";
     }
     ctx.fillRect(toX(b.x - b.w / 2), toY(b.z - b.d / 2), b.w * scale, b.d * scale);
+  }
+
+  // Highlight Casablanca Red Petit-Taxis & Delivery Vans on radar
+  if (isCasaMap && map.props.length > 0) {
+    for (let i = 0; i < map.props.length; i++) {
+      const pr = map.props[i];
+      if (pr.kind === "petit_taxi" || pr.kind === "delivery_van") {
+        const pw = (pr.colliderW ?? 3.8) * scale;
+        const pd = (pr.colliderD ?? 1.9) * scale;
+        ctx.fillStyle = pr.kind === "petit_taxi" ? "rgba(239, 68, 68, 0.85)" : "rgba(226, 232, 240, 0.75)";
+        ctx.fillRect(toX(pr.x) - pw / 2, toY(pr.z) - pd / 2, Math.max(2.2, pw), Math.max(1.6, pd));
+      }
+    }
   }
 
   // Horseshoe arches
@@ -638,7 +673,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
         initFov,
         initAspect,
         0.08,
-        activeMap.halfX > 40 ? 480 : 360
+        activeMap.halfX >= 70 ? 600 : activeMap.halfX > 40 ? 480 : 360
       );
       camera.rotation.order = "YXZ";
       scene.add(camera);
@@ -654,7 +689,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
       );
       const splatFx = new SplatFxManager(
         scene,
-        activeQuality === "low" ? 320 : 560
+        activeQuality === "low" ? 360 : 680
       );
       splatFx.setFloorSampler((fx, fy, fz) => getGroundHeight(fx, fy, fz, activeMap));
 
@@ -1497,7 +1532,7 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
           unitLastBounceAt.clear();
           activeMapId = desiredMapId;
           activeMap = getSplatMap(activeMapId);
-          camera.far = activeMap.halfX > 40 ? 480 : 360;
+          camera.far = activeMap.halfX >= 70 ? 600 : activeMap.halfX > 40 ? 480 : 360;
           camera.updateProjectionMatrix();
           medina = buildSplatArena(scene, renderer, activeMap, activeQuality);
           fallbackPickups = createInitialPickups(activeMap);
@@ -2176,11 +2211,11 @@ export const SplatArenaCanvas = React.forwardRef<SplatArenaHandle, SplatArenaCan
               ? reloadingUntil > epochNow
               : u.reloadingUntil > (u.reloadingUntil > 1e12 ? epochNow : nowMs),
             sprinting: isLocal ? isSprintingNow : spd > 7.8,
-            skipIK: !isLocal && distSqToCam > 44 * 44,
+            skipIK: !isLocal && distSqToCam > 54 * 54,
             name: u.name,
             hp: u.hp,
             maxHp: u.maxHp,
-            showHud: !isLocal && u.alive && distSqToCam < 62 * 62,
+            showHud: !isLocal && u.alive && distSqToCam < 88 * 88,
           });
         }
 
