@@ -20,14 +20,17 @@ import {
 import { DevicePlayerInfo } from "@/lib/types";
 import {
   CartaCard,
+  RONDA_GAME_STYLE_META,
   RondaAction,
   RondaCalloutBanner,
+  RondaGameStyle,
   RondaPrivateViewData,
   RondaPublicPlayer,
   RondaPublicViewData,
   RondaTeamId,
   TEAM_PALETTE,
 } from "@/games/ronda3d/types";
+import { type CafeEmoteKind } from "./cafeCharacters";
 import { getCartaCardDataUrl } from "./cartaArt";
 import { rondaSound } from "./soundFx";
 import {
@@ -50,12 +53,44 @@ export interface Ronda3DGameViewProps {
 }
 
 const CAMERA_LABELS: Record<RondaCameraPreset, string> = {
-  "3d": "الطابلة 3D",
-  top: "من الفوق",
-  cinema: "سينما",
+  table: "الطابلة 3D",
+  eyes: "👀 شوف فـ الخصوم",
+  overhead: "🔝 من الفوق",
 };
 
-const CAMERA_ORDER: RondaCameraPreset[] = ["3d", "top", "cinema"];
+const CAMERA_ORDER: RondaCameraPreset[] = ["table", "eyes", "overhead"];
+
+const CAFE_EMOTES: ReadonlyArray<{
+  kind: CafeEmoteKind;
+  emoji: string;
+  banterAr: string;
+  replyAr: string;
+}> = [
+  {
+    kind: "STARE",
+    emoji: "🤨",
+    banterAr: "شكون عندو الروندا؟ 🤨",
+    replyAr: "عيني فـ عينيك... ما غتغلبنيش! 🤨",
+  },
+  {
+    kind: "SMIRK",
+    emoji: "😈",
+    banterAr: "رد بالك من الإيستي! 😈",
+    replyAr: "يا لطيف! شنو مخبي فيدك؟ 👀",
+  },
+  {
+    kind: "TEA",
+    emoji: "🫖",
+    banterAr: "بصحة أتاي مشحر 🫖",
+    replyAr: "بالصحة والراحة يا المعلم! 🫖✨",
+  },
+  {
+    kind: "FIRE",
+    emoji: "🔥",
+    banterAr: "الطابلة شاعلة اليوم! 🔥",
+    replyAr: "واخا عليك، جايك الدوبل إيستي! 🔥",
+  },
+];
 
 function shortName(name: string, maxLen = 11): string {
   if (!name) return "لاعب";
@@ -76,12 +111,22 @@ export function Ronda3DGameView({
 
   const [mounted, setMounted] = useState(false);
   const [isImmersive, setIsImmersive] = useState(true);
-  const [cameraPreset, setCameraPreset] = useState<RondaCameraPreset>("3d");
+  const [cameraPreset, setCameraPreset] = useState<RondaCameraPreset>("table");
   const [isMuted, setIsMuted] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
+  const [guideChipDismissed, setGuideChipDismissed] = useState(false);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [activeCallout, setActiveCallout] = useState<RondaCalloutBanner | null>(null);
+  const [emoteEvent, setEmoteEvent] = useState<{
+    seq: number;
+    kind: CafeEmoteKind;
+  } | null>(null);
+  const [banterBubble, setBanterBubble] = useState<{
+    seq: number;
+    speaker: string;
+    text: string;
+  } | null>(null);
 
   const lastPlaySeqRef = useRef<number>(0);
   const lastCalloutSeqRef = useRef<number>(0);
@@ -96,13 +141,27 @@ export function Ronda3DGameView({
   }, []);
 
   const localPlayerId = priv?.myPlayerId || activePlayerId || "";
+  const localPlayerIdRef = useRef(localPlayerId);
+  localPlayerIdRef.current = localPlayerId;
   const localSeatIndex = priv?.mySeatIndex ?? 0;
   const localTeamId: RondaTeamId = priv?.myTeamId ?? "A";
+  const isHydratedPub = Boolean(
+    pub &&
+      pub.players &&
+      pub.scores &&
+      pub.capturedCounts &&
+      Array.isArray(pub.tableCards) &&
+      Array.isArray(pub.turnOrder)
+  );
   const isMyTurn = Boolean(
-    pub && pub.phase === "PLAYING" && localPlayerId && pub.activePlayerId === localPlayerId
+    isHydratedPub &&
+      pub &&
+      pub.phase === "PLAYING" &&
+      localPlayerId &&
+      pub.activePlayerId === localPlayerId
   );
 
-  const activePlayer: RondaPublicPlayer | undefined = pub
+  const activePlayer: RondaPublicPlayer | undefined = isHydratedPub && pub
     ? pub.players[pub.activePlayerId]
     : undefined;
 
@@ -128,10 +187,29 @@ export function Ronda3DGameView({
     return cardHints[hoveredCardId]?.capturedTableCardIds ?? [];
   }, [isMyTurn, hoveredCardId, cardHints]);
 
-  const hasAnyCaptureInHand = useMemo(
-    () => hand.some((c) => Boolean(cardHints[c.id]?.canCapture || cardHints[c.id]?.isEste)),
-    [hand, cardHints]
-  );
+  const bestCoachHint = useMemo(() => {
+    let best: { card: CartaCard; score: number; text: string; isHot: boolean } | null = null;
+    for (const c of hand) {
+      const h = cardHints[c.id];
+      if (!h) continue;
+      if (h.estePoints > 0) {
+        const sc = 100 + h.estePoints * 10;
+        const text = `🔥 عندك [${c.rank}] فـ يدك — ضغط عليها باش تضرب إيستي (+${h.estePoints})!`;
+        if (!best || sc > best.score) best = { card: c, score: sc, text, isHot: true };
+      } else if (h.isMissa) {
+        const sc = 80 + h.captureTotal;
+        const text = `✨ عندك [${c.rank}] فـ يدك — ضغط عليها باش تمسح الطابلة (ميسا +1)!`;
+        if (!best || sc > best.score) best = { card: c, score: sc, text, isHot: true };
+      } else if (h.canCapture) {
+        const sc = 20 + h.captureTotal;
+        const text = `✨ عندك [${c.rank}] فـ يدك و [${c.rank}] فالطابلة — ضغط عليها باش تاكل (+${h.captureTotal} أوراق)!`;
+        if (!best || sc > best.score) best = { card: c, score: sc, text, isHot: false };
+      }
+    }
+    return best;
+  }, [hand, cardHints]);
+
+  const hasAnyCaptureInHand = Boolean(bestCoachHint);
 
   // Sound FX on new plays
   useEffect(() => {
@@ -187,9 +265,16 @@ export function Ronda3DGameView({
     }
   }, [pub]);
 
-  // Host BOT_STEP ticker (plays bot turns cleanly with human-like pacing)
+  // Host / Solo BOT_STEP ticker (plays bot turns cleanly with human-like pacing)
+  const humanCount = useMemo(() => {
+    if (!isHydratedPub || !pub) return 0;
+    return pub.turnOrder.filter((pid) => !pub.players[pid]?.isBot).length;
+  }, [isHydratedPub, pub]);
+
+  const canTickBots = isHost || humanCount <= 1;
+
   useEffect(() => {
-    if (!isHost || !pub || pub.phase !== "PLAYING") return;
+    if (!canTickBots || !isHydratedPub || !pub || pub.phase !== "PLAYING") return;
     const current = pub.players[pub.activePlayerId];
     if (!current?.isBot) return;
 
@@ -198,14 +283,19 @@ export function Ronda3DGameView({
       if (botInFlightRef.current) return;
       botInFlightRef.current = true;
       try {
-        await onActionRef.current({ type: "BOT_STEP" });
+        await onActionRef.current(
+          { type: "BOT_STEP" },
+          localPlayerIdRef.current || undefined
+        );
+      } catch {
+        // Ignore transient network hiccup; next render/poll retries cleanly
       } finally {
         botInFlightRef.current = false;
       }
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [isHost, pub, activeCallout]);
+  }, [canTickBots, isHydratedPub, pub, activeCallout]);
 
   const handlePlayCard = useCallback(
     async (cardId: string) => {
@@ -257,15 +347,69 @@ export function Ronda3DGameView({
     });
   }, []);
 
+  const toggleStaredownView = useCallback(() => {
+    rondaSound.playCardFlick();
+    setCameraPreset((prev) => {
+      const next: RondaCameraPreset = prev === "eyes" ? "table" : "eyes";
+      if (next === "eyes") {
+        const seq = Date.now();
+        setEmoteEvent({ seq, kind: "STARE" });
+        setBanterBubble({
+          seq,
+          speaker: "خصمك",
+          text: "شكون عندو الروندا؟ عيني فـ عينيك! 🤨",
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  const triggerCafeEmote = useCallback(
+    (kind: CafeEmoteKind) => {
+      rondaSound.playCardFlick();
+      const spec = CAFE_EMOTES.find((e) => e.kind === kind) ?? CAFE_EMOTES[0];
+      const seq = Date.now();
+      setEmoteEvent({ seq, kind });
+      const rival = pub
+        ? pub.turnOrder
+            .map((id) => pub.players[id])
+            .find((p) => p && p.id !== localPlayerId)
+        : undefined;
+      setBanterBubble({
+        seq,
+        speaker: rival?.name ?? "المعلّم",
+        text: spec.replyAr,
+      });
+    },
+    [pub, localPlayerId]
+  );
+
+  // Auto-hide Darija café banter bubble after 2.6s
+  useEffect(() => {
+    if (!banterBubble) return;
+    const t = window.setTimeout(() => {
+      setBanterBubble((prev) => (prev?.seq === banterBubble.seq ? null : prev));
+    }, 2600);
+    return () => window.clearTimeout(t);
+  }, [banterBubble]);
+
   const toggleMute = useCallback(() => {
     const nextMuted = rondaSound.toggleMute();
     setIsMuted(nextMuted);
   }, []);
 
-  if (!pub) {
+  if (!isHydratedPub || !pub) {
     return (
-      <div className="w-full h-96 flex items-center justify-center bg-stone-950 text-amber-200 rounded-2xl">
-        جاري تحضير طاولة روندا رويال...
+      <div
+        dir="rtl"
+        className="w-full h-96 flex flex-col items-center justify-center gap-3 rounded-2xl border border-amber-500/30 text-amber-200 font-bold"
+        style={{
+          background:
+            "radial-gradient(circle at 50% 40%, #14533f 0%, #0b2e23 55%, #1c120b 100%)",
+        }}
+      >
+        <div className="text-3xl animate-bounce">🃏</div>
+        <div>جاري تحضير طاولة روندا رويال 3D...</div>
       </div>
     );
   }
@@ -286,27 +430,43 @@ export function Ronda3DGameView({
     : shortName(teamBMembers[0]?.name ?? "الفريق B", 12);
 
   const activeTeam: RondaTeamId | null = activePlayer?.teamId ?? null;
+  const activeStyleKey: RondaGameStyle = pub.gameStyle ?? pub.settings?.gameStyle ?? "CLASSIC";
+  const styleMeta = RONDA_GAME_STYLE_META[activeStyleKey] ?? RONDA_GAME_STYLE_META.CLASSIC;
 
   const content = (
     <div
       dir="rtl"
-      className={`ronda-hud-root relative w-full overflow-hidden bg-[#130d0a] text-amber-50 ${
+      className={`ronda-hud-root ${
         isImmersive
-          ? "fixed inset-0 z-50 h-[100dvh] w-screen"
-          : "h-[78dvh] min-h-[540px] rounded-3xl border border-amber-500/30 shadow-2xl"
+          ? "is-immersive"
+          : "rounded-3xl border border-amber-500/30 shadow-2xl"
       }`}
     >
-      {/* Fullscreen 3D Moroccan Café Table Canvas */}
-      <div className="absolute inset-0">
-        <RondaBoardCanvas
-          publicData={pub}
-          localSeatIndex={localSeatIndex}
-          cameraPreset={cameraPreset}
-          highlightedTableCardIds={highlightedTableCardIds}
-          capturableTableCardIds={capturableTableCardIds}
-          onTableCardClick={handleTableCardClick}
-        />
+      {/* Fullscreen 3D Moroccan Café Table Canvas (mount only once client portal is ready so WebGL never double-initializes!) */}
+      <div className="ronda-canvas-layer">
+        {mounted && (
+          <RondaBoardCanvas
+            publicData={pub}
+            localSeatIndex={localSeatIndex}
+            cameraPreset={cameraPreset}
+            highlightedTableCardIds={highlightedTableCardIds}
+            capturableTableCardIds={capturableTableCardIds}
+            emoteEvent={emoteEvent}
+            onTableCardClick={handleTableCardClick}
+          />
+        )}
       </div>
+
+      {/* Subtle Cinema Vignette during First-Person Staredown POV ("👀 شوف فـ الخصوم") */}
+      {cameraPreset === "eyes" && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10 transition-opacity duration-300"
+          style={{
+            background:
+              "radial-gradient(circle at 50% 42%, transparent 45%, rgba(12, 6, 3, 0.72) 100%)",
+          }}
+        />
+      )}
 
       {/* TOP HUD: Compact 2-Row Mobile-Friendly Score Strip + Utility Controls */}
       <div className="pointer-events-none absolute top-0 inset-x-0 z-20 px-2.5 pt-2 sm:px-4 sm:pt-3 flex flex-col gap-1.5">
@@ -392,17 +552,37 @@ export function Ronda3DGameView({
           </div>
         </div>
 
-        {/* Row 2: Compact Centered Utility Bar (Camera, Mute, Rules, Fullscreen) */}
-        <div className="pointer-events-auto mx-auto flex items-center gap-1.5 bg-stone-950/70 backdrop-blur-md border border-amber-500/25 rounded-full px-2 py-1 shadow-md">
+        {/* Row 2: Compact Centered Utility Bar (Staredown 👀, Camera, GameStyle Badge, Mute, Rules, Fullscreen) */}
+        <div className="pointer-events-auto mx-auto flex flex-wrap items-center justify-center gap-1 bg-stone-950/75 backdrop-blur-md border border-amber-500/25 rounded-full px-2 py-1 shadow-md">
+          <button
+            type="button"
+            onClick={toggleStaredownView}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black active:scale-95 transition ${
+              cameraPreset === "eyes"
+                ? "bg-amber-400 text-stone-950 border-yellow-200 shadow-[0_0_14px_rgba(251,191,36,0.7)]"
+                : "bg-stone-900/90 hover:bg-stone-800 border-amber-500/40 text-amber-200"
+            }`}
+            title="شوف فـ عينين الخصم"
+          >
+            <span>👀</span>
+            <span>{cameraPreset === "eyes" ? "رجع للطابلة" : "شوف فـ عينيه"}</span>
+          </button>
           <button
             type="button"
             onClick={cycleCameraPreset}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-900/90 hover:bg-stone-800 border border-amber-500/35 text-[11px] font-bold text-amber-200 active:scale-95 transition"
+            className="flex items-center gap-1 px-2 py-1 rounded-full bg-stone-900/90 hover:bg-stone-800 border border-amber-500/30 text-[10px] font-bold text-amber-200 active:scale-95 transition"
             title="تغيير زاوية الكاميرا"
           >
-            <Camera className="w-3.5 h-3.5 text-amber-400" />
+            <Camera className="w-3 h-3 text-amber-400" />
             <span>{CAMERA_LABELS[cameraPreset]}</span>
           </button>
+          <span
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border border-white/15"
+            style={{ backgroundColor: `${styleMeta.badgeColor}33`, color: "#fef3c7" }}
+          >
+            <span>{styleMeta.emoji}</span>
+            <span>{styleMeta.shortAr}</span>
+          </span>
           <button
             type="button"
             onClick={toggleMute}
@@ -432,6 +612,45 @@ export function Ronda3DGameView({
             )}
           </button>
         </div>
+
+        {/* Live Darija Café Banter Speech Bubble (triggered on Staredown 👀 or Emotes!) */}
+        {banterBubble && (
+          <div
+            key={banterBubble.seq}
+            className="pointer-events-none mx-auto max-w-xs px-3.5 py-1.5 rounded-2xl bg-stone-950/90 border border-amber-400/70 shadow-xl text-center animate-bounce"
+          >
+            <span className="text-[10px] font-black text-amber-400 ml-1.5">
+              {banterBubble.speaker}:
+            </span>
+            <span className="text-xs font-extrabold text-amber-50">
+              &ldquo;{banterBubble.text}&rdquo;
+            </span>
+          </div>
+        )}
+
+        {/* Round 1 Quick 10-Second Visual Rules Chip (1-time dismissible) */}
+        {!guideChipDismissed && pub.deckRound === 1 && pub.turnNumber < 6 && pub.phase === "PLAYING" && (
+          <div className="pointer-events-auto mx-auto flex items-center gap-1 bg-gradient-to-r from-amber-500/95 to-yellow-400/95 text-stone-950 rounded-full pl-2 pr-3 py-1 shadow-[0_6px_22px_rgba(245,158,11,0.45)] border border-yellow-100 animate-pulse">
+            <button
+              type="button"
+              onClick={() => {
+                setShowRulesModal(true);
+                setGuideChipDismissed(true);
+              }}
+              className="text-[11px] sm:text-xs font-black flex items-center gap-1"
+            >
+              <span>📖 كيفاش تلعب روندا فـ 10 ثواني؟</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuideChipDismissed(true)}
+              className="p-0.5 rounded-full hover:bg-black/15"
+              aria-label="إخفاء"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
 
         {/* One-phone / Hybrid local player switcher (only if multiple humans share one phone) */}
         {devicePlayers && devicePlayers.length > 1 && onSelectPlayer && (
@@ -491,37 +710,67 @@ export function Ronda3DGameView({
         </div>
       )}
 
-      {/* BOTTOM THUMB ZONE: Crisp Turn Prompt + HUGE Curved Interactive Carta Hand Fan */}
+      {/* BOTTOM THUMB ZONE: Emote Pills + Smart Darija Coach + HUGE Curved Interactive Carta Hand Fan */}
       {pub.phase === "PLAYING" && (
         <div className="pointer-events-none absolute bottom-0 inset-x-0 z-20 flex flex-col items-center pb-[max(0.75rem,env(safe-area-inset-bottom))] px-2">
-          {/* 1-Line Instant Clarity Prompt Pill */}
-          <div className="mb-2 sm:mb-3 flex items-center gap-2 px-4 py-1.5 rounded-full backdrop-blur-md border shadow-lg text-xs sm:text-sm font-extrabold transition-all"
+          {/* 1-Tap Moroccan Café Reaction Emotes + Active GameStyle Pill */}
+          <div className="pointer-events-auto mb-1.5 flex items-center gap-1 bg-stone-950/75 backdrop-blur-md border border-amber-500/25 rounded-full px-2 py-0.5 shadow-md">
+            <span
+              className="sm:hidden inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black text-amber-100"
+              style={{ backgroundColor: `${styleMeta.badgeColor}40` }}
+            >
+              {styleMeta.emoji} {styleMeta.shortAr}
+            </span>
+            {CAFE_EMOTES.map((em) => (
+              <button
+                key={em.kind}
+                type="button"
+                onClick={() => triggerCafeEmote(em.kind)}
+                className="w-7 h-7 rounded-full bg-stone-900/80 hover:bg-amber-500/30 active:scale-125 transition flex items-center justify-center text-sm"
+                title={em.banterAr}
+              >
+                {em.emoji}
+              </button>
+            ))}
+          </div>
+
+          {/* Smart Live 1-Line Darija Coach Pill */}
+          <div
+            className="mb-2 sm:mb-3 max-w-[94vw] flex items-center gap-2 px-3.5 py-1.5 rounded-full backdrop-blur-md border shadow-lg text-[11px] sm:text-sm font-extrabold transition-all text-center"
             style={{
               background: isMyTurn
-                ? hasAnyCaptureInHand
-                  ? "rgba(6, 78, 59, 0.9)"
-                  : "rgba(41, 37, 36, 0.88)"
+                ? bestCoachHint?.isHot
+                  ? "rgba(154, 52, 18, 0.92)"
+                  : hasAnyCaptureInHand
+                    ? "rgba(6, 78, 59, 0.92)"
+                    : "rgba(41, 37, 36, 0.88)"
                 : "rgba(28, 25, 23, 0.82)",
               borderColor: isMyTurn
-                ? hasAnyCaptureInHand
-                  ? "#34d399"
-                  : "#fbbf24"
+                ? bestCoachHint?.isHot
+                  ? "#fb923c"
+                  : hasAnyCaptureInHand
+                    ? "#34d399"
+                    : "#fbbf24"
                 : "rgba(255,255,255,0.16)",
             }}
           >
             {isMyTurn ? (
-              hasAnyCaptureInHand ? (
+              bestCoachHint ? (
                 <>
-                  <Sparkles className="w-4 h-4 text-emerald-300 shrink-0" />
-                  <span className="text-emerald-100">
-                    دورك! ضرب الورقة المضيئة باش تاكل
+                  {bestCoachHint.isHot ? (
+                    <Flame className="w-4 h-4 text-yellow-300 shrink-0" />
+                  ) : (
+                    <Sparkles className="w-4 h-4 text-emerald-300 shrink-0" />
+                  )}
+                  <span className="text-amber-50 leading-snug">
+                    {bestCoachHint.text}
                   </span>
                 </>
               ) : (
                 <>
                   <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="text-amber-100">
-                    دورك! اختار ورقة تحطّها فوق الطابلة
+                  <span className="text-amber-100 leading-snug">
+                    🃏 ما كاينش رقم مطابق — ضغط على أي ورقة باش تحطها فالطابلة
                   </span>
                 </>
               )
@@ -694,54 +943,124 @@ export function Ronda3DGameView({
         </div>
       )}
 
-      {/* CRISP 5-SECOND MOROCCAN RONDA RULES MODAL */}
+      {/* VISUAL 10-SECOND MOROCCAN RONDA RULES MODAL */}
       {showRulesModal && (
         <div
-          className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3.5"
           onClick={() => setShowRulesModal(false)}
         >
           <div
-            className="w-full max-w-md rounded-3xl bg-stone-900 border border-amber-400/50 p-5 shadow-2xl text-right"
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl bg-gradient-to-b from-stone-900 to-stone-950 border-2 border-amber-400/60 p-4 sm:p-5 shadow-2xl text-right"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-black text-amber-300">
-                🃏 كيفاش تلعب روندا رويال؟
-              </h3>
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-amber-300">
+                  🃏 كيفاش تلعب روندا فـ 10 ثواني؟
+                </h3>
+                <p className="text-[11px] text-emerald-300/90 font-bold">
+                  كارطة مغربية (40 ورقة) — الأوراق المضيئة كتورّيك شنو تاكل أوتوماتيكياً!
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowRulesModal(false)}
-                className="p-1.5 rounded-full bg-stone-800 text-stone-300 hover:text-white"
+                className="p-1.5 rounded-full bg-stone-800 text-stone-300 hover:text-white shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <ul className="space-y-2.5 text-xs sm:text-sm text-stone-200 leading-relaxed">
-              <li className="p-2.5 rounded-xl bg-stone-950/70 border border-emerald-500/30">
-                <strong className="text-emerald-300">✨ الماكلة والسلسلة:</strong>{" "}
-                لعب ورقة عندها نفس الرقم لي فوق الطابلة باش تاكلها هي و الأرقام لي تابعينها مباشرة! (مثلاً: <strong>7 كيجرّ 10 و 11</strong> حيت 8 و 9 ما كاينينش في الكارطة!).
-              </li>
-              <li className="p-2.5 rounded-xl bg-stone-950/70 border border-orange-500/30">
-                <strong className="text-orange-300">🔥 إيستي (+1 / +5 / +10):</strong>{" "}
-                إلى كليتي نفس الرقم لي عاد حطّو الخصم قبلك مباشرة كتربح <strong>+1</strong>! وإلى ردّها عليك فالحين <strong>دوبل إيستي +5</strong> و <strong>تريبل +10</strong>!
-              </li>
-              <li className="p-2.5 rounded-xl bg-stone-950/70 border border-amber-500/30">
-                <strong className="text-amber-300">👑 روندا (+1) و ترينكا (+5):</strong>{" "}
-                عند كل توزيع 3 أوراق: جوج بحال بحال = <strong>روندا (+1)</strong>، ثلاثة بحال بحال = <strong>ترينكا (+5)</strong> كيتحسبو أوتوماتيكياً!
-              </li>
-              <li className="p-2.5 rounded-xl bg-stone-950/70 border border-teal-500/30">
-                <strong className="text-teal-300">✨ ميسا (+1) و الكارطة:</strong>{" "}
-                إلى مسحتي الطابلة كاملة = <strong>ميسا (+1)</strong>. وفي آخر 40 ورقة، لي جمع أكثر من 20 ورقة كيربح نقطة على كل ورقة زايدة!
-              </li>
-            </ul>
+            <div className="space-y-2.5 text-xs sm:text-[13px] text-stone-200 leading-relaxed">
+              {/* Rule 1: Capture & 7->10 Sequence Chain */}
+              <div className="p-3 rounded-2xl bg-emerald-950/45 border border-emerald-500/35">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <strong className="text-emerald-300">1️⃣ الأكل والسلسلة (الماكلة)</strong>
+                  <div className="flex items-center gap-1 shrink-0" dir="ltr">
+                    {["4", "5", "6"].map((n) => (
+                      <span
+                        key={n}
+                        className="w-6 h-8 rounded-md bg-amber-50 text-emerald-900 border border-amber-500 font-black text-xs flex items-center justify-center shadow"
+                      >
+                        {n}
+                      </span>
+                    ))}
+                    <span className="text-amber-300 font-black px-0.5">•</span>
+                    {["7", "10"].map((n) => (
+                      <span
+                        key={n}
+                        className="w-6 h-8 rounded-md bg-amber-50 text-amber-800 border border-amber-500 font-black text-xs flex items-center justify-center shadow"
+                      >
+                        {n}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <p>
+                  ضغط على نفس الرقم اللي فالطابلة باش تاكلو <strong>هو والأرقام اللي موراه مباشرة</strong>!
+                  مثلاً <strong>4 كيجرّ 5 و 6</strong>، و<strong>7 كيجرّ 10</strong> حيت 8 و 9 ما كاينينش في الكارطة!
+                </p>
+              </div>
+
+              {/* Rule 2: Ronda & Tringa */}
+              <div className="p-3 rounded-2xl bg-amber-950/40 border border-amber-500/35">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <strong className="text-amber-300">2️⃣ روندا (+1) وترينكا (+5)</strong>
+                  <div className="flex items-center gap-1 shrink-0" dir="ltr">
+                    {["12", "12"].map((n, i) => (
+                      <span
+                        key={i}
+                        className="w-6 h-8 rounded-md bg-amber-50 text-red-700 border border-amber-400 font-black text-[11px] flex items-center justify-center shadow"
+                      >
+                        {n}
+                      </span>
+                    ))}
+                    <span className="text-[10px] font-black text-amber-300 px-1">+1</span>
+                    {["7", "7", "7"].map((n, i) => (
+                      <span
+                        key={i}
+                        className="w-6 h-8 rounded-md bg-yellow-100 text-amber-900 border-2 border-yellow-400 font-black text-[11px] flex items-center justify-center shadow"
+                      >
+                        {n}
+                      </span>
+                    ))}
+                    <span className="text-[10px] font-black text-yellow-300 px-0.5">+5</span>
+                  </div>
+                </div>
+                <p>
+                  فـ كل توزيع ديال 3 أوراق: <strong>جوج بحال بحال = روندا (+1)</strong>، و<strong>ثلاثة بحال بحال = ترينكا (+5)</strong> كيتحسبو أوتوماتيكياً!
+                </p>
+              </div>
+
+              {/* Rule 3: Este & Missa */}
+              <div className="p-3 rounded-2xl bg-orange-950/40 border border-orange-500/35">
+                <strong className="text-orange-300 block mb-1">
+                  3️⃣ إيستي (+1 / +5 / +10) 🔥 وميسا (+1) ✨
+                </strong>
+                <p>
+                  إلى كليتي نفس الرقم اللي عاد طيّحو الخصم قبلك مباشرة = <strong>إيستي (+1)</strong> (وإلى ردّها عليك فالحين <strong>دوبل إيستي +5</strong>!).
+                  وإلى خويتي الطابلة كاملة = <strong>ميسا (+1)</strong>!
+                </p>
+              </div>
+
+              {/* Rule 4: Cards Bonus & Winning */}
+              <div className="p-3 rounded-2xl bg-teal-950/40 border border-teal-500/35">
+                <strong className="text-teal-300 block mb-1">
+                  4️⃣ الربح وبونوس الكارطة (أكثر من 20 ورقة) 🏆
+                </strong>
+                <p>
+                  فاش كيساليو 40 ورقة، اللي جمع <strong>أكثر من 20 ورقة</strong> كيربح الباقي نقط (مثلاً 25 ورقة = <strong>+5 نقط</strong>!).
+                  وأول فريق يوصل <strong>{pub.settings.targetScore} نقطة</strong> كيربح الماتش!
+                </p>
+              </div>
+            </div>
 
             <button
               type="button"
               onClick={() => setShowRulesModal(false)}
-              className="mt-4 w-full py-2.5 rounded-2xl bg-amber-500 text-stone-950 font-black text-sm active:scale-95 transition"
+              className="mt-4 w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-amber-500 text-stone-950 font-black text-sm shadow-lg active:scale-95 transition"
             >
-              فهمت، يالاه نلعبو! 🃏
+              فهمت! يالاه نلعبو الروندا 🃏🫖
             </button>
           </div>
         </div>

@@ -11,8 +11,10 @@ import {
   WallOrientation,
 } from "@/games/qasr3d/types";
 import {
+  BOARD_SPAN,
   buildGoalGateArch,
   buildQasrPalaceBoard,
+  buildQasrSkyDome,
   buildRoyalPawnMesh,
   buildWallMesh,
   buildWallPreviewMesh,
@@ -100,25 +102,22 @@ function getPresetAngles(
   preset: QasrCameraPreset,
   aspect: number
 ): { phi: number; dist: number; targetShiftY: number } {
-  // Base distance tuned for a crisp 11.34-unit board + glowing gates
   const basePhi =
-    preset === "top" ? 0.14 : preset === "cinema" ? 1.02 : 0.74;
+    preset === "top" ? 0.14 : preset === "cinema" ? 1.0 : 0.72;
   const baseDist =
-    preset === "top" ? 19.2 : preset === "cinema" ? 18.8 : 18.6;
+    preset === "top" ? 19.0 : preset === "cinema" ? 18.4 : 18.2;
 
-  // Portrait auto-fit: scale camera distance cleanly for narrow 9:16 mobile viewports
-  // so all 9 columns + both gates remain fully visible without squinting
+  // Portrait auto-fit so 9x9 palace + glowing gates fill the unobstructed center viewport
   let dist = baseDist;
   if (aspect < 0.92) {
-    const portraitFactor = Math.min(1.62, 0.96 / Math.max(0.45, aspect));
-    dist = Math.min(31.5, baseDist * portraitFactor);
+    const portraitFactor = Math.min(1.58, 0.94 / Math.max(0.45, aspect));
+    dist = Math.min(30.5, baseDist * portraitFactor);
   } else if (aspect < 1.25) {
-    dist = baseDist * 1.08;
+    dist = baseDist * 1.06;
   }
 
-  // Slight vertical target offset on portrait phones to keep the board centered
-  // in the breathing gap between the top HUD and the bottom thumb dock!
-  const targetShiftY = aspect < 0.85 ? -0.45 : -0.15;
+  // Subtle vertical framing shift on portrait phones so board sits cleanly above bottom bar
+  const targetShiftY = aspect < 0.85 ? -0.4 : -0.15;
 
   return { phi: basePhi, dist, targetShiftY };
 }
@@ -182,11 +181,14 @@ export function QasrBoardCanvas({
     legalMovesGroup: THREE.Group;
     legalMoveHitMeshes: THREE.Mesh[];
     legalMoveRings: THREE.Mesh[];
-    wallHitGroup: THREE.Group;
-    wallHitMeshes: THREE.Mesh[];
+    boardTouchPlane: THREE.Mesh;
     wallSlotDots: THREE.Group;
     pathGroup: THREE.Group;
-    pathPulseBeads: Array<{ mesh: THREE.Mesh; curve: THREE.CatmullRomCurve3; offset: number }>;
+    pathPulseBeads: Array<{
+      mesh: THREE.Mesh;
+      curve: THREE.CatmullRomCurve3;
+      offset: number;
+    }>;
     lastEventSeq: number;
     shakeIntensity: number;
     tensionMix: number;
@@ -207,31 +209,37 @@ export function QasrBoardCanvas({
     syncShortestPathRibbon: () => void;
   } | null>(null);
 
-  // Initialize Three.js WebGL scene once
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const width = Math.max(300, container.clientWidth);
-    const height = Math.max(300, container.clientHeight);
+    const width = Math.max(300, container.clientWidth || window.innerWidth || 390);
+    const height = Math.max(300, container.clientHeight || window.innerHeight || 720);
     const aspect = width / height;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0b1121");
-    scene.fog = new THREE.FogExp2("#0b1121", 0.0155);
+    scene.background = new THREE.Color("#080f1f");
+    scene.fog = new THREE.FogExp2("#0b1328", 0.012);
 
-    const camera = new THREE.PerspectiveCamera(42, aspect, 0.2, 140);
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: "high-performance",
-      alpha: false,
-    });
+    const camera = new THREE.PerspectiveCamera(42, aspect, 0.2, 160);
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: "high-performance",
+        alpha: false,
+      });
+    } catch {
+      return;
+    }
+
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.15;
 
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
@@ -241,23 +249,29 @@ export function QasrBoardCanvas({
 
     const worldBucket = createDisposableBucket();
 
-    // Desert-twilight PMREM reflections
-    const envMap = createQasrDesertEnvMap(renderer);
-    scene.environment = envMap;
-    worldBucket.textures.push(envMap);
+    // Desert-twilight PMREM reflections + lush sky dome
+    try {
+      const envMap = createQasrDesertEnvMap(renderer);
+      scene.environment = envMap;
+      worldBucket.textures.push(envMap);
+    } catch {
+      // Fallback safely if PMREM unsupported on a legacy GPU
+    }
+    const skyDome = buildQasrSkyDome(worldBucket);
+    scene.add(skyDome);
 
-    // Lighting: warm golden palace sunlight + cool indigo sky hemisphere + subtle rim light
-    const hemi = new THREE.HemisphereLight("#fde68a", "#1e1b4b", 0.72);
+    // Warm Moroccan courtyard lighting
+    const hemi = new THREE.HemisphereLight("#fde68a", "#1e1b4b", 0.78);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight("#fff1d6", 1.65);
-    sun.position.set(11, 20, 12);
+    const sun = new THREE.DirectionalLight("#fff1d6", 1.72);
+    sun.position.set(11, 21, 12);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 1024;
     sun.shadow.mapSize.height = 1024;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 48;
-    const d = 10.5;
+    sun.shadow.camera.far = 52;
+    const d = 11.5;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -265,11 +279,11 @@ export function QasrBoardCanvas({
     sun.shadow.bias = -0.0005;
     scene.add(sun);
 
-    const rimLight = new THREE.DirectionalLight("#38bdf8", 0.55);
-    rimLight.position.set(-14, 11, -13);
+    const rimLight = new THREE.DirectionalLight("#38bdf8", 0.6);
+    rimLight.position.set(-14, 12, -13);
     scene.add(rimLight);
 
-    // Palace Courtyard Board
+    // Palace Courtyard Board + Oasis Water Moat + 4 Corner Arches
     const boardArt = buildQasrPalaceBoard(worldBucket);
     scene.add(boardArt.group);
     const sharedMaterials = new Set<THREE.Material>([
@@ -282,7 +296,6 @@ export function QasrBoardCanvas({
     const pawnsGroup = new THREE.Group();
     const wallsGroup = new THREE.Group();
     const legalMovesGroup = new THREE.Group();
-    const wallHitGroup = new THREE.Group();
     const wallSlotDots = new THREE.Group();
     const pathGroup = new THREE.Group();
     const fxSystem = createQasrFxSystem();
@@ -292,7 +305,6 @@ export function QasrBoardCanvas({
       pawnsGroup,
       wallsGroup,
       legalMovesGroup,
-      wallHitGroup,
       wallSlotDots,
       pathGroup,
       fxSystem.group
@@ -301,34 +313,33 @@ export function QasrBoardCanvas({
     const wallPreviewHandle = buildWallPreviewMesh();
     scene.add(wallPreviewHandle.group);
 
-    // Prebuild 64 invisible generous hitboxes + subtle glowing crossroads dots for WALL mode
-    const wallHitMeshes: THREE.Mesh[] = [];
-    const hitGeo = new THREE.BoxGeometry(CELL_PITCH * 0.92, 0.35, CELL_PITCH * 0.92);
-    const hitMat = new THREE.MeshBasicMaterial({
-      visible: false,
-    });
-    const dotGeo = new THREE.RingGeometry(0.1, 0.17, 16);
+    // Continuous invisible board touch plane for 100%-reliable nearest-intersection wall snapping!
+    const touchPlaneGeo = new THREE.PlaneGeometry(BOARD_SPAN + 1.4, BOARD_SPAN + 1.4);
+    const touchPlaneMat = new THREE.MeshBasicMaterial({ visible: false });
+    worldBucket.geometries.push(touchPlaneGeo);
+    worldBucket.materials.push(touchPlaneMat);
+    const boardTouchPlane = new THREE.Mesh(touchPlaneGeo, touchPlaneMat);
+    boardTouchPlane.rotation.x = -Math.PI / 2;
+    boardTouchPlane.position.y = 0.08;
+    scene.add(boardTouchPlane);
+
+    // Subtle luminous intersection crossroads rings shown while in WALL mode
+    const dotGeo = new THREE.RingGeometry(0.11, 0.19, 16);
     const dotMat = new THREE.MeshBasicMaterial({
       color: "#fde047",
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.52,
       side: THREE.DoubleSide,
     });
-    worldBucket.geometries.push(hitGeo, dotGeo);
-    worldBucket.materials.push(hitMat, dotMat);
+    worldBucket.geometries.push(dotGeo);
+    worldBucket.materials.push(dotMat);
 
     for (let r = 0; r < WALL_GRID_SIZE; r++) {
       for (let c = 0; c < WALL_GRID_SIZE; c++) {
         const { x, z } = wallToWorld(r, c);
-        const hit = new THREE.Mesh(hitGeo, hitMat);
-        hit.position.set(x, 0.16, z);
-        hit.userData = { kind: "wallSlot", row: r, col: c };
-        wallHitGroup.add(hit);
-        wallHitMeshes.push(hit);
-
         const dot = new THREE.Mesh(dotGeo, dotMat);
         dot.rotation.x = -Math.PI / 2;
-        dot.position.set(x, 0.03, z);
+        dot.position.set(x, 0.032, z);
         wallSlotDots.add(dot);
       }
     }
@@ -354,8 +365,7 @@ export function QasrBoardCanvas({
       legalMovesGroup,
       legalMoveHitMeshes: [] as THREE.Mesh[],
       legalMoveRings: [] as THREE.Mesh[],
-      wallHitGroup,
-      wallHitMeshes,
+      boardTouchPlane,
       wallSlotDots,
       pathGroup,
       pathPulseBeads: [] as Array<{
@@ -404,7 +414,7 @@ export function QasrBoardCanvas({
           }
         }
 
-        // 2. Sync Royal Pawns (with parabolic hop animation when pos changes!)
+        // 2. Sync Royal Pawns (with parabolic hop + squash/stretch animation!)
         for (const [pid, entry] of engine.pawns.entries()) {
           if (!activeIds.has(pid)) {
             engine.pawnsGroup.remove(entry.handle.group);
@@ -466,12 +476,13 @@ export function QasrBoardCanvas({
             }
           }
 
-          // Active turn glowing ring under active player's pawn
-          entry.handle.activeRing.visible =
+          const isActive =
             data.phase === "PLAYING" && data.activePlayerId === pid;
+          entry.handle.activeRing.visible = isActive;
+          entry.handle.outerAuraRing.visible = isActive;
         }
 
-        // 3. Sync Placed 3D Cedarwood & Brass Walls (with slam drop + micro camera shake!)
+        // 3. Sync Placed 3D Cedarwood & Gold-Filigree Walls
         const currentWallIds = new Set(data.walls.map((w) => w.id));
         for (const [wid, wEntry] of engine.walls.entries()) {
           if (!currentWallIds.has(wid)) {
@@ -491,13 +502,13 @@ export function QasrBoardCanvas({
             engine.boardArt.brassMat
           );
           const { x, z } = wallToWorld(w.row, w.col);
-          meshGroup.position.set(x, animateNew ? 2.6 : 0, z);
+          meshGroup.position.set(x, animateNew ? 2.7 : 0, z);
           engine.wallsGroup.add(meshGroup);
           engine.walls.set(w.id, {
             id: w.id,
             group: meshGroup,
             dropAge: 0,
-            dropDuration: 0.17,
+            dropDuration: 0.16,
             slammed: !animateNew,
             x,
             z,
@@ -507,17 +518,20 @@ export function QasrBoardCanvas({
       },
 
       syncLegalHighlights: () => {
-        // Dispose old legal move highlights
         while (engine.legalMovesGroup.children.length > 0) {
           const child = engine.legalMovesGroup.children[0];
           engine.legalMovesGroup.remove(child);
-          disposeObjectTree(child);
+          disposeObjectTree(child, sharedMaterials);
         }
         engine.legalMoveHitMeshes = [];
         engine.legalMoveRings = [];
 
-        const { isMyTurn: myTurn, interactMode: mode, legalMoves: moves, publicData: data } =
-          propsRef.current;
+        const {
+          isMyTurn: myTurn,
+          interactMode: mode,
+          legalMoves: moves,
+          publicData: data,
+        } = propsRef.current;
 
         engine.wallSlotDots.visible =
           myTurn && data.phase === "PLAYING" && mode === "WALL";
@@ -526,9 +540,18 @@ export function QasrBoardCanvas({
           return;
         }
 
-        const padGeo = new THREE.BoxGeometry(TILE_SIZE * 0.9, 0.05, TILE_SIZE * 0.9);
-        const ringGeo = new THREE.RingGeometry(0.24, 0.38, 24);
-        const hitGeoTile = new THREE.BoxGeometry(CELL_PITCH * 0.96, 0.55, CELL_PITCH * 0.96);
+        const padGeo = new THREE.BoxGeometry(
+          TILE_SIZE * 0.92,
+          0.055,
+          TILE_SIZE * 0.92
+        );
+        const ringGeo = new THREE.RingGeometry(0.25, 0.4, 26);
+        // Oversized mobile-friendly touch hitbox for effortless 1-tap 3D moves!
+        const hitGeoTile = new THREE.BoxGeometry(
+          CELL_PITCH * 1.04,
+          0.72,
+          CELL_PITCH * 1.04
+        );
 
         for (const m of moves) {
           const { x, z } = cellToWorld(m.row, m.col);
@@ -537,27 +560,27 @@ export function QasrBoardCanvas({
           const padMat = new THREE.MeshBasicMaterial({
             color: isJump ? "#fde047" : "#10b981",
             transparent: true,
-            opacity: isJump ? 0.52 : 0.42,
+            opacity: isJump ? 0.56 : 0.46,
           });
           const pad = new THREE.Mesh(padGeo.clone(), padMat);
-          pad.position.set(x, 0.03, z);
+          pad.position.set(x, 0.032, z);
           engine.legalMovesGroup.add(pad);
 
           const ringMat = new THREE.MeshBasicMaterial({
             color: isJump ? "#fef9c3" : "#6ee7b7",
             transparent: true,
-            opacity: 0.95,
+            opacity: 0.96,
             side: THREE.DoubleSide,
           });
           const ring = new THREE.Mesh(ringGeo.clone(), ringMat);
           ring.rotation.x = -Math.PI / 2;
-          ring.position.set(x, 0.065, z);
+          ring.position.set(x, 0.072, z);
           engine.legalMovesGroup.add(ring);
           engine.legalMoveRings.push(ring);
 
           const hitMatTile = new THREE.MeshBasicMaterial({ visible: false });
           const hit = new THREE.Mesh(hitGeoTile.clone(), hitMatTile);
-          hit.position.set(x, 0.28, z);
+          hit.position.set(x, 0.36, z);
           hit.userData = { kind: "legalMove", row: m.row, col: m.col };
           engine.legalMovesGroup.add(hit);
           engine.legalMoveHitMeshes.push(hit);
@@ -569,15 +592,19 @@ export function QasrBoardCanvas({
       },
 
       syncWallPreview: () => {
-        const { wallPreview: wp, isMyTurn: myTurn, interactMode: mode, publicData: data } =
-          propsRef.current;
+        const {
+          wallPreview: wp,
+          isMyTurn: myTurn,
+          interactMode: mode,
+          publicData: data,
+        } = propsRef.current;
         if (!myTurn || data.phase !== "PLAYING" || mode !== "WALL" || !wp) {
           engine.wallPreviewHandle.group.visible = false;
           return;
         }
         const { x, z } = wallToWorld(wp.row, wp.col);
         engine.wallPreviewHandle.group.visible = true;
-        engine.wallPreviewHandle.group.position.set(x, 0.02, z);
+        engine.wallPreviewHandle.group.position.set(x, 0.03, z);
         engine.wallPreviewHandle.group.rotation.y =
           wp.orientation === "V" ? Math.PI / 2 : 0;
         engine.wallPreviewHandle.setValid(wp.valid);
@@ -587,15 +614,17 @@ export function QasrBoardCanvas({
         while (engine.pathGroup.children.length > 0) {
           const child = engine.pathGroup.children[0];
           engine.pathGroup.remove(child);
-          disposeObjectTree(child);
+          disposeObjectTree(child, sharedMaterials);
         }
         engine.pathPulseBeads = [];
 
-        const { showPath: visible, publicData: data, localPlayerId: myId } =
-          propsRef.current;
+        const {
+          showPath: visible,
+          publicData: data,
+          localPlayerId: myId,
+        } = propsRef.current;
         if (!visible || data.phase === "FINISHED") return;
 
-        // Primary holographic ribbon for local player (or active player if spectating)
         const focusId = data.players[myId] ? myId : data.activePlayerId;
         const focusPlayer = data.players[focusId];
         const focusPath = data.shortestPaths?.[focusId];
@@ -610,7 +639,7 @@ export function QasrBoardCanvas({
           if (!path || path.length < 2) return;
           const pts = path.map((cell) => {
             const { x, z } = cellToWorld(cell.row, cell.col);
-            return new THREE.Vector3(x, 0.18, z);
+            return new THREE.Vector3(x, 0.2, z);
           });
           const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.25);
           const tubeGeo = new THREE.TubeGeometry(
@@ -632,11 +661,11 @@ export function QasrBoardCanvas({
 
           if (withBeads) {
             const beadCount = Math.min(5, Math.max(2, Math.floor(path.length / 2)));
-            const beadGeo = new THREE.SphereGeometry(0.13, 10, 10);
+            const beadGeo = new THREE.SphereGeometry(0.135, 10, 10);
             const beadMat = new THREE.MeshBasicMaterial({
               color: "#fef9c3",
               transparent: true,
-              opacity: 0.95,
+              opacity: 0.96,
             });
             for (let i = 0; i < beadCount; i++) {
               const bead = new THREE.Mesh(beadGeo.clone(), beadMat.clone());
@@ -653,16 +682,21 @@ export function QasrBoardCanvas({
         };
 
         if (focusPlayer && focusPath) {
-          addPathRibbon(focusPath, focusPlayer.accentHex || "#fde047", 0.075, 0.72, true);
+          addPathRibbon(
+            focusPath,
+            focusPlayer.accentHex || "#fde047",
+            0.078,
+            0.76,
+            true
+          );
         }
 
-        // Also show a subtle pulsing warning path for any opponent in the danger zone!
         for (const dangerId of data.dangerPlayerIds ?? []) {
           if (dangerId === focusId) continue;
           const dp = data.players[dangerId];
           const dPath = data.shortestPaths?.[dangerId];
           if (dp && dPath) {
-            addPathRibbon(dPath, "#fb7185", 0.055, 0.45, false);
+            addPathRibbon(dPath, "#fb7185", 0.058, 0.48, false);
           }
         }
       },
@@ -675,17 +709,16 @@ export function QasrBoardCanvas({
     engine.syncShortestPathRibbon();
 
     // ========================================================================
-    // Pointer Orbit & Tap Raycasting (Mobile-First Touch Friendly!)
+    // Modern Multi-Touch Gestures: 1-Finger Orbit, 2-Finger Pinch Zoom, 1-Tap!
     // ========================================================================
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    let isPointerDown = false;
-    let activePointerId: number | null = null;
-    let startX = 0;
-    let startY = 0;
-    let lastX = 0;
-    let lastY = 0;
+
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let primaryPointerId: number | null = null;
     let movedPx = 0;
+    let wasPinching = false;
+    let lastPinchDist = 0;
 
     const getNdc = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -693,42 +726,79 @@ export function QasrBoardCanvas({
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     };
 
+    const getTwoPointerDistance = (): number => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      if (activePointerId !== null && activePointerId !== e.pointerId) return;
-      activePointerId = e.pointerId;
-      isPointerDown = true;
-      startX = lastX = e.clientX;
-      startY = lastY = e.clientY;
-      movedPx = 0;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1) {
+        primaryPointerId = e.pointerId;
+        movedPx = 0;
+        wasPinching = false;
+      } else if (activePointers.size === 2) {
+        wasPinching = true;
+        lastPinchDist = getTwoPointerDistance();
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!isPointerDown || e.pointerId !== activePointerId) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      movedPx += Math.hypot(dx, dy);
+      const prev = activePointers.get(e.pointerId);
+      if (!prev) return;
 
-      if (movedPx > 8) {
-        // Smooth tactile orbit within clean ergonomic bounds
-        engine.cam.goalTheta -= dx * 0.0055;
-        engine.cam.goalPhi = Math.max(
-          0.12,
-          Math.min(1.18, engine.cam.goalPhi - dy * 0.0045)
-        );
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // 2-finger pinch zoom!
+      if (activePointers.size >= 2) {
+        wasPinching = true;
+        const curDist = getTwoPointerDistance();
+        if (lastPinchDist > 0 && curDist > 0) {
+          const delta = lastPinchDist - curDist;
+          engine.cam.goalDist = Math.max(
+            12.5,
+            Math.min(34, engine.cam.goalDist + delta * 0.045)
+          );
+        }
+        lastPinchDist = curDist;
+        return;
+      }
+
+      // 1-finger smooth damped orbit (strict >10px threshold so phone taps never eat as drag!)
+      if (e.pointerId === primaryPointerId) {
+        movedPx += Math.hypot(dx, dy);
+        if (movedPx > 10) {
+          engine.cam.goalTheta -= dx * 0.0055;
+          engine.cam.goalPhi = Math.max(
+            0.12,
+            Math.min(1.16, engine.cam.goalPhi - dy * 0.0045)
+          );
+        }
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerId !== activePointerId) return;
-      const wasTap = movedPx < 10;
-      isPointerDown = false;
-      activePointerId = null;
+      const wasPrimary = e.pointerId === primaryPointerId;
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) {
+        lastPinchDist = 0;
+      }
 
-      if (!wasTap) return;
-      const { isMyTurn: myTurn, interactMode: mode, publicData: data } =
-        propsRef.current;
+      if (!wasPrimary) return;
+      primaryPointerId = null;
+
+      // Only treat as a clean tap if < 10px travel and not a pinch gesture!
+      if (wasPinching || movedPx >= 10) return;
+
+      const {
+        isMyTurn: myTurn,
+        interactMode: mode,
+        publicData: data,
+      } = propsRef.current;
       if (!myTurn || data.phase !== "PLAYING") return;
 
       getNdc(e.clientX, e.clientY);
@@ -743,25 +813,38 @@ export function QasrBoardCanvas({
           }
         }
       } else if (mode === "WALL") {
-        const hits = raycaster.intersectObjects(engine.wallHitMeshes, false);
+        // Continuous board-plane snap: tapping ANYWHERE on the 9x9 board snaps cleanly
+        // to the nearest 8x8 wall intersection — zero pixel hunting on phones!
+        const hits = raycaster.intersectObject(engine.boardTouchPlane, false);
         if (hits.length > 0) {
-          const ud = hits[0].object.userData;
-          if (typeof ud.row === "number" && typeof ud.col === "number") {
-            propsRef.current.onSelectWallCell(ud.row, ud.col);
-          }
+          const pt = hits[0].point;
+          const col = Math.max(
+            0,
+            Math.min(WALL_GRID_SIZE - 1, Math.round(pt.x / CELL_PITCH + 3.5))
+          );
+          const row = Math.max(
+            0,
+            Math.min(WALL_GRID_SIZE - 1, Math.round(pt.z / CELL_PITCH + 3.5))
+          );
+          propsRef.current.onSelectWallCell(row, col);
         }
       }
     };
 
-    const onPointerCancel = () => {
-      isPointerDown = false;
-      activePointerId = null;
+    const onPointerCancel = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (e.pointerId === primaryPointerId) {
+        primaryPointerId = null;
+      }
+      if (activePointers.size < 2) {
+        lastPinchDist = 0;
+      }
     };
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       engine.cam.goalDist = Math.max(
-        13.5,
+        12.5,
         Math.min(34, engine.cam.goalDist + e.deltaY * 0.012)
       );
     };
@@ -773,7 +856,6 @@ export function QasrBoardCanvas({
     window.addEventListener("pointercancel", onPointerCancel);
     dom.addEventListener("wheel", onWheel, { passive: false });
 
-    // Resize Observer for responsive portrait/landscape transitions
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
       const w = Math.max(260, container.clientWidth);
@@ -790,7 +872,7 @@ export function QasrBoardCanvas({
     resizeObserver.observe(container);
 
     // ========================================================================
-    // 60fps Animation Loop (Pawn Hops, Wall Slams, Shake, Tension Dolly-Zoom!)
+    // 60fps Animation Loop (Moat Caustics, Fanous Glow, Hops, Slams & Dolly!)
     // ========================================================================
     let rafId = 0;
     let prevTime = performance.now();
@@ -804,7 +886,10 @@ export function QasrBoardCanvas({
       const data = propsRef.current.publicData;
       const preset = propsRef.current.cameraPreset;
 
-      // 1. Animate pawn parabolic hops + crown spin + active halo pulse
+      // 0. Shimmering Turquoise Oasis Moat Caustics
+      engine.boardArt.waterMat.uniforms.uTime.value = t;
+
+      // 1. Animate Royal Pawn parabolic hops + squash/stretch + crown gem & dual aura spin
       for (const [pid, pEntry] of engine.pawns.entries()) {
         if (pEntry.animating) {
           pEntry.animAge += dt;
@@ -812,13 +897,18 @@ export function QasrBoardCanvas({
           const ease = 1 - Math.pow(1 - u, 3);
           pEntry.curX = pEntry.fromX + (pEntry.toX - pEntry.fromX) * ease;
           pEntry.curZ = pEntry.fromZ + (pEntry.toZ - pEntry.fromZ) * ease;
-          const arcH = pEntry.isJump ? 1.55 : 0.65;
+          const arcH = pEntry.isJump ? 1.65 : 0.72;
           const yArc = Math.sin(u * Math.PI) * arcH;
           pEntry.handle.group.position.set(pEntry.curX, yArc, pEntry.curZ);
 
-          // Tactile squash/stretch on takeoff & landing
-          const stretch = 1 + Math.sin(u * Math.PI) * (pEntry.isJump ? 0.16 : 0.08);
-          pEntry.handle.bodyGroup.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
+          // Tactile squash-and-stretch on hop arc & crisp landing bounce
+          const stretch =
+            1 + Math.sin(u * Math.PI) * (pEntry.isJump ? 0.18 : 0.1);
+          pEntry.handle.bodyGroup.scale.set(
+            1 / Math.sqrt(stretch),
+            stretch,
+            1 / Math.sqrt(stretch)
+          );
 
           if (u >= 1) {
             pEntry.animating = false;
@@ -835,90 +925,104 @@ export function QasrBoardCanvas({
           }
         }
 
-        // Gentle crown rotation + active ring pulse
-        pEntry.handle.crownGem.rotation.y = t * 1.8;
+        pEntry.handle.crownGem.rotation.y = t * 1.95;
         if (pEntry.handle.activeRing.visible) {
-          const pulse = 1 + Math.sin(t * 5.2) * 0.11;
+          const pulse = 1 + Math.sin(t * 5.2) * 0.1;
           pEntry.handle.activeRing.scale.setScalar(pulse);
+          pEntry.handle.outerAuraRing.rotation.z = t * 0.9;
+          pEntry.handle.outerAuraRing.scale.setScalar(
+            1.02 + Math.cos(t * 4.4) * 0.08
+          );
         }
-        // Subtle idle bob for winning pawn
         if (data.phase === "FINISHED" && data.winnerId === pid) {
-          pEntry.handle.group.position.y = Math.abs(Math.sin(t * 4.2)) * 0.45;
+          pEntry.handle.group.position.y = Math.abs(Math.sin(t * 4.2)) * 0.48;
         }
       }
 
-      // 2. Animate newly slammed cedar walls dropping in + trigger shockwave & micro camera shake!
+      // 2. Animate newly slammed cedar walls + shockwave & micro camera shake!
       for (const wEntry of engine.walls.values()) {
         if (!wEntry.slammed) {
           wEntry.dropAge += dt;
           const u = Math.min(1, wEntry.dropAge / wEntry.dropDuration);
-          // Fast gravity accelerate-in for heavy impact feel
           const fall = u * u;
-          wEntry.group.position.y = (1 - fall) * 2.6;
+          wEntry.group.position.y = (1 - fall) * 2.7;
           if (u >= 1) {
             wEntry.slammed = true;
             wEntry.group.position.y = 0;
-            engine.shakeIntensity = Math.max(engine.shakeIntensity, 0.28);
+            engine.shakeIntensity = Math.max(engine.shakeIntensity, 0.3);
             engine.fxSystem.spawnWallSlam(wEntry.x, wEntry.z, wEntry.colorHex);
           }
         }
       }
 
-      // 3. Animate Goal Gates (glowing portals + intensified pulse in Danger Zone!)
+      // 3. Animate Goal Gate portals + vertical light pillars (intensified in Danger Zone!)
       const dangerSet = new Set(data.dangerPlayerIds ?? []);
       for (const gHandle of engine.gates.values()) {
         const isDanger = dangerSet.has(gHandle.ownerId);
-        const speed = isDanger ? 7.2 : 2.6;
+        const speed = isDanger ? 7.4 : 2.6;
         const pulse = 0.5 + 0.5 * Math.sin(t * speed);
         gHandle.portalMat.opacity = isDanger
-          ? 0.34 + pulse * 0.36
-          : 0.22 + pulse * 0.16;
+          ? 0.36 + pulse * 0.38
+          : 0.24 + pulse * 0.16;
         gHandle.stripMat.opacity = isDanger
-          ? 0.72 + pulse * 0.28
-          : 0.62 + pulse * 0.2;
-        gHandle.crownMesh.rotation.y = t * (isDanger ? 3.5 : 1.4);
-        gHandle.crownMesh.position.y = 2.95 + Math.sin(t * speed) * (isDanger ? 0.14 : 0.07);
+          ? 0.76 + pulse * 0.24
+          : 0.68 + pulse * 0.18;
+        gHandle.beamMat.opacity = isDanger
+          ? 0.3 + pulse * 0.34
+          : 0.18 + pulse * 0.14;
+        gHandle.crownMesh.rotation.y = t * (isDanger ? 3.8 : 1.5);
+        gHandle.crownMesh.position.y =
+          3.22 + Math.sin(t * speed) * (isDanger ? 0.15 : 0.08);
       }
 
-      // 4. Animate legal move rings + wall preview hover breath
+      // 4. Legal move rings + pulsing holographic wall preview
       for (let i = 0; i < engine.legalMoveRings.length; i++) {
         const ring = engine.legalMoveRings[i];
         const s = 0.92 + Math.sin(t * 5.6 + i * 0.7) * 0.14;
         ring.scale.setScalar(s);
       }
       if (engine.wallPreviewHandle.group.visible) {
-        engine.wallPreviewHandle.group.position.y = 0.04 + Math.sin(t * 6.0) * 0.035;
+        engine.wallPreviewHandle.group.position.y =
+          0.05 + Math.sin(t * 6.2) * 0.04;
+        const isValid = propsRef.current.wallPreview?.valid ?? true;
+        engine.wallPreviewHandle.bodyMat.opacity = isValid
+          ? 0.48 + Math.sin(t * 5.0) * 0.12
+          : 0.52 + Math.sin(t * 10.0) * 0.2;
       }
 
-      // 5. Animate holographic shortest-path beads gliding toward the Goal Gate!
+      // 5. Holographic shortest-path beads gliding toward Goal Gate
       for (const b of engine.pathPulseBeads) {
-        const u = (b.offset + t * 0.32) % 1;
+        const u = (b.offset + t * 0.34) % 1;
         b.curve.getPointAt(u, b.mesh.position);
         b.mesh.position.y += 0.04;
       }
 
-      // 6. Warm lantern flicker + gently drifting desert dust motes
+      // 6. Warm Moroccan Fanous lantern flicker + gently drifting desert dust motes
       for (let i = 0; i < engine.boardArt.lanternLights.length; i++) {
         const l = engine.boardArt.lanternLights[i];
-        const baseIntensity = data.inDangerZone ? 1.55 : 1.15;
-        l.intensity = baseIntensity + Math.sin(t * 6.5 + i * 1.7) * 0.16;
+        const baseIntensity = data.inDangerZone ? 1.85 : 1.5;
+        l.intensity = baseIntensity + Math.sin(t * 6.2 + i * 1.7) * 0.2;
+      }
+      for (let i = 0; i < engine.boardArt.lanternBulbs.length; i++) {
+        engine.boardArt.lanternBulbs[i].rotation.y = t * 1.2 + i;
       }
       engine.boardArt.dustPoints.rotation.y = t * 0.028;
 
       // 7. FX particles & shockwaves
       engine.fxSystem.update(dt);
 
-      // 8. Dramatic Tension Dolly-Zoom (when any player is <= 2 moves from winning!)
-      const targetTension = data.inDangerZone && data.phase === "PLAYING" ? 1 : 0;
-      engine.tensionMix += (targetTension - engine.tensionMix) * Math.min(1, dt * 2.5);
+      // 8. Dramatic Tension Dolly-Zoom when any player is <= 2 moves from winning!
+      const targetTension =
+        data.inDangerZone && data.phase === "PLAYING" ? 1 : 0;
+      engine.tensionMix +=
+        (targetTension - engine.tensionMix) * Math.min(1, dt * 2.5);
       const targetFov = 42 - engine.tensionMix * 3.5;
       if (Math.abs(camera.fov - targetFov) > 0.02) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4);
         camera.updateProjectionMatrix();
       }
 
-      // Smooth damped spherical camera + Cinema breathing parallax + micro shake!
-      const damp = Math.min(1, dt * 7.5);
+      const damp = Math.min(1, dt * 7.8);
       engine.cam.theta += (engine.cam.goalTheta - engine.cam.theta) * damp;
       engine.cam.phi += (engine.cam.goalPhi - engine.cam.phi) * damp;
       engine.cam.dist += (engine.cam.goalDist - engine.cam.dist) * damp;
@@ -934,7 +1038,6 @@ export function QasrBoardCanvas({
       let camY = effectiveDist * cosPhi;
       let camZ = effectiveDist * sinPhi * Math.cos(effectiveTheta);
 
-      // Damped wall-slam micro camera shake
       if (engine.shakeIntensity > 0.003) {
         camX += (Math.random() - 0.5) * engine.shakeIntensity * 1.4;
         camY += (Math.random() - 0.5) * engine.shakeIntensity * 1.2;
@@ -977,7 +1080,6 @@ export function QasrBoardCanvas({
     };
   }, []);
 
-  // Sync pieces & paths whenever publicData updates
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -989,28 +1091,25 @@ export function QasrBoardCanvas({
     engine.syncShortestPathRibbon();
   }, [publicData]);
 
-  // Sync legal move highlights & wall slot dots
   useEffect(() => {
     engineRef.current?.syncLegalHighlights();
   }, [isMyTurn, interactMode, legalMoves, publicData.phase]);
 
-  // Sync glowing translucent wall preview
   useEffect(() => {
     engineRef.current?.syncWallPreview();
   }, [wallPreview, isMyTurn, interactMode, publicData.phase]);
 
-  // Sync holographic shortest path ribbon toggle
   useEffect(() => {
     engineRef.current?.syncShortestPathRibbon();
   }, [showPath, localPlayerId, publicData.shortestPaths]);
 
-  // Smooth camera transition when preset or local player's perspective changes
   useEffect(() => {
     const engine = engineRef.current;
     const container = containerRef.current;
     if (!engine || !container) return;
     const aspect =
-      Math.max(260, container.clientWidth) / Math.max(260, container.clientHeight);
+      Math.max(260, container.clientWidth) /
+      Math.max(260, container.clientHeight);
     const angles = getPresetAngles(cameraPreset, aspect);
     const yaw = getBaseYawForGoalEdge(myGoalEdge);
     engine.cam.baseYaw = yaw;

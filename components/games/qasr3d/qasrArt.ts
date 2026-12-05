@@ -15,8 +15,8 @@ export const GROOVE_WIDTH = CELL_PITCH - TILE_SIZE; // 0.22
 export const BOARD_SURFACE_Y = 0.0;
 export const BOARD_SPAN = BOARD_SIZE * CELL_PITCH; // 11.34
 export const WALL_LENGTH = CELL_PITCH * 2 - 0.14; // 2.38
-export const WALL_THICKNESS = 0.17;
-export const WALL_HEIGHT = 0.88;
+export const WALL_THICKNESS = 0.18;
+export const WALL_HEIGHT = 0.92;
 
 export function cellToWorld(row: number, col: number): { x: number; z: number } {
   return {
@@ -88,12 +88,38 @@ export function disposeObjectTree(
 }
 
 // ============================================================================
-// Procedural PBR Textures (Obsidian, Ivory Sandstone, Cedarwood, Brass)
+// High-Res 512x512 Procedural Zellige-Inlaid Sandstone, Ivory Marble & Cedar
 // ============================================================================
-function createStoneTileTexture(
+function drawEightPointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  halfSize: number,
+  strokeStyle: string,
+  fillStyle?: string,
+  lineWidth = 3
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let rot = 0; rot < 2; rot++) {
+    ctx.save();
+    if (rot === 1) ctx.rotate(Math.PI / 4);
+    if (fillStyle) {
+      ctx.fillStyle = fillStyle;
+      ctx.fillRect(-halfSize, -halfSize, halfSize * 2, halfSize * 2);
+    }
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.strokeRect(-halfSize, -halfSize, halfSize * 2, halfSize * 2);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function createZelligeTileTexture(
   variant: "obsidian" | "ivory"
 ): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const size = 256;
+  const size = 512;
   const c = document.createElement("canvas");
   c.width = size;
   c.height = size;
@@ -106,67 +132,137 @@ function createStoneTileTexture(
 
   if (variant === "obsidian") {
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, "#1c2538");
-    grad.addColorStop(0.5, "#151d2e");
-    grad.addColorStop(1, "#0f1624");
+    grad.addColorStop(0, "#24304a");
+    grad.addColorStop(0.5, "#182238");
+    grad.addColorStop(1, "#101828");
     ctx.fillStyle = grad;
   } else {
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, "#e6d2b1");
-    grad.addColorStop(0.5, "#d8be94");
-    grad.addColorStop(1, "#c4a476");
+    grad.addColorStop(0, "#f5e8ce");
+    grad.addColorStop(0.5, "#e7d2ab");
+    grad.addColorStop(1, "#cfa974");
     ctx.fillStyle = grad;
   }
   ctx.fillRect(0, 0, size, size);
 
-  bctx.fillStyle = "#808080";
+  bctx.fillStyle = "#828282";
   bctx.fillRect(0, 0, size, size);
 
-  // Subtle carved stone speckle
-  for (let i = 0; i < 650; i++) {
+  // Subtle natural marble / carved sandstone veining
+  ctx.save();
+  ctx.globalAlpha = variant === "obsidian" ? 0.1 : 0.14;
+  for (let v = 0; v < 10; v++) {
+    ctx.strokeStyle = variant === "obsidian" ? "#fbbf24" : "#8c5d2a";
+    ctx.lineWidth = 1.5 + (v % 3);
+    ctx.beginPath();
+    const y0 = (v / 10) * size;
+    ctx.moveTo(0, y0);
+    ctx.bezierCurveTo(
+      size * 0.3,
+      y0 + Math.sin(v * 2.1) * 44,
+      size * 0.65,
+      y0 - Math.cos(v * 1.7) * 42,
+      size,
+      y0 + Math.sin(v) * 28
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Fine mineral grain + stone pores
+  for (let i = 0; i < 1400; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const r = Math.random() * 2.1 + 0.5;
-    const alpha = Math.random() * 0.08;
+    const r = Math.random() * 2.6 + 0.6;
+    const alpha = Math.random() * 0.07;
     ctx.fillStyle =
       variant === "obsidian"
         ? `rgba(255, 224, 150, ${alpha})`
-        : `rgba(92, 54, 18, ${alpha})`;
+        : `rgba(104, 62, 22, ${alpha})`;
     ctx.fillRect(x, y, r, r);
 
-    const gVal = Math.floor(116 + Math.random() * 26);
-    bctx.fillStyle = `rgb(${gVal},${gVal},${gVal})`;
+    const gv = Math.floor(114 + Math.random() * 28);
+    bctx.fillStyle = `rgb(${gv},${gv},${gv})`;
     bctx.fillRect(x, y, r, r);
   }
 
-  // Carved bevel & antique brass Moroccan geometric inlay border
+  // Outer carved bevel highlight & shadow border
   ctx.strokeStyle =
     variant === "obsidian"
-      ? "rgba(217, 169, 78, 0.34)"
-      : "rgba(154, 107, 42, 0.32)";
-  ctx.lineWidth = 4;
-  ctx.strokeRect(12, 12, size - 24, size - 24);
+      ? "rgba(251, 191, 36, 0.45)"
+      : "rgba(180, 125, 48, 0.46)";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(18, 18, size - 36, size - 36);
 
-  // Subtle inner 8-point Moroccan star motif at center
-  ctx.save();
-  ctx.translate(size / 2, size / 2);
   ctx.strokeStyle =
     variant === "obsidian"
-      ? "rgba(251, 191, 36, 0.14)"
-      : "rgba(120, 72, 24, 0.14)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-26, -26, 52, 52);
-  ctx.rotate(Math.PI / 4);
-  ctx.strokeRect(-26, -26, 52, 52);
-  ctx.restore();
+      ? "rgba(56, 189, 248, 0.25)"
+      : "rgba(14, 116, 144, 0.26)";
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(34, 34, size - 68, size - 68);
 
-  // Bump bevel
-  bctx.strokeStyle = "#484848";
-  bctx.lineWidth = 8;
-  bctx.strokeRect(4, 4, size - 8, size - 8);
-  bctx.strokeStyle = "#b8b8b8";
+  // Corner Moroccan Zellige turquoise & gold corner diamond inlays
+  const cornerPts = [
+    [48, 48],
+    [size - 48, 48],
+    [48, size - 48],
+    [size - 48, size - 48],
+  ];
+  for (const [cx, cy] of cornerPts) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle =
+      variant === "obsidian"
+        ? "rgba(34, 211, 238, 0.26)"
+        : "rgba(13, 148, 136, 0.22)";
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.strokeStyle =
+      variant === "obsidian"
+        ? "rgba(251, 191, 36, 0.55)"
+        : "rgba(180, 115, 36, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-10, -10, 20, 20);
+    ctx.restore();
+  }
+
+  // Center Khatam 8-point Moroccan star medallion
+  drawEightPointStar(
+    ctx,
+    size / 2,
+    size / 2,
+    56,
+    variant === "obsidian"
+      ? "rgba(251, 191, 36, 0.24)"
+      : "rgba(154, 102, 38, 0.24)",
+    variant === "obsidian"
+      ? "rgba(14, 116, 144, 0.1)"
+      : "rgba(245, 158, 11, 0.08)",
+    3
+  );
+  drawEightPointStar(
+    ctx,
+    size / 2,
+    size / 2,
+    24,
+    variant === "obsidian"
+      ? "rgba(253, 224, 71, 0.3)"
+      : "rgba(180, 115, 36, 0.28)",
+    undefined,
+    2.5
+  );
+
+  // Crisp carved bump relief matching the inlays & outer bevel
+  bctx.strokeStyle = "#3c3c3c";
+  bctx.lineWidth = 14;
+  bctx.strokeRect(8, 8, size - 16, size - 16);
+  bctx.strokeStyle = "#cccccc";
+  bctx.lineWidth = 6;
+  bctx.strokeRect(22, 22, size - 44, size - 44);
+  bctx.strokeStyle = "#5a5a5a";
   bctx.lineWidth = 3;
-  bctx.strokeRect(14, 14, size - 28, size - 28);
+  bctx.strokeRect(36, 36, size - 72, size - 72);
+  drawEightPointStar(bctx, size / 2, size / 2, 56, "#555555", undefined, 4);
 
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -178,12 +274,12 @@ function createStoneTileTexture(
   return { map, bump };
 }
 
-function createCedarWoodTexture(): {
+function createCedarFiligreeTexture(): {
   map: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
 } {
-  const w = 256;
-  const h = 128;
+  const w = 512;
+  const h = 256;
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -195,24 +291,32 @@ function createCedarWoodTexture(): {
   const bctx = b.getContext("2d")!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, "#a86434");
-  grad.addColorStop(0.45, "#874820");
-  grad.addColorStop(1, "#5c2e12");
+  grad.addColorStop(0, "#b96f37");
+  grad.addColorStop(0.4, "#8e491d");
+  grad.addColorStop(0.8, "#6a3312");
+  grad.addColorStop(1, "#4a2009");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
   bctx.fillStyle = "#808080";
   bctx.fillRect(0, 0, w, h);
 
-  // Warm Atlas cedarwood horizontal grain lines
+  // Warm Atlas cedarwood organic grain
   for (let y = 0; y < h; y += 3) {
-    const shade = Math.sin(y * 0.25) * 18;
+    const shade = Math.sin(y * 0.19) * 20;
     ctx.strokeStyle =
-      shade > 0 ? "rgba(255, 206, 150, 0.14)" : "rgba(42, 16, 4, 0.2)";
-    ctx.lineWidth = 1.6;
+      shade > 0 ? "rgba(255, 212, 160, 0.16)" : "rgba(38, 14, 3, 0.24)";
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.bezierCurveTo(w * 0.33, y + Math.sin(y) * 2.5, w * 0.66, y - Math.cos(y) * 2.5, w, y);
+    ctx.bezierCurveTo(
+      w * 0.33,
+      y + Math.sin(y * 0.3) * 4,
+      w * 0.66,
+      y - Math.cos(y * 0.25) * 4,
+      w,
+      y
+    );
     ctx.stroke();
 
     const bv = Math.floor(128 + shade);
@@ -223,17 +327,26 @@ function createCedarWoodTexture(): {
     bctx.stroke();
   }
 
-  // Carved brass diamond motif along the plank
-  ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
-  ctx.lineWidth = 2.5;
-  for (let x = 32; x < w; x += 64) {
-    ctx.beginPath();
-    ctx.moveTo(x, h / 2 - 14);
-    ctx.lineTo(x + 14, h / 2);
-    ctx.lineTo(x, h / 2 + 14);
-    ctx.lineTo(x - 14, h / 2);
-    ctx.closePath();
-    ctx.stroke();
+  // Embossed Moroccan gold filigree horizontal rails & geometric lattice
+  ctx.strokeStyle = "rgba(253, 224, 71, 0.72)";
+  ctx.lineWidth = 5;
+  ctx.strokeRect(12, 16, w - 24, h - 32);
+
+  bctx.strokeStyle = "#dcdcdc";
+  bctx.lineWidth = 6;
+  bctx.strokeRect(12, 16, w - 24, h - 32);
+
+  for (let x = 64; x < w; x += 128) {
+    drawEightPointStar(
+      ctx,
+      x,
+      h / 2,
+      36,
+      "rgba(254, 240, 138, 0.78)",
+      "rgba(217, 119, 6, 0.22)",
+      3.5
+    );
+    drawEightPointStar(bctx, x, h / 2, 36, "#e5e5e5", undefined, 4);
   }
 
   const map = new THREE.CanvasTexture(c);
@@ -247,7 +360,7 @@ function createCedarWoodTexture(): {
 }
 
 /**
- * Desert-twilight PMREM reflection environment map for metallic brass & glossy pawn highlights.
+ * Desert-twilight PMREM reflection environment map for metallic brass, water sheen & crown highlights.
  */
 export function createQasrDesertEnvMap(
   renderer: THREE.WebGLRenderer
@@ -259,10 +372,10 @@ export function createQasrDesertEnvMap(
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     uniforms: {
-      topColor: { value: new THREE.Color("#0b132b") },
-      midColor: { value: new THREE.Color("#3b2147") },
-      horizonColor: { value: new THREE.Color("#d97706") },
-      groundColor: { value: new THREE.Color("#1a131f") },
+      topColor: { value: new THREE.Color("#091128") },
+      midColor: { value: new THREE.Color("#3b1f4c") },
+      horizonColor: { value: new THREE.Color("#ea8c2c") },
+      groundColor: { value: new THREE.Color("#131826") },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -280,10 +393,10 @@ export function createQasrDesertEnvMap(
       varying vec3 vWorldPos;
       void main() {
         float h = normalize(vWorldPos).y;
-        vec3 col = mix(horizonColor, midColor, smoothstep(-0.05, 0.35, h));
-        col = mix(col, topColor, smoothstep(0.3, 0.85, h));
+        vec3 col = mix(horizonColor, midColor, smoothstep(-0.05, 0.34, h));
+        col = mix(col, topColor, smoothstep(0.28, 0.85, h));
         if (h < 0.0) {
-          col = mix(horizonColor * 0.45, groundColor, smoothstep(0.0, -0.4, h));
+          col = mix(horizonColor * 0.42, groundColor, smoothstep(0.0, -0.4, h));
         }
         gl_FragColor = vec4(col, 1.0);
       }
@@ -292,9 +405,9 @@ export function createQasrDesertEnvMap(
   const sky = new THREE.Mesh(skyGeo, skyMat);
   envScene.add(sky);
 
-  // Warm palace lantern light orbs baked into reflection map
-  const orbGeo = new THREE.SphereGeometry(1.4, 10, 10);
-  const orbMat = new THREE.MeshBasicMaterial({ color: "#fde68a" });
+  // Warm palace lantern orbs baked into reflections
+  const orbGeo = new THREE.SphereGeometry(1.5, 10, 10);
+  const orbMat = new THREE.MeshBasicMaterial({ color: "#fef08a" });
   const positions: [number, number, number][] = [
     [12, 9, 10],
     [-12, 10, -10],
@@ -317,13 +430,102 @@ export function createQasrDesertEnvMap(
   return rt.texture;
 }
 
+/**
+ * Rich Moroccan desert-twilight sky dome so camera orbits always frame a lush palace night!
+ */
+export function buildQasrSkyDome(bucket: DisposableBucket): THREE.Mesh {
+  const skyGeo = new THREE.SphereGeometry(68, 28, 18);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color("#070d1f") },
+      midColor: { value: new THREE.Color("#1f163b") },
+      horizonColor: { value: new THREE.Color("#6b3426") },
+      bottomColor: { value: new THREE.Color("#08101c") },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 midColor;
+      uniform vec3 horizonColor;
+      uniform vec3 bottomColor;
+      varying vec3 vWorldPos;
+      void main() {
+        float h = normalize(vWorldPos).y;
+        vec3 col = mix(horizonColor, midColor, smoothstep(-0.04, 0.25, h));
+        col = mix(col, topColor, smoothstep(0.22, 0.78, h));
+        if (h < -0.02) {
+          col = mix(horizonColor * 0.55, bottomColor, smoothstep(-0.02, -0.35, h));
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  bucket.geometries.push(skyGeo);
+  bucket.materials.push(skyMat);
+  return new THREE.Mesh(skyGeo, skyMat);
+}
+
+/**
+ * Creates a beveled 3D tile geometry so every single board square catches warm specular highlights!
+ */
+function createBeveledTileGeometry(): THREE.BufferGeometry {
+  const inner = TILE_SIZE - 0.08;
+  const half = inner / 2;
+  const r = 0.05;
+  const shape = new THREE.Shape();
+  shape.moveTo(-half + r, -half);
+  shape.lineTo(half - r, -half);
+  shape.quadraticCurveTo(half, -half, half, -half + r);
+  shape.lineTo(half, half - r);
+  shape.quadraticCurveTo(half, half, half - r, half);
+  shape.lineTo(-half + r, half);
+  shape.quadraticCurveTo(-half, half, -half, half - r);
+  shape.lineTo(-half, -half + r);
+  shape.quadraticCurveTo(-half, -half, -half + r, -half);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.13,
+    bevelEnabled: true,
+    bevelThickness: 0.032,
+    bevelSize: 0.036,
+    bevelSegments: 2,
+  });
+  // Rotate so the extruded tile lies flat on XZ with top surface right at y = 0
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -0.162, 0);
+
+  // Normalize UVs onto [0, 1] across the top face so the 512x512 Zellige texture maps perfectly!
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const invSpan = 1 / TILE_SIZE;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    uv.setXY(i, x * invSpan + 0.5, z * invSpan + 0.5);
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // ============================================================================
-// Palace Courtyard 9x9 Board Builder
+// Elevated Moroccan Royal Palace Courtyard + Oasis Moat + Corner Arches
 // ============================================================================
 export interface QasrBoardArtHandle {
   group: THREE.Group;
   tileMeshes: THREE.Mesh[][];
   lanternLights: THREE.PointLight[];
+  lanternBulbs: THREE.Mesh[];
+  waterMat: THREE.ShaderMaterial;
   dustPoints: THREE.Points;
   cedarMat: THREE.MeshStandardMaterial;
   brassMat: THREE.MeshStandardMaterial;
@@ -334,9 +536,9 @@ export function buildQasrPalaceBoard(
 ): QasrBoardArtHandle {
   const group = new THREE.Group();
 
-  const obsidianTex = createStoneTileTexture("obsidian");
-  const ivoryTex = createStoneTileTexture("ivory");
-  const cedarTex = createCedarWoodTexture();
+  const obsidianTex = createZelligeTileTexture("obsidian");
+  const ivoryTex = createZelligeTileTexture("ivory");
+  const cedarTex = createCedarFiligreeTexture();
 
   bucket.textures.push(
     obsidianTex.map,
@@ -350,47 +552,53 @@ export function buildQasrPalaceBoard(
   const obsidianMat = new THREE.MeshStandardMaterial({
     map: obsidianTex.map,
     bumpMap: obsidianTex.bump,
-    bumpScale: 0.025,
-    roughness: 0.36,
-    metalness: 0.16,
+    bumpScale: 0.035,
+    roughness: 0.3,
+    metalness: 0.22,
   });
 
   const ivoryMat = new THREE.MeshStandardMaterial({
     map: ivoryTex.map,
     bumpMap: ivoryTex.bump,
-    bumpScale: 0.025,
-    roughness: 0.48,
-    metalness: 0.08,
+    bumpScale: 0.032,
+    roughness: 0.38,
+    metalness: 0.1,
   });
 
   const brassMat = new THREE.MeshStandardMaterial({
-    color: "#e2a93b",
-    roughness: 0.24,
-    metalness: 0.88,
-    emissive: new THREE.Color("#452704"),
-    emissiveIntensity: 0.22,
+    color: "#eab343",
+    roughness: 0.2,
+    metalness: 0.9,
+    emissive: new THREE.Color("#522e04"),
+    emissiveIntensity: 0.24,
   });
 
   const cedarMat = new THREE.MeshStandardMaterial({
     map: cedarTex.map,
     bumpMap: cedarTex.bump,
-    bumpScale: 0.03,
-    roughness: 0.44,
-    metalness: 0.12,
+    bumpScale: 0.038,
+    roughness: 0.38,
+    metalness: 0.16,
   });
 
-  const darkPlinthMat = new THREE.MeshStandardMaterial({
-    color: "#0e1320",
+  const sandstonePlinthMat = new THREE.MeshStandardMaterial({
+    color: "#221c2c",
+    roughness: 0.56,
+    metalness: 0.2,
+  });
+
+  const warmSandstoneMat = new THREE.MeshStandardMaterial({
+    color: "#b78e5f",
     roughness: 0.62,
-    metalness: 0.25,
+    metalness: 0.08,
   });
 
   const grooveFloorMat = new THREE.MeshStandardMaterial({
-    color: "#1b1410",
-    roughness: 0.72,
-    metalness: 0.28,
-    emissive: new THREE.Color("#3b2208"),
-    emissiveIntensity: 0.16,
+    color: "#1b140f",
+    roughness: 0.68,
+    metalness: 0.34,
+    emissive: new THREE.Color("#452708"),
+    emissiveIntensity: 0.22,
   });
 
   bucket.materials.push(
@@ -398,73 +606,160 @@ export function buildQasrPalaceBoard(
     ivoryMat,
     brassMat,
     cedarMat,
-    darkPlinthMat,
+    sandstonePlinthMat,
+    warmSandstoneMat,
     grooveFloorMat
   );
 
-  // 1. Terraced Royal Palace Plinth Base
-  const outerSpan = BOARD_SPAN + 1.55;
-  const plinthGeo = new THREE.BoxGeometry(outerSpan, 0.75, outerSpan);
-  bucket.geometries.push(plinthGeo);
-  const plinth = new THREE.Mesh(plinthGeo, darkPlinthMat);
+  // 1. Elevated Royal Palace Courtyard Plinth + Stepped Sandstone Terrace
+  const outerSpan = BOARD_SPAN + 1.65;
+  const plinthGeo = new THREE.BoxGeometry(outerSpan, 0.72, outerSpan);
+  const terraceGeo = new THREE.BoxGeometry(outerSpan + 0.95, 0.45, outerSpan + 0.95);
+  bucket.geometries.push(plinthGeo, terraceGeo);
+
+  const plinth = new THREE.Mesh(plinthGeo, sandstonePlinthMat);
   plinth.position.y = -0.48;
   plinth.receiveShadow = true;
   group.add(plinth);
 
-  const subPlinthGeo = new THREE.BoxGeometry(outerSpan + 0.9, 0.5, outerSpan + 0.9);
-  bucket.geometries.push(subPlinthGeo);
-  const subPlinth = new THREE.Mesh(subPlinthGeo, darkPlinthMat);
-  subPlinth.position.y = -0.92;
-  group.add(subPlinth);
+  const terrace = new THREE.Mesh(terraceGeo, warmSandstoneMat);
+  terrace.position.y = -0.92;
+  terrace.receiveShadow = true;
+  group.add(terrace);
 
-  // Groove floor bed (visible between the 9x9 tiles so wall slots are unmistakable!)
-  const grooveBedGeo = new THREE.BoxGeometry(BOARD_SPAN + 0.18, 0.16, BOARD_SPAN + 0.18);
+  // Groove floor bed (shows recessed brass-warm mortar channels cleanly!)
+  const grooveBedGeo = new THREE.BoxGeometry(
+    BOARD_SPAN + 0.2,
+    0.16,
+    BOARD_SPAN + 0.2
+  );
   bucket.geometries.push(grooveBedGeo);
   const grooveBed = new THREE.Mesh(grooveBedGeo, grooveFloorMat);
-  grooveBed.position.y = -0.14;
+  grooveBed.position.y = -0.15;
   grooveBed.receiveShadow = true;
   group.add(grooveBed);
 
-  // Antique brass outer frame molding bars
-  const frameLen = outerSpan + 0.08;
-  const barLongGeo = new THREE.BoxGeometry(frameLen, 0.14, 0.2);
-  const barSideGeo = new THREE.BoxGeometry(0.2, 0.14, frameLen);
+  // Antique brass outer frame rails
+  const frameLen = outerSpan + 0.1;
+  const barLongGeo = new THREE.BoxGeometry(frameLen, 0.16, 0.22);
+  const barSideGeo = new THREE.BoxGeometry(0.22, 0.16, frameLen);
   bucket.geometries.push(barLongGeo, barSideGeo);
   const halfOuter = outerSpan / 2 - 0.08;
 
   const northBar = new THREE.Mesh(barLongGeo, brassMat);
-  northBar.position.set(0, -0.06, -halfOuter);
+  northBar.position.set(0, -0.05, -halfOuter);
   const southBar = new THREE.Mesh(barLongGeo, brassMat);
-  southBar.position.set(0, -0.06, halfOuter);
+  southBar.position.set(0, -0.05, halfOuter);
   const westBar = new THREE.Mesh(barSideGeo, brassMat);
-  westBar.position.set(-halfOuter, -0.06, 0);
+  westBar.position.set(-halfOuter, -0.05, 0);
   const eastBar = new THREE.Mesh(barSideGeo, brassMat);
-  eastBar.position.set(halfOuter, -0.06, 0);
+  eastBar.position.set(halfOuter, -0.05, 0);
   group.add(northBar, southBar, westBar, eastBar);
 
-  // 2. Carved 9x9 Tile Grid
-  const tileGeo = new THREE.BoxGeometry(TILE_SIZE, 0.16, TILE_SIZE);
-  bucket.geometries.push(tileGeo);
+  // 2. Shimmering Turquoise Oasis Water Moat + Outer Palace Courtyard Wall
+  const moatSpan = outerSpan + 7.2;
+  const waterGeo = new THREE.PlaneGeometry(moatSpan, moatSpan, 1, 1);
+  const waterMat = new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uDeepColor: { value: new THREE.Color("#064e63") },
+      uShallowColor: { value: new THREE.Color("#14b8a6") },
+      uHighlight: { value: new THREE.Color("#99f6e4") },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uDeepColor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uHighlight;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 p = vUv * 12.0;
+        float w1 = sin(p.x * 1.4 + uTime * 1.15) * cos(p.y * 1.3 - uTime * 0.9);
+        float w2 = sin((p.x + p.y) * 1.1 - uTime * 1.45) * 0.5;
+        float caustic = smoothstep(0.35, 1.0, (w1 + w2) * 0.5 + 0.5);
+
+        // Distance from center for soft turquoise glow around the palace island
+        float dist = length(vUv - vec2(0.5)) * 2.0;
+        vec3 col = mix(uShallowColor, uDeepColor, clamp((dist - 0.52) * 1.6, 0.0, 1.0));
+        col = mix(col, uHighlight, caustic * 0.28);
+
+        // Soft fade at outer moat rim
+        float edgeFade = 1.0 - smoothstep(0.84, 1.0, dist);
+        gl_FragColor = vec4(col, 0.88 * edgeFade);
+      }
+    `,
+  });
+  bucket.geometries.push(waterGeo);
+  bucket.materials.push(waterMat);
+  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  waterMesh.rotation.x = -Math.PI / 2;
+  waterMesh.position.y = -1.04;
+  group.add(waterMesh);
+
+  // Subtle dark courtyard basin floor underneath the translucent oasis moat
+  const basinGeo = new THREE.PlaneGeometry(moatSpan + 4, moatSpan + 4);
+  const basinMat = new THREE.MeshStandardMaterial({
+    color: "#051923",
+    roughness: 0.9,
+    metalness: 0.1,
+  });
+  bucket.geometries.push(basinGeo);
+  bucket.materials.push(basinMat);
+  const basin = new THREE.Mesh(basinGeo, basinMat);
+  basin.rotation.x = -Math.PI / 2;
+  basin.position.y = -1.24;
+  group.add(basin);
+
+  // Outer carved palace courtyard parapet wall framing the water moat
+  const wallOuterDist = outerSpan / 2 + 2.65;
+  const parapetLen = wallOuterDist * 2 + 0.6;
+  const parapetLongGeo = new THREE.BoxGeometry(parapetLen, 0.55, 0.45);
+  const parapetSideGeo = new THREE.BoxGeometry(0.45, 0.55, parapetLen);
+  bucket.geometries.push(parapetLongGeo, parapetSideGeo);
+
+  const pN = new THREE.Mesh(parapetLongGeo, warmSandstoneMat);
+  pN.position.set(0, -0.92, -wallOuterDist);
+  const pS = new THREE.Mesh(parapetLongGeo, warmSandstoneMat);
+  pS.position.set(0, -0.92, wallOuterDist);
+  const pW = new THREE.Mesh(parapetSideGeo, warmSandstoneMat);
+  pW.position.set(-wallOuterDist, -0.92, 0);
+  const pE = new THREE.Mesh(parapetSideGeo, warmSandstoneMat);
+  pE.position.set(wallOuterDist, -0.92, 0);
+  group.add(pN, pS, pW, pE);
+
+  // 3. Carved 9x9 Beveled Zellige Tile Grid
+  const beveledTileGeo = createBeveledTileGeometry();
+  bucket.geometries.push(beveledTileGeo);
 
   const tileMeshes: THREE.Mesh[][] = [];
   for (let r = 0; r < BOARD_SIZE; r++) {
     const rowArr: THREE.Mesh[] = [];
     for (let c = 0; c < BOARD_SIZE; c++) {
       const isLight = (r + c) % 2 === 0;
-      const mesh = new THREE.Mesh(tileGeo, isLight ? ivoryMat : obsidianMat);
+      const mesh = new THREE.Mesh(
+        beveledTileGeo,
+        isLight ? ivoryMat : obsidianMat
+      );
       const { x, z } = cellToWorld(r, c);
-      mesh.position.set(x, -0.08, z);
+      mesh.position.set(x, 0, z);
       mesh.receiveShadow = true;
-      mesh.castShadow = false;
       group.add(mesh);
       rowArr.push(mesh);
     }
     tileMeshes.push(rowArr);
   }
 
-  // 3. Tiny antique brass intersection studs in the 8x8 mortar crossroads
-  //    (gives crystal-clear visual snapping points for wall placement!)
-  const studGeo = new THREE.CylinderGeometry(0.055, 0.065, 0.05, 8);
+  // 4. Antique Brass Intersection Studs at all 8x8 mortar crossroads
+  const studGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.055, 8);
   bucket.geometries.push(studGeo);
   const studInstanced = new THREE.InstancedMesh(
     studGeo,
@@ -484,61 +779,107 @@ export function buildQasrPalaceBoard(
   studInstanced.instanceMatrix.needsUpdate = true;
   group.add(studInstanced);
 
-  // 4. Four Corner Palace Lantern Pillars (warm atmospheric glow!)
+  // 5. Four Sculpted Corner Moroccan Horseshoe Arch Pavilions + Glowing Amber Fanous Lanterns!
   const lanternLights: THREE.PointLight[] = [];
-  const pillarGeo = new THREE.CylinderGeometry(0.18, 0.24, 1.35, 8);
-  const capGeo = new THREE.ConeGeometry(0.32, 0.34, 8);
-  const bulbGeo = new THREE.OctahedronGeometry(0.16, 1);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: "#fef08a" });
-  bucket.geometries.push(pillarGeo, capGeo, bulbGeo);
-  bucket.materials.push(bulbMat);
+  const lanternBulbs: THREE.Mesh[] = [];
 
-  const cornerOffset = outerSpan / 2 + 0.05;
+  const colGeo = new THREE.CylinderGeometry(0.14, 0.18, 1.75, 10);
+  const plinthCornerGeo = new THREE.BoxGeometry(1.18, 0.42, 1.18);
+  const archMiniGeo = new THREE.TorusGeometry(0.42, 0.085, 8, 18, Math.PI);
+  const domeGeo = new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  const spireGeo = new THREE.ConeGeometry(0.09, 0.36, 8);
+  const fanousBodyGeo = new THREE.OctahedronGeometry(0.22, 0);
+  const fanousMat = new THREE.MeshBasicMaterial({ color: "#fef08a" });
+
+  bucket.geometries.push(
+    colGeo,
+    plinthCornerGeo,
+    archMiniGeo,
+    domeGeo,
+    spireGeo,
+    fanousBodyGeo
+  );
+  bucket.materials.push(fanousMat);
+
+  const cornerOffset = outerSpan / 2 + 0.16;
   const corners: [number, number][] = [
     [-cornerOffset, -cornerOffset],
     [cornerOffset, -cornerOffset],
     [-cornerOffset, cornerOffset],
     [cornerOffset, cornerOffset],
   ];
+
   for (const [cx, cz] of corners) {
-    const lantern = new THREE.Group();
-    lantern.position.set(cx, 0, cz);
+    const pavilion = new THREE.Group();
+    pavilion.position.set(cx, -0.1, cz);
 
-    const pillar = new THREE.Mesh(pillarGeo, darkPlinthMat);
-    pillar.position.y = 0.2;
-    lantern.add(pillar);
+    const base = new THREE.Mesh(plinthCornerGeo, sandstonePlinthMat);
+    base.position.y = -0.15;
+    pavilion.add(base);
 
-    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
-    bulb.position.y = 1.02;
-    lantern.add(bulb);
+    // 4 miniature corner columns
+    const cOffsets: [number, number][] = [
+      [-0.4, -0.4],
+      [0.4, -0.4],
+      [-0.4, 0.4],
+      [0.4, 0.4],
+    ];
+    for (const [ox, oz] of cOffsets) {
+      const col = new THREE.Mesh(colGeo, warmSandstoneMat);
+      col.position.set(ox, 0.78, oz);
+      col.castShadow = true;
+      pavilion.add(col);
+    }
 
-    const cap = new THREE.Mesh(capGeo, brassMat);
-    cap.position.y = 1.28;
-    lantern.add(cap);
+    // Crossed Moroccan horseshoe arches crowning the pavilion
+    const arch1 = new THREE.Mesh(archMiniGeo, brassMat);
+    arch1.position.set(0, 1.56, 0.4);
+    const arch2 = new THREE.Mesh(archMiniGeo, brassMat);
+    arch2.position.set(0, 1.56, -0.4);
+    const arch3 = new THREE.Mesh(archMiniGeo, brassMat);
+    arch3.rotation.y = Math.PI / 2;
+    arch3.position.set(0.4, 1.56, 0);
+    const arch4 = new THREE.Mesh(archMiniGeo, brassMat);
+    arch4.rotation.y = Math.PI / 2;
+    arch4.position.set(-0.4, 1.56, 0);
+    pavilion.add(arch1, arch2, arch3, arch4);
 
-    const pt = new THREE.PointLight("#fbbf24", 1.15, 11, 1.8);
-    pt.position.set(0, 1.1, 0);
-    lantern.add(pt);
+    // Gilded dome & brass finial spire
+    const dome = new THREE.Mesh(domeGeo, brassMat);
+    dome.position.y = 1.9;
+    const spire = new THREE.Mesh(spireGeo, brassMat);
+    spire.position.y = 2.48;
+    pavilion.add(dome, spire);
+
+    // Suspended glowing amber Moroccan Fanous lantern inside!
+    const bulb = new THREE.Mesh(fanousBodyGeo, fanousMat);
+    bulb.position.y = 1.18;
+    pavilion.add(bulb);
+    lanternBulbs.push(bulb);
+
+    const pt = new THREE.PointLight("#fbbf24", 1.55, 13.5, 1.65);
+    pt.position.set(0, 1.2, 0);
+    pavilion.add(pt);
     lanternLights.push(pt);
 
-    group.add(lantern);
+    group.add(pavilion);
   }
 
-  // 5. Floating Golden Desert Dust Motes
-  const moteCount = 95;
+  // 6. Floating Golden Desert Dust Motes
+  const moteCount = 120;
   const motePos = new Float32Array(moteCount * 3);
   for (let i = 0; i < moteCount; i++) {
-    motePos[i * 3] = (Math.random() - 0.5) * 18;
-    motePos[i * 3 + 1] = Math.random() * 5.2 + 0.4;
-    motePos[i * 3 + 2] = (Math.random() - 0.5) * 18;
+    motePos[i * 3] = (Math.random() - 0.5) * 21;
+    motePos[i * 3 + 1] = Math.random() * 5.8 + 0.35;
+    motePos[i * 3 + 2] = (Math.random() - 0.5) * 21;
   }
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
   const dustMat = new THREE.PointsMaterial({
     color: "#fde68a",
-    size: 0.095,
+    size: 0.105,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.46,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
@@ -551,6 +892,8 @@ export function buildQasrPalaceBoard(
     group,
     tileMeshes,
     lanternLights,
+    lanternBulbs,
+    waterMat,
     dustPoints,
     cedarMat,
     brassMat,
@@ -558,7 +901,7 @@ export function buildQasrPalaceBoard(
 }
 
 // ============================================================================
-// Glowing Colored Goal Gate Arches (3-Second Visual Clarity!)
+// Glowing Goal Gate Portals with Animated Vertical Light Pillars
 // ============================================================================
 export interface GoalGateHandle {
   group: THREE.Group;
@@ -566,6 +909,7 @@ export interface GoalGateHandle {
   ownerId: string;
   portalMat: THREE.MeshBasicMaterial;
   stripMat: THREE.MeshBasicMaterial;
+  beamMat: THREE.MeshBasicMaterial;
   crownMesh: THREE.Mesh;
   baseColor: THREE.Color;
 }
@@ -579,70 +923,92 @@ export function buildGoalGateArch(
   const group = new THREE.Group();
   const baseColor = new THREE.Color(colorHex);
 
-  // Glowing floor threshold strip along the entire 9-tile finish edge!
-  const stripGeo = new THREE.BoxGeometry(BOARD_SPAN - 0.16, 0.045, 0.14);
+  // Full-width glowing floor finish strip along the 9-tile goal edge!
+  const stripGeo = new THREE.BoxGeometry(BOARD_SPAN - 0.1, 0.06, 0.16);
   const stripMat = new THREE.MeshBasicMaterial({
     color: baseColor,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.84,
   });
   const strip = new THREE.Mesh(stripGeo, stripMat);
-  strip.position.set(0, 0.03, -0.58);
+  strip.position.set(0, 0.035, -0.56);
   group.add(strip);
 
   // Twin Royal Horseshoe Gate Pillars centered at the finish edge
-  const pillarGeo = new THREE.CylinderGeometry(0.19, 0.25, 1.55, 10);
+  const pillarGeo = new THREE.CylinderGeometry(0.2, 0.27, 1.72, 12);
   const pillarMat = new THREE.MeshStandardMaterial({
     color: "#1e293b",
-    roughness: 0.42,
+    roughness: 0.38,
     metalness: 0.35,
   });
+  const capGeo = new THREE.CylinderGeometry(0.28, 0.22, 0.18, 12);
+
   const leftPillar = new THREE.Mesh(pillarGeo, pillarMat);
-  leftPillar.position.set(-1.35, 0.72, -0.96);
+  leftPillar.position.set(-1.42, 0.82, -0.98);
   leftPillar.castShadow = true;
+  const leftCap = new THREE.Mesh(capGeo, brassMat);
+  leftCap.position.set(-1.42, 1.68, -0.98);
 
   const rightPillar = new THREE.Mesh(pillarGeo, pillarMat);
-  rightPillar.position.set(1.35, 0.72, -0.96);
+  rightPillar.position.set(1.42, 0.82, -0.98);
   rightPillar.castShadow = true;
-  group.add(leftPillar, rightPillar);
+  const rightCap = new THREE.Mesh(capGeo, brassMat);
+  rightCap.position.set(1.42, 1.68, -0.98);
+  group.add(leftPillar, rightPillar, leftCap, rightCap);
 
-  // Glowing Moroccan Archway Curve connecting the two pillars
-  const archGeo = new THREE.TorusGeometry(1.35, 0.14, 10, 26, Math.PI);
+  // Glowing Moroccan Horseshoe Archway Curve
+  const archGeo = new THREE.TorusGeometry(1.42, 0.15, 12, 28, Math.PI);
   const arch = new THREE.Mesh(archGeo, brassMat);
-  arch.position.set(0, 1.38, -0.96);
+  arch.position.set(0, 1.54, -0.98);
   group.add(arch);
 
   // Radiant Portal Energy Veil inside the Arch
-  const portalGeo = new THREE.CircleGeometry(1.24, 24, 0, Math.PI);
+  const portalGeo = new THREE.CircleGeometry(1.3, 26, 0, Math.PI);
   const portalMat = new THREE.MeshBasicMaterial({
     color: baseColor,
     transparent: true,
-    opacity: 0.32,
+    opacity: 0.34,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const portal = new THREE.Mesh(portalGeo, portalMat);
-  portal.position.set(0, 1.38, -0.96);
+  portal.position.set(0, 1.54, -0.98);
   group.add(portal);
 
-  // Lower portal curtain
-  const curtainGeo = new THREE.PlaneGeometry(2.48, 1.38);
+  const curtainGeo = new THREE.PlaneGeometry(2.6, 1.54);
   const curtain = new THREE.Mesh(curtainGeo, portalMat);
-  curtain.position.set(0, 0.69, -0.96);
+  curtain.position.set(0, 0.77, -0.98);
   group.add(curtain);
 
+  // Animated Vertical Light Pillars flanking the finish edge so players spot their target instantly!
+  const beamGeo = new THREE.CylinderGeometry(0.06, 0.18, 2.75, 10, 1, true);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: baseColor,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const beamOffsets = [-BOARD_SPAN * 0.42, -1.42, 1.42, BOARD_SPAN * 0.42];
+  for (const bx of beamOffsets) {
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(bx, 1.42, Math.abs(bx) > 2 ? -0.62 : -0.98);
+    group.add(beam);
+  }
+
   // Floating glowing crown diamond finial atop the arch
-  const crownGeo = new THREE.OctahedronGeometry(0.28, 0);
+  const crownGeo = new THREE.OctahedronGeometry(0.3, 0);
   const crownMat = new THREE.MeshStandardMaterial({
     color: baseColor,
     emissive: baseColor,
-    emissiveIntensity: 1.15,
-    roughness: 0.18,
-    metalness: 0.4,
+    emissiveIntensity: 1.25,
+    roughness: 0.16,
+    metalness: 0.45,
   });
   const crownMesh = new THREE.Mesh(crownGeo, crownMat);
-  crownMesh.position.set(0, 2.98, -0.96);
+  crownMesh.position.set(0, 3.22, -0.98);
   group.add(crownMesh);
 
   // Position & rotate gate group to its assigned edge
@@ -667,19 +1033,21 @@ export function buildGoalGateArch(
     ownerId,
     portalMat,
     stripMat,
+    beamMat,
     crownMesh,
     baseColor,
   };
 }
 
 // ============================================================================
-// Sculpted Royal Moroccan Chess-Pawn Figurine
+// Multi-Tiered Carved Moroccan Sultan / Vizier Royal Pawn Figurine
 // ============================================================================
 export interface RoyalPawnHandle {
   group: THREE.Group;
   bodyGroup: THREE.Group;
   crownGem: THREE.Mesh;
   activeRing: THREE.Mesh;
+  outerAuraRing: THREE.Mesh;
   colorHex: string;
 }
 
@@ -695,86 +1063,120 @@ export function buildRoyalPawnMesh(
   const primaryColor = new THREE.Color(colorHex);
   const accentColor = new THREE.Color(accentHex);
 
-  // Lathe silhouette for sculpted Moroccan chess pawn
+  // Ornate multi-tiered Moroccan Sultan/Vizier lathe silhouette
   const pts: THREE.Vector2[] = [
     new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.38, 0.0),
-    new THREE.Vector2(0.4, 0.09),
-    new THREE.Vector2(0.32, 0.17),
-    new THREE.Vector2(0.24, 0.25),
-    new THREE.Vector2(0.17, 0.56),
-    new THREE.Vector2(0.23, 0.65),
-    new THREE.Vector2(0.14, 0.72),
-    new THREE.Vector2(0.22, 0.88),
-    new THREE.Vector2(0.15, 1.04),
-    new THREE.Vector2(0.0, 1.06),
+    new THREE.Vector2(0.4, 0.0),
+    new THREE.Vector2(0.42, 0.08),
+    new THREE.Vector2(0.36, 0.14),
+    new THREE.Vector2(0.34, 0.21),
+    new THREE.Vector2(0.24, 0.3),
+    new THREE.Vector2(0.18, 0.54),
+    new THREE.Vector2(0.25, 0.64),
+    new THREE.Vector2(0.21, 0.72),
+    new THREE.Vector2(0.15, 0.78),
+    new THREE.Vector2(0.25, 0.92),
+    new THREE.Vector2(0.22, 1.06),
+    new THREE.Vector2(0.16, 1.12),
+    new THREE.Vector2(0.0, 1.14),
   ];
 
-  const bodyGeo = new THREE.LatheGeometry(pts, 24);
+  const bodyGeo = new THREE.LatheGeometry(pts, 28);
   const bodyMat = new THREE.MeshStandardMaterial({
     color: primaryColor,
-    roughness: 0.22,
-    metalness: 0.26,
+    roughness: 0.18,
+    metalness: 0.3,
     emissive: primaryColor,
-    emissiveIntensity: 0.18,
+    emissiveIntensity: 0.22,
   });
   const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.castShadow = true;
   body.receiveShadow = true;
   bodyGroup.add(body);
 
-  // Antique brass base collar & neck ring
-  const baseCollarGeo = new THREE.TorusGeometry(0.36, 0.04, 10, 24);
+  // Heavy gilded brass base ring, waist band & Sultan collar bezel
+  const baseCollarGeo = new THREE.TorusGeometry(0.39, 0.044, 10, 28);
   const baseCollar = new THREE.Mesh(baseCollarGeo, brassMat);
   baseCollar.rotation.x = Math.PI / 2;
-  baseCollar.position.y = 0.09;
+  baseCollar.position.y = 0.08;
   bodyGroup.add(baseCollar);
 
-  const neckCollarGeo = new THREE.TorusGeometry(0.21, 0.032, 10, 20);
-  const neckCollar = new THREE.Mesh(neckCollarGeo, brassMat);
-  neckCollar.rotation.x = Math.PI / 2;
-  neckCollar.position.y = 0.66;
-  bodyGroup.add(neckCollar);
+  const waistBandGeo = new THREE.TorusGeometry(0.23, 0.032, 10, 24);
+  const waistBand = new THREE.Mesh(waistBandGeo, brassMat);
+  waistBand.rotation.x = Math.PI / 2;
+  waistBand.position.y = 0.64;
+  bodyGroup.add(waistBand);
 
-  // Glowing faceted crystal crown orb
-  const crownGeo = new THREE.OctahedronGeometry(0.19, 1);
+  const crownSeatGeo = new THREE.TorusGeometry(0.19, 0.03, 10, 22);
+  const crownSeat = new THREE.Mesh(crownSeatGeo, brassMat);
+  crownSeat.rotation.x = Math.PI / 2;
+  crownSeat.position.y = 1.12;
+  bodyGroup.add(crownSeat);
+
+  // 4-prong miniature gold crown bezel holding the crystalline gem
+  const prongGeo = new THREE.ConeGeometry(0.036, 0.16, 6);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const prong = new THREE.Mesh(prongGeo, brassMat);
+    prong.position.set(Math.cos(a) * 0.16, 1.19, Math.sin(a) * 0.16);
+    bodyGroup.add(prong);
+  }
+
+  // Glowing faceted crystal crown gem
+  const crownGeo = new THREE.OctahedronGeometry(0.21, 0);
   const crownMat = new THREE.MeshStandardMaterial({
     color: accentColor,
     emissive: primaryColor,
-    emissiveIntensity: 1.1,
-    roughness: 0.12,
-    metalness: 0.2,
+    emissiveIntensity: 1.35,
+    roughness: 0.1,
+    metalness: 0.22,
   });
   const crownGem = new THREE.Mesh(crownGeo, crownMat);
-  crownGem.position.y = 1.24;
+  crownGem.position.y = 1.34;
   crownGem.castShadow = true;
   bodyGroup.add(crownGem);
 
-  // Active-turn pulsing ground halo ring (hidden unless active)
-  const ringGeo = new THREE.RingGeometry(0.42, 0.54, 28);
+  // Dual floating ground aura rings for the active player
+  const ringGeo = new THREE.RingGeometry(0.43, 0.53, 30);
   const ringMat = new THREE.MeshBasicMaterial({
     color: accentColor,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     side: THREE.DoubleSide,
   });
   const activeRing = new THREE.Mesh(ringGeo, ringMat);
   activeRing.rotation.x = -Math.PI / 2;
-  activeRing.position.y = 0.035;
+  activeRing.position.y = 0.04;
   activeRing.visible = false;
   group.add(activeRing);
+
+  const outerGeo = new THREE.RingGeometry(0.56, 0.63, 8);
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: primaryColor,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const outerAuraRing = new THREE.Mesh(outerGeo, outerMat);
+  outerAuraRing.rotation.x = -Math.PI / 2;
+  outerAuraRing.position.y = 0.035;
+  outerAuraRing.visible = false;
+  group.add(outerAuraRing);
 
   return {
     group,
     bodyGroup,
     crownGem,
     activeRing,
+    outerAuraRing,
     colorHex,
   };
 }
 
 // ============================================================================
-// Beveled Cedarwood & Antique Brass 3D Wall Mesh + Preview Wall
+// Carved Cedarwood + Embossed Gold Filigree 3D Wall Mesh + Holographic Preview
 // ============================================================================
 export function buildWallMesh(
   orientation: WallOrientation,
@@ -784,7 +1186,7 @@ export function buildWallMesh(
 ): THREE.Group {
   const group = new THREE.Group();
 
-  // Main cedarwood plank
+  // Main carved cedarwood plank
   const plankGeo = new THREE.BoxGeometry(WALL_LENGTH, WALL_HEIGHT, WALL_THICKNESS);
   const plank = new THREE.Mesh(plankGeo, cedarMat);
   plank.position.y = WALL_HEIGHT / 2;
@@ -792,37 +1194,54 @@ export function buildWallMesh(
   plank.receiveShadow = true;
   group.add(plank);
 
-  // Antique brass top crest rail
-  const crestGeo = new THREE.BoxGeometry(
-    WALL_LENGTH + 0.04,
+  // Raised antique brass base molding & crown rail
+  const baseRailGeo = new THREE.BoxGeometry(
+    WALL_LENGTH + 0.06,
     0.09,
-    WALL_THICKNESS + 0.04
+    WALL_THICKNESS + 0.05
+  );
+  const baseRail = new THREE.Mesh(baseRailGeo, brassMat);
+  baseRail.position.y = 0.045;
+  group.add(baseRail);
+
+  const crestGeo = new THREE.BoxGeometry(
+    WALL_LENGTH + 0.05,
+    0.1,
+    WALL_THICKNESS + 0.05
   );
   const crest = new THREE.Mesh(crestGeo, brassMat);
-  crest.position.y = WALL_HEIGHT + 0.02;
+  crest.position.y = WALL_HEIGHT + 0.03;
   crest.castShadow = true;
   group.add(crest);
 
-  // Subtle owner gemstone inlay line along the top crest
-  const inlayGeo = new THREE.BoxGeometry(WALL_LENGTH - 0.36, 0.04, 0.07);
+  // Glowing player-gemstone filigree crest line along the top
+  const inlayGeo = new THREE.BoxGeometry(WALL_LENGTH - 0.34, 0.045, 0.075);
   const inlayMat = new THREE.MeshStandardMaterial({
     color: ownerColorHex,
     emissive: new THREE.Color(ownerColorHex),
-    emissiveIntensity: 0.7,
-    roughness: 0.25,
-    metalness: 0.3,
+    emissiveIntensity: 0.85,
+    roughness: 0.2,
+    metalness: 0.35,
   });
   const inlay = new THREE.Mesh(inlayGeo, inlayMat);
-  inlay.position.y = WALL_HEIGHT + 0.068;
+  inlay.position.y = WALL_HEIGHT + 0.088;
   group.add(inlay);
 
-  // End-cap brass finials
-  const capGeo = new THREE.CylinderGeometry(0.11, 0.12, WALL_HEIGHT + 0.08, 8);
+  // Fluted brass end-pillars with miniature Moroccan onion-dome finials
+  const capGeo = new THREE.CylinderGeometry(0.115, 0.13, WALL_HEIGHT + 0.09, 10);
+  const finialGeo = new THREE.SphereGeometry(0.11, 10, 8);
+
   const capL = new THREE.Mesh(capGeo, brassMat);
-  capL.position.set(-WALL_LENGTH / 2, WALL_HEIGHT / 2 + 0.02, 0);
+  capL.position.set(-WALL_LENGTH / 2, WALL_HEIGHT / 2 + 0.03, 0);
+  const finL = new THREE.Mesh(finialGeo, brassMat);
+  finL.position.set(-WALL_LENGTH / 2, WALL_HEIGHT + 0.11, 0);
+
   const capR = new THREE.Mesh(capGeo, brassMat);
-  capR.position.set(WALL_LENGTH / 2, WALL_HEIGHT / 2 + 0.02, 0);
-  group.add(capL, capR);
+  capR.position.set(WALL_LENGTH / 2, WALL_HEIGHT / 2 + 0.03, 0);
+  const finR = new THREE.Mesh(finialGeo, brassMat);
+  finR.position.set(WALL_LENGTH / 2, WALL_HEIGHT + 0.11, 0);
+
+  group.add(capL, finL, capR, finR);
 
   if (orientation === "V") {
     group.rotation.y = Math.PI / 2;
@@ -835,6 +1254,7 @@ export interface WallPreviewHandle {
   group: THREE.Group;
   bodyMat: THREE.MeshStandardMaterial;
   edgeMat: THREE.MeshBasicMaterial;
+  wireMat: THREE.LineBasicMaterial;
   setValid: (valid: boolean) => void;
 }
 
@@ -844,25 +1264,37 @@ export function buildWallPreviewMesh(): WallPreviewHandle {
   const bodyGeo = new THREE.BoxGeometry(
     WALL_LENGTH,
     WALL_HEIGHT,
-    WALL_THICKNESS + 0.03
+    WALL_THICKNESS + 0.05
   );
   const bodyMat = new THREE.MeshStandardMaterial({
     color: "#34d399",
     emissive: new THREE.Color("#10b981"),
-    emissiveIntensity: 0.9,
+    emissiveIntensity: 1.05,
     transparent: true,
-    opacity: 0.62,
-    roughness: 0.2,
+    opacity: 0.56,
+    roughness: 0.18,
     metalness: 0.2,
   });
   const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.position.y = WALL_HEIGHT / 2 + 0.03;
+  body.position.y = WALL_HEIGHT / 2 + 0.04;
   group.add(body);
 
+  // Holographic crisp edge wireframe outline for instant mobile readability
+  const edgesGeo = new THREE.EdgesGeometry(bodyGeo);
+  const wireMat = new THREE.LineBasicMaterial({
+    color: "#fef08a",
+    transparent: true,
+    opacity: 0.95,
+  });
+  const wire = new THREE.LineSegments(edgesGeo, wireMat);
+  wire.position.y = WALL_HEIGHT / 2 + 0.04;
+  group.add(wire);
+
+  // Glowing top beacon bar
   const edgeGeo = new THREE.BoxGeometry(
-    WALL_LENGTH + 0.08,
-    0.09,
-    WALL_THICKNESS + 0.08
+    WALL_LENGTH + 0.1,
+    0.1,
+    WALL_THICKNESS + 0.1
   );
   const edgeMat = new THREE.MeshBasicMaterial({
     color: "#fef08a",
@@ -870,7 +1302,7 @@ export function buildWallPreviewMesh(): WallPreviewHandle {
     opacity: 0.95,
   });
   const edge = new THREE.Mesh(edgeGeo, edgeMat);
-  edge.position.y = WALL_HEIGHT + 0.07;
+  edge.position.y = WALL_HEIGHT + 0.08;
   group.add(edge);
 
   const setValid = (valid: boolean) => {
@@ -878,19 +1310,21 @@ export function buildWallPreviewMesh(): WallPreviewHandle {
       bodyMat.color.set("#34d399");
       bodyMat.emissive.set("#10b981");
       edgeMat.color.set("#fef08a");
+      wireMat.color.set("#a7f3d0");
     } else {
       bodyMat.color.set("#f43f5e");
       bodyMat.emissive.set("#e11d48");
       edgeMat.color.set("#fecdd3");
+      wireMat.color.set("#fda4af");
     }
   };
 
   group.visible = false;
-  return { group, bodyMat, edgeMat, setValid };
+  return { group, bodyMat, edgeMat, wireMat, setValid };
 }
 
 // ============================================================================
-// Wall-Slam Shockwave & Dust Plume + Pawn Sparkle FX System
+// Wall-Slam Shockwave & Golden Dust Plume + Pawn Sparkle FX System
 // ============================================================================
 interface ShockwaveRing {
   mesh: THREE.Mesh;
@@ -913,7 +1347,12 @@ interface BurstParticle {
 export interface QasrFxSystem {
   group: THREE.Group;
   spawnWallSlam: (x: number, z: number, colorHex: string) => void;
-  spawnPawnLanding: (x: number, z: number, colorHex: string, isJump: boolean) => void;
+  spawnPawnLanding: (
+    x: number,
+    z: number,
+    colorHex: string,
+    isJump: boolean
+  ) => void;
   update: (dt: number) => void;
   dispose: () => void;
 }
@@ -923,50 +1362,55 @@ export function createQasrFxSystem(): QasrFxSystem {
   const rings: ShockwaveRing[] = [];
   const particles: BurstParticle[] = [];
 
-  const ringGeo = new THREE.RingGeometry(0.28, 0.44, 28);
-  const puffGeo = new THREE.DodecahedronGeometry(0.1, 0);
+  const ringGeo = new THREE.RingGeometry(0.28, 0.45, 30);
+  const puffGeo = new THREE.DodecahedronGeometry(0.105, 0);
 
   const spawnWallSlam = (x: number, z: number, colorHex: string) => {
-    // 1. Expanding golden shockwave ring
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(ringGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, 0.06, z);
-    group.add(mesh);
-    rings.push({ mesh, mat, age: 0, duration: 0.58, maxScale: 4.8 });
-
-    // 2. Cedar & sandstone dust plume particles
-    for (let i = 0; i < 16; i++) {
-      const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
-      const speed = 1.4 + Math.random() * 2.1;
-      const pMat = new THREE.MeshBasicMaterial({
-        color: i % 3 === 0 ? "#fde68a" : "#d6b485",
+    // Dual expanding shockwave rings (outer gold + inner player color)
+    [
+      { col: "#fde047", dur: 0.62, max: 5.2 },
+      { col: colorHex, dur: 0.48, max: 3.8 },
+    ].forEach((cfg) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: cfg.col,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, 0.065, z);
+      group.add(mesh);
+      rings.push({ mesh, mat, age: 0, duration: cfg.dur, maxScale: cfg.max });
+    });
+
+    // Golden & cedarwood dust plume particles
+    for (let i = 0; i < 20; i++) {
+      const angle = (i / 20) * Math.PI * 2 + Math.random() * 0.25;
+      const speed = 1.5 + Math.random() * 2.3;
+      const pMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? "#fef08a" : "#d6b485",
+        transparent: true,
+        opacity: 0.88,
         depthWrite: false,
       });
       const pMesh = new THREE.Mesh(puffGeo, pMat);
       pMesh.position.set(
-        x + (Math.random() - 0.5) * 0.7,
-        0.14,
-        z + (Math.random() - 0.5) * 0.7
+        x + (Math.random() - 0.5) * 0.75,
+        0.15,
+        z + (Math.random() - 0.5) * 0.75
       );
       group.add(pMesh);
       particles.push({
         mesh: pMesh,
         mat: pMat,
         vx: Math.cos(angle) * speed,
-        vy: 1.5 + Math.random() * 1.9,
+        vy: 1.7 + Math.random() * 2.0,
         vz: Math.sin(angle) * speed,
         age: 0,
-        duration: 0.45 + Math.random() * 0.3,
+        duration: 0.48 + Math.random() * 0.32,
       });
     }
   };
@@ -980,45 +1424,45 @@ export function createQasrFxSystem(): QasrFxSystem {
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(ringGeo, mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, 0.05, z);
+    mesh.position.set(x, 0.055, z);
     group.add(mesh);
     rings.push({
       mesh,
       mat,
       age: 0,
-      duration: isJump ? 0.52 : 0.36,
-      maxScale: isJump ? 3.1 : 2.1,
+      duration: isJump ? 0.54 : 0.38,
+      maxScale: isJump ? 3.3 : 2.2,
     });
 
-    const count = isJump ? 12 : 6;
+    const count = isJump ? 14 : 7;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2;
-      const speed = (isJump ? 1.8 : 1.0) + Math.random() * 0.9;
+      const speed = (isJump ? 1.9 : 1.1) + Math.random() * 0.9;
       const pMat = new THREE.MeshBasicMaterial({
         color: i % 2 === 0 ? colorHex : "#fef08a",
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         depthWrite: false,
       });
       const pMesh = new THREE.Mesh(puffGeo, pMat);
-      pMesh.scale.setScalar(0.65);
+      pMesh.scale.setScalar(0.68);
       pMesh.position.set(x, 0.16, z);
       group.add(pMesh);
       particles.push({
         mesh: pMesh,
         mat: pMat,
         vx: Math.cos(angle) * speed,
-        vy: 1.4 + Math.random() * 1.4,
+        vy: 1.5 + Math.random() * 1.5,
         vz: Math.sin(angle) * speed,
         age: 0,
-        duration: 0.38 + Math.random() * 0.2,
+        duration: 0.4 + Math.random() * 0.2,
       });
     }
   };
@@ -1030,7 +1474,7 @@ export function createQasrFxSystem(): QasrFxSystem {
       const t = Math.min(1, r.age / r.duration);
       const ease = 1 - Math.pow(1 - t, 3);
       r.mesh.scale.setScalar(1 + ease * r.maxScale);
-      r.mat.opacity = (1 - t) * 0.88;
+      r.mat.opacity = (1 - t) * 0.9;
       if (r.age >= r.duration) {
         group.remove(r.mesh);
         r.mat.dispose();
@@ -1047,8 +1491,8 @@ export function createQasrFxSystem(): QasrFxSystem {
       p.mesh.position.z += p.vz * dt;
       p.vy -= 5.8 * dt;
       if (p.mesh.position.y < 0.05) p.mesh.position.y = 0.05;
-      p.mesh.scale.setScalar((1 - t * 0.7) * 0.9);
-      p.mat.opacity = (1 - t) * 0.85;
+      p.mesh.scale.setScalar((1 - t * 0.7) * 0.95);
+      p.mat.opacity = (1 - t) * 0.88;
       if (p.age >= p.duration) {
         group.remove(p.mesh);
         p.mat.dispose();

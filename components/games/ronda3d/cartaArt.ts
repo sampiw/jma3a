@@ -607,9 +607,9 @@ function createMarbleAndFeltTopTexture(): THREE.CanvasTexture {
 
   // Outer creamy Moroccan marble base
   const marbleGrad = ctx.createRadialGradient(cx, cy, 120, cx, cy, size * 0.52);
-  marbleGrad.addColorStop(0, "#f5efe6");
-  marbleGrad.addColorStop(0.72, "#e7dfd2");
-  marbleGrad.addColorStop(1, "#cbbba4");
+  marbleGrad.addColorStop(0, "#faf4ea");
+  marbleGrad.addColorStop(0.72, "#ece2d2");
+  marbleGrad.addColorStop(1, "#cbb99e");
   ctx.fillStyle = marbleGrad;
   ctx.fillRect(0, 0, size, size);
 
@@ -632,38 +632,70 @@ function createMarbleAndFeltTopTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Outer octagonal brass inlay ring
+  // Authentic Fez Zellige Geometric Mosaic Ring (24 alternating cobalt, emerald, saffron & ivory diamonds + stars!)
+  const zelligeCount = 24;
+  const zelligeRadius = size * 0.442;
+  const zelligeColors = ["#1d4ed8", "#059669", "#d97706", "#991b1b"];
+  for (let i = 0; i < zelligeCount; i++) {
+    const angle = (i / zelligeCount) * Math.PI * 2;
+    const tx = cx + Math.cos(angle) * zelligeRadius;
+    const ty = cy + Math.sin(angle) * zelligeRadius;
+
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(angle);
+    // Diamond tile
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(22, 0);
+    ctx.lineTo(0, 24);
+    ctx.lineTo(-22, 0);
+    ctx.closePath();
+    ctx.fillStyle = zelligeColors[i % zelligeColors.length];
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#fef3c7";
+    ctx.stroke();
+
+    // Inner gold star dot
+    drawEightPointStar(ctx, 0, 0, 10, 5);
+    ctx.fillStyle = "#fde047";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Outer brass inlay ring framing the Zellige band
   ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.445, 0, Math.PI * 2);
-  ctx.lineWidth = 14;
+  ctx.arc(cx, cy, size * 0.468, 0, Math.PI * 2);
+  ctx.lineWidth = 10;
   ctx.strokeStyle = "#d97706";
   ctx.stroke();
 
   // Deep Moroccan Emerald Velvet Play Area (high contrast for ivory Carta cards!)
   const feltGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.415);
-  feltGrad.addColorStop(0, "#0f5b44");
-  feltGrad.addColorStop(0.65, "#0a4332");
+  feltGrad.addColorStop(0, "#12694f");
+  feltGrad.addColorStop(0.65, "#0b4836");
   feltGrad.addColorStop(1, "#062b20");
   ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.418, 0, Math.PI * 2);
+  ctx.arc(cx, cy, size * 0.412, 0, Math.PI * 2);
   ctx.fillStyle = feltGrad;
   ctx.fill();
 
   // Brass inner bezel ring
   ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.418, 0, Math.PI * 2);
-  ctx.lineWidth = 8;
+  ctx.arc(cx, cy, size * 0.412, 0, Math.PI * 2);
+  ctx.lineWidth = 9;
   ctx.strokeStyle = "#fbbf24";
   ctx.stroke();
 
-  // Subtle Moroccan zellige 8-point watermark at center of velvet mat
+  // Subtle Moroccan zellige 8-point Khatam watermark at center of velvet mat
   ctx.save();
   drawEightPointStar(ctx, cx, cy, 165, 118);
-  ctx.strokeStyle = "rgba(251, 191, 36, 0.16)";
+  ctx.strokeStyle = "rgba(251, 191, 36, 0.2)";
   ctx.lineWidth = 4;
   ctx.stroke();
   drawEightPointStar(ctx, cx, cy, 98, 66);
-  ctx.strokeStyle = "rgba(251, 191, 36, 0.14)";
+  ctx.strokeStyle = "rgba(251, 191, 36, 0.16)";
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.restore();
@@ -674,35 +706,35 @@ function createMarbleAndFeltTopTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Build the octagonal Moroccan café brass-inlaid marble & emerald velvet table. */
+/** Build the octagonal Moroccan café brass-inlaid Zellige marble & emerald velvet table. */
 export function buildMoroccanCafeTable(): THREE.Group {
   const group = new THREE.Group();
 
   const topTex = createMarbleAndFeltTopTexture();
 
-  // Main octagonal tabletop slab
-  const topGeo = new THREE.CylinderGeometry(7.2, 7.35, 0.48, 8);
+  // Main octagonal tabletop slab (radius 6.45 for crisp portrait + desktop composition)
+  const topGeo = new THREE.CylinderGeometry(6.45, 6.62, 0.5, 8);
   const sideMat = new THREE.MeshStandardMaterial({
-    color: "#3f2314",
-    roughness: 0.48,
-    metalness: 0.15,
+    color: "#432211",
+    roughness: 0.44,
+    metalness: 0.16,
   });
   const topMat = new THREE.MeshStandardMaterial({
     map: topTex,
-    roughness: 0.58,
+    roughness: 0.52,
     metalness: 0.08,
   });
   const tabletop = new THREE.Mesh(topGeo, [sideMat, topMat, sideMat]);
-  tabletop.position.y = -0.24;
+  tabletop.position.y = -0.25;
   tabletop.receiveShadow = true;
   group.add(tabletop);
 
-  // Carved walnut outer octagonal rail
-  const rimGeo = new THREE.TorusGeometry(7.05, 0.28, 12, 8);
+  // Carved dark cedarwood outer octagonal rail
+  const rimGeo = new THREE.TorusGeometry(6.35, 0.27, 12, 8);
   const rimMat = new THREE.MeshStandardMaterial({
-    color: "#4a2511",
-    roughness: 0.36,
-    metalness: 0.12,
+    color: "#522813",
+    roughness: 0.34,
+    metalness: 0.14,
   });
   const rim = new THREE.Mesh(rimGeo, rimMat);
   rim.rotation.x = Math.PI / 2;
@@ -710,20 +742,30 @@ export function buildMoroccanCafeTable(): THREE.Group {
   rim.position.y = 0.04;
   group.add(rim);
 
-  // Gleaming brass inner trim ring
-  const brassRingGeo = new THREE.TorusGeometry(6.62, 0.065, 10, 48);
+  // 8 Gleaming Moroccan brass corner studs around the octagonal cedarwood rim
   const brassMat = new THREE.MeshStandardMaterial({
     color: "#fbbf24",
     roughness: 0.22,
-    metalness: 0.88,
+    metalness: 0.9,
   });
+  const studGeo = new THREE.SphereGeometry(0.14, 10, 8);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const stud = new THREE.Mesh(studGeo, brassMat);
+    stud.scale.set(1, 0.55, 1);
+    stud.position.set(Math.cos(a) * 6.32, 0.28, Math.sin(a) * 6.32);
+    group.add(stud);
+  }
+
+  // Gleaming brass inner trim ring
+  const brassRingGeo = new THREE.TorusGeometry(5.96, 0.06, 10, 48);
   const brassRing = new THREE.Mesh(brassRingGeo, brassMat);
   brassRing.rotation.x = Math.PI / 2;
   brassRing.position.y = 0.03;
   group.add(brassRing);
 
   // Pedestal base underneath
-  const pedGeo = new THREE.CylinderGeometry(1.4, 2.6, 4.2, 8);
+  const pedGeo = new THREE.CylinderGeometry(1.3, 2.5, 4.2, 8);
   const pedMat = new THREE.MeshStandardMaterial({
     color: "#2b160c",
     roughness: 0.5,
@@ -732,18 +774,6 @@ export function buildMoroccanCafeTable(): THREE.Group {
   const pedestal = new THREE.Mesh(pedGeo, pedMat);
   pedestal.position.y = -2.55;
   group.add(pedestal);
-
-  // Subtle Café floor tile glow underneath
-  const floorGeo = new THREE.CircleGeometry(18, 32);
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: "#150e0b",
-    roughness: 0.85,
-    metalness: 0.05,
-  });
-  const floor = new THREE.Mesh(floorGeo, floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -4.6;
-  group.add(floor);
 
   return group;
 }
@@ -758,120 +788,163 @@ export interface MoroccanTeaSetHandle {
   }>;
 }
 
-/** Build an authentic steaming Moroccan silver teapot (Berrad) + mint tea glasses on a brass tray. */
+/** Build a complete Moroccan Tea Service: hammered brass Siniya tray, curved silver Berrad teapot, 2 colorful Kissan d'Atay mint tea glasses, and conical sugar caddy. */
 export function buildMoroccanTeaSet(): MoroccanTeaSetHandle {
   const group = new THREE.Group();
 
   const silverMat = new THREE.MeshStandardMaterial({
     color: "#e2e8f0",
-    roughness: 0.16,
+    roughness: 0.15,
     metalness: 0.94,
   });
   const brassMat = new THREE.MeshStandardMaterial({
     color: "#f59e0b",
     roughness: 0.24,
-    metalness: 0.86,
+    metalness: 0.88,
   });
 
-  // Engraved Moroccan round brass tray (Siniya)
-  const tray = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.05, 0.06, 24), brassMat);
+  // Engraved Moroccan round hammered brass tray (Siniya)
+  const tray = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.12, 0.06, 28), brassMat);
   tray.position.y = 0.03;
+  tray.receiveShadow = true;
   group.add(tray);
 
-  const trayRim = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.04, 8, 24), brassMat);
+  const trayRim = new THREE.Mesh(new THREE.TorusGeometry(1.19, 0.045, 8, 28), brassMat);
   trayRim.rotation.x = Math.PI / 2;
-  trayRim.position.y = 0.07;
+  trayRim.position.y = 0.075;
   group.add(trayRim);
 
   // Moroccan Silver Teapot (Berrad)
   const potGroup = new THREE.Group();
-  potGroup.position.set(-0.26, 0.06, -0.14);
+  potGroup.position.set(-0.3, 0.06, -0.1);
 
-  const potFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.14, 16), silverMat);
-  potFoot.position.y = 0.07;
+  const potFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.15, 16), silverMat);
+  potFoot.position.y = 0.075;
   potGroup.add(potFoot);
 
-  const potBody = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 14), silverMat);
+  const potBody = new THREE.Mesh(new THREE.SphereGeometry(0.43, 18, 14), silverMat);
   potBody.scale.set(1, 0.92, 1);
-  potBody.position.y = 0.44;
+  potBody.position.y = 0.45;
+  potBody.castShadow = true;
   potGroup.add(potBody);
 
-  const potNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.22, 16), silverMat);
+  // Decorative brass belt around teapot belly
+  const potBelt = new THREE.Mesh(new THREE.TorusGeometry(0.425, 0.022, 8, 20), brassMat);
+  potBelt.rotation.x = Math.PI / 2;
+  potBelt.position.y = 0.46;
+  potGroup.add(potBelt);
+
+  const potNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.27, 0.22, 16), silverMat);
   potNeck.position.y = 0.82;
   potGroup.add(potNeck);
 
   // Pointed Moroccan dome lid
-  const potLid = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.34, 16), silverMat);
-  potLid.position.y = 1.08;
+  const potLid = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.36, 16), silverMat);
+  potLid.position.y = 1.09;
   potGroup.add(potLid);
 
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), brassMat);
-  finial.position.y = 1.27;
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 10), brassMat);
+  finial.position.y = 1.29;
   potGroup.add(finial);
 
-  // Curved spout
-  const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.08, 0.62, 10), silverMat);
-  spout.position.set(0.42, 0.62, 0);
-  spout.rotation.z = -0.62;
-  potGroup.add(spout);
+  // Curved gooseneck spout (2 segments)
+  const spoutBase = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.095, 0.44, 10), silverMat);
+  spoutBase.position.set(0.37, 0.56, 0);
+  spoutBase.rotation.z = -0.68;
+  potGroup.add(spoutBase);
 
-  // Curved handle
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 16, Math.PI * 1.1), silverMat);
-  handle.position.set(-0.36, 0.56, 0);
+  const spoutTip = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.055, 0.34, 10), silverMat);
+  spoutTip.position.set(0.57, 0.84, 0);
+  spoutTip.rotation.z = -0.32;
+  potGroup.add(spoutTip);
+
+  // Ornate curved handle
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.036, 8, 16, Math.PI * 1.12), silverMat);
+  handle.position.set(-0.37, 0.56, 0);
   handle.rotation.z = Math.PI * 0.45;
   potGroup.add(handle);
 
   group.add(potGroup);
 
-  // Two Moroccan Mint Tea Glasses (Kissan Atay)
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  // Miniature conical Moroccan sugar / mint caddy (Rabouz)
+  const caddy = new THREE.Group();
+  caddy.position.set(-0.08, 0.06, 0.68);
+  const caddyBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.26, 14), silverMat);
+  caddyBase.position.y = 0.13;
+  caddy.add(caddyBase);
+  const caddyDome = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.28, 14), brassMat);
+  caddyDome.position.y = 0.39;
+  caddy.add(caddyDome);
+  const caddyTop = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), silverMat);
+  caddyTop.position.y = 0.54;
+  caddy.add(caddyTop);
+  group.add(caddy);
+
+  // Two Colorful Traditional Moroccan Mint Tea Glasses (Kissan d'Atay)
+  const glassMat = new THREE.MeshStandardMaterial({
     color: "#ffffff",
     transparent: true,
     opacity: 0.42,
-    roughness: 0.08,
-    metalness: 0.05,
+    roughness: 0.1,
+    metalness: 0.12,
   });
   const teaLiquidMat = new THREE.MeshStandardMaterial({
     color: "#d97706",
-    emissive: "#92400e",
-    emissiveIntensity: 0.35,
+    emissive: "#b45309",
+    emissiveIntensity: 0.42,
     roughness: 0.2,
   });
   const mintLeafMat = new THREE.MeshStandardMaterial({
     color: "#16a34a",
-    roughness: 0.5,
+    emissive: "#15803d",
+    emissiveIntensity: 0.2,
+    roughness: 0.45,
   });
 
-  const glassPositions: Array<[number, number]> = [
-    [0.44, 0.28],
-    [0.52, -0.32],
+  const glassSpecs: Array<{ x: number; z: number; bandColor: string }> = [
+    { x: 0.5, z: 0.34, bandColor: "#059669" }, // Royal Emerald glass
+    { x: 0.56, z: -0.34, bandColor: "#dc2626" }, // Royal Ruby glass
   ];
 
   const steamWisps: MoroccanTeaSetHandle["steamWisps"] = [];
   const steamGeo = new THREE.SphereGeometry(0.09, 8, 8);
 
-  glassPositions.forEach(([gx, gz], gIdx) => {
+  glassSpecs.forEach(({ x: gx, z: gz, bandColor }, gIdx) => {
     const g = new THREE.Group();
     g.position.set(gx, 0.06, gz);
 
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 0.38, 14), glassMat);
-    cup.position.y = 0.19;
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.125, 0.4, 14), glassMat);
+    cup.position.y = 0.2;
     g.add(cup);
 
-    const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.11, 0.28, 14), teaLiquidMat);
-    tea.position.y = 0.15;
+    const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.115, 0.29, 14), teaLiquidMat);
+    tea.position.y = 0.155;
     g.add(tea);
 
-    // Gold decorative ring on glass
-    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.014, 6, 16), brassMat);
+    // Colorful Moroccan painted enamel glass band + gold filigree rings
+    const enamelBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.165, 0.154, 0.1, 14, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: bandColor,
+        emissive: bandColor,
+        emissiveIntensity: 0.22,
+        roughness: 0.25,
+        metalness: 0.3,
+        side: THREE.DoubleSide,
+      })
+    );
+    enamelBand.position.y = 0.26;
+    g.add(enamelBand);
+
+    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.015, 6, 16), brassMat);
     goldBand.rotation.x = Math.PI / 2;
-    goldBand.position.y = 0.26;
+    goldBand.position.y = 0.315;
     g.add(goldBand);
 
     // Fresh green mint leaf floating on top
-    const mint = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), mintLeafMat);
+    const mint = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mintLeafMat);
     mint.scale.set(1.3, 0.35, 0.9);
-    mint.position.set(0.02, 0.29, 0.01);
+    mint.position.set(0.02, 0.3, 0.01);
     g.add(mint);
 
     group.add(g);
@@ -881,11 +954,11 @@ export function buildMoroccanTeaSet(): MoroccanTeaSetHandle {
       const sMat = new THREE.MeshBasicMaterial({
         color: "#fffbeb",
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.26,
         depthWrite: false,
       });
       const wisp = new THREE.Mesh(steamGeo, sMat);
-      const basePos = new THREE.Vector3(gx, 0.48, gz);
+      const basePos = new THREE.Vector3(gx, 0.5, gz);
       wisp.position.copy(basePos);
       group.add(wisp);
       steamWisps.push({
@@ -902,11 +975,11 @@ export function buildMoroccanTeaSet(): MoroccanTeaSetHandle {
     const sMat = new THREE.MeshBasicMaterial({
       color: "#fffbeb",
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.28,
       depthWrite: false,
     });
     const wisp = new THREE.Mesh(steamGeo, sMat);
-    const basePos = new THREE.Vector3(0.32, 0.95, -0.14);
+    const basePos = new THREE.Vector3(0.32, 1.02, -0.1);
     wisp.position.copy(basePos);
     group.add(wisp);
     steamWisps.push({
@@ -918,6 +991,286 @@ export function buildMoroccanTeaSet(): MoroccanTeaSetHandle {
   }
 
   return { group, steamWisps };
+}
+
+/** Iconic crimson Moroccan Tarbouche (Fez hat with black silk tassel) + gleaming gold Dheb score coins. */
+export function buildMoroccanTarboucheAndCoins(): THREE.Group {
+  const group = new THREE.Group();
+
+  // Miniature Crimson Moroccan Tarbouche (Fez Hat)
+  const feltMat = new THREE.MeshStandardMaterial({
+    color: "#b91c1c",
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  const hatBody = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.44, 0.54, 20), feltMat);
+  hatBody.position.set(0, 0.27, 0);
+  hatBody.castShadow = true;
+  group.add(hatBody);
+
+  // Dark braided silk tassel falling down one side
+  const tasselMat = new THREE.MeshStandardMaterial({
+    color: "#111827",
+    roughness: 0.6,
+  });
+  const tasselButton = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), tasselMat);
+  tasselButton.position.set(0, 0.55, 0);
+  group.add(tasselButton);
+
+  const tasselCord = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.38, 8), tasselMat);
+  tasselCord.position.set(0.22, 0.48, 0.12);
+  tasselCord.rotation.z = -1.1;
+  group.add(tasselCord);
+
+  const tasselDrop = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.34, 10), tasselMat);
+  tasselDrop.position.set(0.42, 0.25, 0.2);
+  group.add(tasselDrop);
+
+  // Gleaming stack of Moroccan gold Dheb score coins beside the Tarbouche
+  const coinMat = new THREE.MeshStandardMaterial({
+    color: "#fbbf24",
+    emissive: "#b45309",
+    emissiveIntensity: 0.18,
+    roughness: 0.2,
+    metalness: 0.92,
+  });
+  const coinGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.045, 18);
+  for (let i = 0; i < 4; i++) {
+    const coin = new THREE.Mesh(coinGeo, coinMat);
+    coin.position.set(-0.58 + (i % 2) * 0.02, 0.025 + i * 0.046, 0.28);
+    group.add(coin);
+  }
+  const looseCoin = new THREE.Mesh(coinGeo, coinMat);
+  looseCoin.position.set(-0.28, 0.025, 0.52);
+  group.add(looseCoin);
+
+  return group;
+}
+
+export interface MoroccanBackdropHandle {
+  group: THREE.Group;
+  lanternGlows: THREE.Mesh[];
+  lanternLights: THREE.PointLight[];
+  motes: Array<{
+    mesh: THREE.Mesh;
+    basePos: THREE.Vector3;
+    phase: number;
+    speed: number;
+  }>;
+}
+
+/** Build the warm Marrakech/Casablanca Café backdrop: 3 carved horseshoe arches, 2 pierced-brass Fanous lanterns, Berber rug floor, and golden ambient motes! */
+export function buildMoroccanCafeBackdrop(): MoroccanBackdropHandle {
+  const group = new THREE.Group();
+  const lanternGlows: THREE.Mesh[] = [];
+  const lanternLights: THREE.PointLight[] = [];
+  const motes: MoroccanBackdropHandle["motes"] = [];
+
+  // 1. Warm Moroccan Berber Rug & Terracotta Café Floor
+  const floorCanvas = document.createElement("canvas");
+  floorCanvas.width = 512;
+  floorCanvas.height = 512;
+  const fctx = floorCanvas.getContext("2d")!;
+  fctx.fillStyle = "#2b1911";
+  fctx.fillRect(0, 0, 512, 512);
+  // Subtle geometric Berber diamond rug pattern
+  fctx.strokeStyle = "rgba(217, 119, 6, 0.16)";
+  fctx.lineWidth = 3;
+  for (let y = 0; y < 512; y += 64) {
+    for (let x = 0; x < 512; x += 64) {
+      fctx.beginPath();
+      fctx.moveTo(x + 32, y + 6);
+      fctx.lineTo(x + 58, y + 32);
+      fctx.lineTo(x + 32, y + 58);
+      fctx.lineTo(x + 6, y + 32);
+      fctx.closePath();
+      fctx.stroke();
+    }
+  }
+  const floorTex = new THREE.CanvasTexture(floorCanvas);
+  floorTex.colorSpace = THREE.SRGBColorSpace;
+  floorTex.wrapS = THREE.RepeatWrapping;
+  floorTex.wrapT = THREE.RepeatWrapping;
+  floorTex.repeat.set(4, 4);
+
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(24, 36),
+    new THREE.MeshStandardMaterial({
+      map: floorTex,
+      roughness: 0.88,
+      metalness: 0.04,
+    })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -4.6;
+  group.add(floor);
+
+  // 2. Three Carved Marrakech Terracotta Horseshoe Arch Wall Panels behind the table
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: "#4a2416",
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+  const stuccoMat = new THREE.MeshStandardMaterial({
+    color: "#d6b892",
+    roughness: 0.7,
+    metalness: 0.05,
+  });
+  const alcoveMat = new THREE.MeshStandardMaterial({
+    color: "#22100a",
+    emissive: "#7c2d12",
+    emissiveIntensity: 0.25,
+    roughness: 0.9,
+  });
+  const zelligeBandMat = new THREE.MeshStandardMaterial({
+    color: "#0f766e",
+    emissive: "#064e3b",
+    emissiveIntensity: 0.2,
+    roughness: 0.35,
+    metalness: 0.2,
+  });
+
+  const archXPositions = [-6.2, 0, 6.2];
+  for (const ax of archXPositions) {
+    const archGroup = new THREE.Group();
+    archGroup.position.set(ax, -1.6, -9.2);
+
+    // Pillars left & right
+    const pillarGeo = new THREE.BoxGeometry(1.15, 7.2, 0.9);
+    const leftP = new THREE.Mesh(pillarGeo, wallMat);
+    leftP.position.set(-2.35, 3.6, 0);
+    archGroup.add(leftP);
+    const rightP = new THREE.Mesh(pillarGeo, wallMat);
+    rightP.position.set(2.35, 3.6, 0);
+    archGroup.add(rightP);
+
+    // Top spandrel beam
+    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(5.85, 2.2, 0.9), wallMat);
+    topBeam.position.set(0, 6.5, 0);
+    archGroup.add(topBeam);
+
+    // Glowing recessed alcove backdrop + stucco horseshoe crown ring
+    const alcove = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 6.2), alcoveMat);
+    alcove.position.set(0, 3.1, -0.35);
+    archGroup.add(alcove);
+
+    const archRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.85, 0.16, 8, 24, Math.PI * 1.18),
+      stuccoMat
+    );
+    archRing.position.set(0, 4.35, 0.36);
+    archRing.rotation.z = -Math.PI * 0.09;
+    archGroup.add(archRing);
+
+    // Emerald Zellige lower wainscot trim
+    const band = new THREE.Mesh(new THREE.BoxGeometry(5.9, 1.1, 0.95), zelligeBandMat);
+    band.position.set(0, 0.85, 0.04);
+    archGroup.add(band);
+
+    group.add(archGroup);
+  }
+
+  // 3. Two Ornate Pierced-Brass Moroccan Fanous Lanterns flanking the north table corners
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: "#f59e0b",
+    roughness: 0.24,
+    metalness: 0.88,
+  });
+  const cedarMat = new THREE.MeshStandardMaterial({
+    color: "#3b1d0e",
+    roughness: 0.45,
+    metalness: 0.1,
+  });
+
+  const lanternCoords: Array<[number, number]> = [
+    [-5.4, -4.85],
+    [5.4, -4.85],
+  ];
+
+  lanternCoords.forEach(([lx, lz]) => {
+    const fGroup = new THREE.Group();
+    fGroup.position.set(lx, 0, lz);
+
+    // Carved cedar café lantern pedestal
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 4.8, 8), cedarMat);
+    stand.position.y = -2.2;
+    fGroup.add(stand);
+
+    const standTop = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.54, 0.16, 8), brassMat);
+    standTop.position.y = 0.24;
+    fGroup.add(standTop);
+
+    // Pierced-brass hexagonal Fanous body
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.18, 6), brassMat);
+    base.position.y = 0.4;
+    fGroup.add(base);
+
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: "#fef08a",
+      emissive: "#f59e0b",
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+    });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.3, 0.95, 6), glowMat);
+    core.position.y = 0.96;
+    fGroup.add(core);
+    lanternGlows.push(core);
+
+    // 6 thin brass corner ribs forming the pierced cage
+    const ribGeo = new THREE.CylinderGeometry(0.028, 0.028, 1.0, 6);
+    for (let r = 0; r < 6; r++) {
+      const a = (r / 6) * Math.PI * 2;
+      const rib = new THREE.Mesh(ribGeo, brassMat);
+      rib.position.set(Math.cos(a) * 0.39, 0.96, Math.sin(a) * 0.39);
+      fGroup.add(rib);
+    }
+
+    // Domed Moroccan lantern crown + finial ring
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.52, 6), brassMat);
+    crown.position.y = 1.68;
+    fGroup.add(crown);
+
+    const topBall = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), brassMat);
+    topBall.position.y = 1.98;
+    fGroup.add(topBall);
+
+    // Warm animated lantern light
+    const pLight = new THREE.PointLight("#fbbf24", 1.85, 16, 1.5);
+    pLight.position.set(0, 1.15, 0);
+    fGroup.add(pLight);
+    lanternLights.push(pLight);
+
+    group.add(fGroup);
+  });
+
+  // 4. Floating Golden Ambient Café Dust Motes
+  const moteGeo = new THREE.SphereGeometry(0.05, 6, 6);
+  for (let i = 0; i < 18; i++) {
+    const mMat = new THREE.MeshBasicMaterial({
+      color: i % 2 === 0 ? "#fde047" : "#fbbf24",
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(moteGeo, mMat);
+    const angle = (i / 18) * Math.PI * 2;
+    const rad = 2.4 + (i % 4) * 1.45;
+    const basePos = new THREE.Vector3(
+      Math.cos(angle) * rad,
+      0.8 + (i % 5) * 0.55,
+      Math.sin(angle) * rad - 1.2
+    );
+    mesh.position.copy(basePos);
+    group.add(mesh);
+    motes.push({
+      mesh,
+      basePos,
+      phase: i * 1.37,
+      speed: 0.45 + (i % 3) * 0.18,
+    });
+  }
+
+  return { group, lanternGlows, lanternLights, motes };
 }
 
 export interface CartaMeshHandle {

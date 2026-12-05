@@ -76,11 +76,51 @@ export type RondaTeamId = "A" | "B";
 
 export type RondaBotDifficulty = "SMART" | "GRANDMASTER";
 
+export type RondaGameStyle = "CLASSIC" | "ROYAL_STAKES" | "ESTE_KNOCKOUT";
+
+export const RONDA_GAME_STYLE_META: Record<
+  RondaGameStyle,
+  {
+    nameAr: string;
+    shortAr: string;
+    emoji: string;
+    defaultTargetScore: 11 | 21 | 41;
+    badgeColor: string;
+    descAr: string;
+  }
+> = {
+  CLASSIC: {
+    nameAr: "روندا القهوة الأصيلة",
+    shortAr: "أصيلة",
+    emoji: "🫖",
+    defaultTargetScore: 21,
+    badgeColor: "#10b981",
+    descAr: "قواعد القهوة المغربية: 21 نقطة، روندا +1، ترينكا +5، إيستي +1/+5/+10، ميسا +1.",
+  },
+  ROYAL_STAKES: {
+    nameAr: "روندا السلاطين ×2",
+    shortAr: "السلاطين ×2",
+    emoji: "👑",
+    defaultTargetScore: 41,
+    badgeColor: "#f59e0b",
+    descAr: "بطولة 41 نقطة بمضاعفة النقط ×2: روندا +2، ترينكا +10، إيستي +2/+10/+20، ميسا +2!",
+  },
+  ESTE_KNOCKOUT: {
+    nameAr: "تحدي الإيستي السريع",
+    shortAr: "إيستي KO",
+    emoji: "🔥",
+    defaultTargetScore: 11,
+    badgeColor: "#ef4444",
+    descAr: "بليتز 11 نقطة! كل إيستي كيربحك +2 وكيسرق -1 من الخصم، وكل ميسا +2!",
+  },
+};
+
 export type RondaPhase = "PLAYING" | "FINISHED";
 
 export interface RondaSettings {
   targetPlayers: 2 | 4;
-  targetScore: 21 | 41;
+  targetScore: 11 | 21 | 41;
+  gameStyle: RondaGameStyle;
   botFill: boolean;
   botDifficulty: RondaBotDifficulty;
   seed?: number;
@@ -230,6 +270,7 @@ export interface RondaCardHint {
 
 export interface RondaPublicViewData {
   settings: RondaSettings;
+  gameStyle: RondaGameStyle;
   phase: RondaPhase;
   deckRound: number;
   dealNumber: number;

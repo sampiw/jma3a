@@ -62,19 +62,21 @@ export function decideRondaBotAction(
       card,
       state.tableCards,
       state.esteWindow,
-      isVeryLastCardOfDeck
+      isVeryLastCardOfDeck,
+      state.settings.gameStyle
     );
 
     let score = 0;
 
     // 1. Immediate scoring points (Este / Double Este / Triple Este / Missa)
     if (hint.estePoints > 0) {
-      // Massive priority for Este (+1), Double Este (+5), Triple Este (+10)
-      score += hint.estePoints * 35;
+      // Massive priority for Este (+1/+2/+5/+10/+20) — even higher in ESTE_KNOCKOUT where it steals 1 pt!
+      const koBoost = state.settings.gameStyle === "ESTE_KNOCKOUT" ? 28 : 0;
+      score += hint.estePoints * 35 + koBoost;
     }
 
     if (hint.isMissa) {
-      score += 42;
+      score += state.settings.gameStyle === "CLASSIC" ? 42 : 68;
     }
 
     // 2. Capture chain value (each card towards the >20 Cards Bonus is hugely valuable!)

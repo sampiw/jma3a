@@ -6,6 +6,7 @@ import {
   RondaAnnouncementKind,
   RondaCardHint,
   RondaEsteWindow,
+  RondaGameStyle,
 } from "./types";
 
 /**
@@ -168,13 +169,48 @@ export function detectHandAnnouncement(
 }
 
 /**
- * Compute Este points for a given Este level.
+ * Compute Este points for a given Este level and Moroccan Carta gameStyle.
  */
-export function getEstePoints(level: 0 | 1 | 2 | 3): number {
+export function getEstePoints(
+  level: 0 | 1 | 2 | 3,
+  gameStyle: RondaGameStyle = "CLASSIC"
+): number {
+  if (level === 0) return 0;
+  if (gameStyle === "ROYAL_STAKES") {
+    if (level === 1) return 2;
+    if (level === 2) return 10;
+    return 20;
+  }
+  if (gameStyle === "ESTE_KNOCKOUT") {
+    if (level === 1) return 2;
+    if (level === 2) return 6;
+    return 12;
+  }
   if (level === 1) return 1;
   if (level === 2) return 5;
-  if (level === 3) return 10;
-  return 0;
+  return 10;
+}
+
+/** Points stolen from opponent team on Este (1 pt in ESTE_KNOCKOUT, 0 otherwise). */
+export function getEsteStealPoints(
+  level: 0 | 1 | 2 | 3,
+  gameStyle: RondaGameStyle = "CLASSIC"
+): number {
+  return level > 0 && gameStyle === "ESTE_KNOCKOUT" ? 1 : 0;
+}
+
+/** Points awarded for Missa (table sweep) per gameStyle. */
+export function getMissaPoints(gameStyle: RondaGameStyle = "CLASSIC"): number {
+  return gameStyle === "ROYAL_STAKES" || gameStyle === "ESTE_KNOCKOUT" ? 2 : 1;
+}
+
+/** Points awarded for Ronda / Tringa per gameStyle. */
+export function getAnnouncementPoints(
+  kind: RondaAnnouncementKind,
+  gameStyle: RondaGameStyle = "CLASSIC"
+): number {
+  const base = kind === "TRINGA" ? 5 : 1;
+  return gameStyle === "ROYAL_STAKES" ? base * 2 : base;
 }
 
 /**
@@ -184,7 +220,8 @@ export function evaluateCardHint(
   card: CartaCard,
   tableCards: readonly CartaCard[],
   esteWindow: RondaEsteWindow | null,
-  isVeryLastCardOfDeck: boolean
+  isVeryLastCardOfDeck: boolean,
+  gameStyle: RondaGameStyle = "CLASSIC"
 ): RondaCardHint {
   const captured = getTableCaptureChain(tableCards, card.rank);
   const canCapture = captured.length > 0;
@@ -200,7 +237,9 @@ export function evaluateCardHint(
     }
   }
 
-  const estePoints = getEstePoints(esteLevel);
+  const estePoints = getEstePoints(esteLevel, gameStyle);
+  const stealPts = getEsteStealPoints(esteLevel, gameStyle);
+  const missaPts = getMissaPoints(gameStyle);
   const isMissa =
     canCapture &&
     captured.length === tableCards.length &&
@@ -210,15 +249,18 @@ export function evaluateCardHint(
 
   let badgeText: string | null = null;
   if (esteLevel === 3) {
-    badgeText = "💥 تريبل إيستي +10!";
+    badgeText = `💥 تريبل إيستي +${estePoints}!`;
   } else if (esteLevel === 2) {
-    badgeText = "🔥 دوبل إيستي +5!";
+    badgeText = `🔥 دوبل إيستي +${estePoints}!`;
   } else if (esteLevel === 1 && isMissa) {
-    badgeText = "🔥 إيستي + ميسا (+2)!";
+    badgeText = `🔥 إيستي + ميسا (+${estePoints + missaPts})!`;
   } else if (esteLevel === 1) {
-    badgeText = `🔥 إيستي +1!`;
+    badgeText =
+      stealPts > 0
+        ? `🔥 إيستي +${estePoints} (سرقة -${stealPts})!`
+        : `🔥 إيستي +${estePoints}!`;
   } else if (isMissa) {
-    badgeText = `✨ ميسا +1!`;
+    badgeText = `✨ ميسا +${missaPts}!`;
   } else if (canCapture) {
     badgeText =
       captureTotal >= 3

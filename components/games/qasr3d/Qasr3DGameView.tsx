@@ -20,6 +20,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from "lucide-react";
 import { DevicePlayerInfo } from "@/lib/types";
 import {
@@ -32,7 +33,11 @@ import {
   WALL_GRID_SIZE,
   WallOrientation,
 } from "@/games/qasr3d/types";
-import { validateWallPlacement } from "@/games/qasr3d/rules";
+import {
+  buildWallLookup,
+  shortestDistanceFast,
+  validateWallPlacement,
+} from "@/games/qasr3d/rules";
 import { qasrSound } from "./soundFx";
 import {
   QasrBoardCanvas,
@@ -56,8 +61,8 @@ export interface Qasr3DGameViewProps {
 }
 
 const CAMERA_PRESETS: readonly { id: QasrCameraPreset; label: string }[] = [
-  { id: "tactical", label: "3D تكتيكي" },
-  { id: "top", label: "من الفوق" },
+  { id: "tactical", label: "3D" },
+  { id: "top", label: "علوي" },
   { id: "cinema", label: "سينما" },
 ];
 
@@ -67,8 +72,8 @@ function shortName(name: string, maxLen = 10): string {
 }
 
 /**
- * Projects a board move delta (dr, dc) into screen-relative coordinates (sUp, sRight)
- * matching the local player's camera perspective (where UP always points toward their Goal Gate!).
+ * Projects a board delta (dr, dc) into screen-relative coordinates (sUp, sRight)
+ * where UP always points toward the local player's glowing Goal Gate.
  */
 function projectDeltaToScreen(
   dr: number,
@@ -84,6 +89,27 @@ function projectDeltaToScreen(
       return { sUp: dc, sRight: dr };
     case "LEFT":
       return { sUp: -dc, sRight: -dr };
+  }
+}
+
+/**
+ * Converts a screen-relative micro-nudge (sUp, sRight) back into board (dr, dc)
+ * so wall nudge arrows ALWAYS slide the 3D wall in the exact screen direction!
+ */
+function screenNudgeToBoardDelta(
+  sUp: number,
+  sRight: number,
+  goalEdge: GoalEdge
+): { dr: number; dc: number } {
+  switch (goalEdge) {
+    case "TOP":
+      return { dr: -sUp, dc: sRight };
+    case "BOTTOM":
+      return { dr: sUp, dc: -sRight };
+    case "RIGHT":
+      return { dr: sRight, dc: sUp };
+    case "LEFT":
+      return { dr: -sRight, dc: -sUp };
   }
 }
 
@@ -120,6 +146,7 @@ export function Qasr3DGameView({
   const prevDangerRef = useRef(false);
   const victoryCelebratedRef = useRef<string | null>(null);
   const botInFlightRef = useRef(false);
+  const dpadSwipeRef = useRef<{ x: number; y: number } | null>(null);
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
 
@@ -162,7 +189,6 @@ export function Qasr3DGameView({
     setWallCoord(null);
   }, [pub?.activePlayerId, pub?.turnNumber, pub?.phase]);
 
-  // Safe action dispatch
   const dispatch = useCallback(
     async (action: QasrAction) => {
       qasrSound.unlock();
@@ -177,7 +203,7 @@ export function Qasr3DGameView({
     [actionBusy, onAction, localPlayerId]
   );
 
-  // Build client-side Wall Validation State for instant red/emerald preview feedback
+  // Instant client-side Wall Validation for live emerald/crimson holographic preview
   const wallPreviewState = useMemo<{
     selection: WallPreviewSelection | null;
     errorMessage: string | null;
@@ -185,7 +211,6 @@ export function Qasr3DGameView({
     if (!pub || !wallCoord || !isMyTurn || interactMode !== "WALL") {
       return { selection: null, errorMessage: null };
     }
-    // Adapt public players to the minimal shape validateWallPlacement expects
     const playersMap: Record<
       string,
       { pos: { row: number; col: number }; goalEdge: GoalEdge; wallsRemaining: number }
@@ -223,10 +248,12 @@ export function Qasr3DGameView({
     };
   }, [pub, wallCoord, isMyTurn, interactMode, localPlayerId, wallOrientation]);
 
-  // Smart default wall suggestion when switching into WALL mode so user immediately sees a 3D wall preview!
-  const pickSmartDefaultWall = useCallback(() => {
+  /**
+   * Smart Quick-Snap helper: finds the strongest legal blocking wall right in front of
+   * the leading opponent's BFS shortest path (maximizing opponent detour without blocking us!).
+   */
+  const snapNearLeadingOpponent = useCallback(() => {
     if (!pub) return;
-    // Find leading opponent to suggest a wall near their path
     let leader: QasrPublicPlayer | null = null;
     for (const pid of pub.turnOrder) {
       if (pid === localPlayerId) continue;
@@ -236,18 +263,6 @@ export function Qasr3DGameView({
         leader = opp;
       }
     }
-
-    const preferredOri: WallOrientation =
-      leader && (leader.goalEdge === "LEFT" || leader.goalEdge === "RIGHT")
-        ? "V"
-        : "H";
-
-    const centerR = leader
-      ? Math.max(0, Math.min(WALL_GRID_SIZE - 1, leader.pos.row))
-      : 3;
-    const centerC = leader
-      ? Math.max(0, Math.min(WALL_GRID_SIZE - 1, leader.pos.col))
-      : 3;
 
     const playersMap: Record<string, any> = {};
     for (const pid of pub.turnOrder) {
@@ -261,35 +276,85 @@ export function Qasr3DGameView({
       }
     }
 
-    const probeOffsets: [number, number][] = [
-      [0, 0],
-      [-1, 0],
-      [0, -1],
-      [-1, -1],
-      [1, 0],
-      [0, 1],
-    ];
-    for (const ori of [preferredOri, preferredOri === "H" ? "V" : "H"] as WallOrientation[]) {
-      for (const [dr, dc] of probeOffsets) {
-        const r = Math.max(0, Math.min(WALL_GRID_SIZE - 1, centerR + dr));
-        const c = Math.max(0, Math.min(WALL_GRID_SIZE - 1, centerC + dc));
-        const check = validateWallPlacement(
-          { players: playersMap, turnOrder: pub.turnOrder, walls: pub.walls },
-          localPlayerId,
-          r,
-          c,
-          ori
-        );
-        if (check.valid) {
-          setWallOrientation(ori);
-          setWallCoord({ row: r, col: c });
-          return;
+    const candidates: Array<{ row: number; col: number; orientation: WallOrientation }> = [];
+    const seen = new Set<string>();
+    const addCand = (r: number, c: number, ori: WallOrientation) => {
+      if (r < 0 || r >= WALL_GRID_SIZE || c < 0 || c >= WALL_GRID_SIZE) return;
+      const key = `${ori}:${r}:${c}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      candidates.push({ row: r, col: c, orientation: ori });
+    };
+
+    // Inspect first 3 steps along the leading opponent's exact BFS shortest path!
+    const oppPath = leader ? pub.shortestPaths?.[leader.id] ?? [] : [];
+    for (let i = 0; i < Math.min(3, oppPath.length - 1); i++) {
+      const a = oppPath[i];
+      const b = oppPath[i + 1];
+      if (a.row !== b.row) {
+        const wr = Math.min(a.row, b.row);
+        addCand(wr, a.col, "H");
+        addCand(wr, a.col - 1, "H");
+      } else {
+        const wc = Math.min(a.col, b.col);
+        addCand(a.row, wc, "V");
+        addCand(a.row - 1, wc, "V");
+      }
+    }
+
+    // Fallback perimeter around leader
+    if (leader) {
+      for (const ori of ["H", "V"] as WallOrientation[]) {
+        for (const [dr, dc] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+          addCand(leader.pos.row + dr, leader.pos.col + dc, ori);
         }
       }
     }
-    setWallOrientation(preferredOri);
-    setWallCoord({ row: 3, col: 3 });
-  }, [pub, localPlayerId]);
+
+    const lookup = buildWallLookup(pub.walls);
+    const oppDistBefore = leader ? leader.distanceToGoal : 0;
+    const myDistBefore = mePublic ? mePublic.distanceToGoal : 0;
+
+    let best: { row: number; col: number; orientation: WallOrientation; score: number } | null =
+      null;
+
+    for (const cand of candidates) {
+      const check = validateWallPlacement(
+        { players: playersMap, turnOrder: pub.turnOrder, walls: pub.walls },
+        localPlayerId,
+        cand.row,
+        cand.col,
+        cand.orientation
+      );
+      if (!check.valid) continue;
+
+      const idx = cand.row * WALL_GRID_SIZE + cand.col;
+      const arr = cand.orientation === "H" ? lookup.h : lookup.v;
+      arr[idx] = 1;
+      const oppAfter = leader
+        ? shortestDistanceFast(lookup, leader.pos, leader.goalEdge)
+        : oppDistBefore;
+      const myAfter = mePublic
+        ? shortestDistanceFast(lookup, mePublic.pos, mePublic.goalEdge)
+        : myDistBefore;
+      arr[idx] = 0;
+
+      const score = (oppAfter - oppDistBefore) * 3 - (myAfter - myDistBefore) * 2;
+      if (!best || score > best.score) {
+        best = { ...cand, score };
+      }
+    }
+
+    qasrSound.unlock();
+    qasrSound.playWallPreview();
+    if (best) {
+      setWallOrientation(best.orientation);
+      setWallCoord({ row: best.row, col: best.col });
+    } else {
+      setWallOrientation("H");
+      setWallCoord({ row: 3, col: 3 });
+    }
+  }, [pub, localPlayerId, mePublic]);
 
   // Sound FX + Toast + Danger Chime + Victory Confetti
   useEffect(() => {
@@ -340,13 +405,11 @@ export function Qasr3DGameView({
         break;
     }
 
-    // Play dramatic tension chime when entering the <=2-step danger zone!
     if (pub.inDangerZone && !prevDangerRef.current && pub.phase === "PLAYING") {
       window.setTimeout(() => qasrSound.playDangerChime(), 260);
     }
     prevDangerRef.current = pub.inDangerZone;
 
-    // Play subtle bell when turn rotates to local human player
     if (
       prevActiveIdRef.current &&
       prevActiveIdRef.current !== pub.activePlayerId &&
@@ -358,12 +421,11 @@ export function Qasr3DGameView({
     prevActiveIdRef.current = pub.activePlayerId;
   }, [pub, localPlayerId]);
 
-  // Auto-hide subtle toast after 3.2s
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => {
       setToast((cur) => (cur?.seq === toast.seq ? null : cur));
-    }, 3200);
+    }, 3000);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -396,7 +458,7 @@ export function Qasr3DGameView({
             localPlayerIdRef.current || undefined
           );
         } catch {
-          // Transient error ignored; retries cleanly on next tick
+          // Ignore transient error; next tick retries cleanly
         } finally {
           botInFlightRef.current = false;
         }
@@ -413,7 +475,7 @@ export function Qasr3DGameView({
     };
   }, [canTickBots, needsBotStep]);
 
-  // Categorize legal moves into screen-aligned D-pad (Up/Down/Left/Right) + Diagonal Jumps!
+  // Screen-aligned D-pad (Up/Down/Left/Right) + Diagonal Jump Buttons
   const dpadMoves = useMemo(() => {
     let up: LegalMoveOption | null = null;
     let down: LegalMoveOption | null = null;
@@ -450,7 +512,6 @@ export function Qasr3DGameView({
     return { up, down, left, right, diagonals };
   }, [legalMoves, myGoalEdge]);
 
-  // Handlers
   const handleMovePawn = useCallback(
     (row: number, col: number) => {
       if (!isMyTurn || actionBusy) return;
@@ -459,13 +520,26 @@ export function Qasr3DGameView({
     [isMyTurn, actionBusy, dispatch]
   );
 
-  const handleSelectWallCell = useCallback(
-    (row: number, col: number) => {
+  const handleSelectWallCell = useCallback((row: number, col: number) => {
+    qasrSound.unlock();
+    setWallCoord({ row, col });
+    qasrSound.playWallPreview();
+  }, []);
+
+  const handleNudgeWall = useCallback(
+    (sUp: number, sRight: number) => {
       qasrSound.unlock();
-      setWallCoord({ row, col });
       qasrSound.playWallPreview();
+      const { dr, dc } = screenNudgeToBoardDelta(sUp, sRight, myGoalEdge);
+      setWallCoord((prev) => {
+        const base = prev ?? { row: 3, col: 3 };
+        return {
+          row: Math.max(0, Math.min(WALL_GRID_SIZE - 1, base.row + dr)),
+          col: Math.max(0, Math.min(WALL_GRID_SIZE - 1, base.col + dc)),
+        };
+      });
     },
-    []
+    [myGoalEdge]
   );
 
   const handleToggleWallOrientation = useCallback(() => {
@@ -509,13 +583,34 @@ export function Qasr3DGameView({
       qasrSound.playWallPreview();
       setInteractMode(mode);
       if (mode === "WALL" && !wallCoord) {
-        pickSmartDefaultWall();
+        snapNearLeadingOpponent();
       }
     },
-    [wallCoord, pickSmartDefaultWall]
+    [wallCoord, snapNearLeadingOpponent]
   );
 
-  // Standings for Victory Podium (kept unconditionally before early return)
+  // Swipe support on the D-pad strip for effortless 1-thumb mobile flicking!
+  const handleDpadPointerDown = (e: React.PointerEvent) => {
+    dpadSwipeRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleDpadPointerUp = (e: React.PointerEvent) => {
+    const start = dpadSwipeRef.current;
+    dpadSwipeRef.current = null;
+    if (!start || !isMyTurn || actionBusy) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.hypot(dx, dy) < 28) return; // Regular button tap handled by onClick
+    if (Math.abs(dy) > Math.abs(dx)) {
+      const target = dy < 0 ? dpadMoves.up : dpadMoves.down;
+      if (target) handleMovePawn(target.row, target.col);
+    } else {
+      const target = dx > 0 ? dpadMoves.right : dpadMoves.left;
+      if (target) handleMovePawn(target.row, target.col);
+    }
+  };
+
+  // Standings for Victory Podium (kept unconditionally above early return!)
   const standings = useMemo(() => {
     if (!pub) return [];
     return [...pub.turnOrder]
@@ -537,9 +632,8 @@ export function Qasr3DGameView({
   }
 
   const currentCameraLabel =
-    CAMERA_PRESETS.find((p) => p.id === cameraPreset)?.label ?? "3D تكتيكي";
+    CAMERA_PRESETS.find((p) => p.id === cameraPreset)?.label ?? "3D";
 
-  // Live 1-line Darija Coach Prompt (3-second instant clarity!)
   const dangerOpp = pub.dangerPlayerIds
     .filter((id) => id !== localPlayerId)
     .map((id) => pub.players[id])
@@ -555,11 +649,11 @@ export function Qasr3DGameView({
   } else if (isMyTurn) {
     if (dangerOpp) {
       coachDanger = true;
-      coachText = `🚨 ${shortName(dangerOpp.name)} باقي ليه ${dangerOpp.distanceToGoal} فقط — تحرّك أو سدّ عليه بحائط!`;
+      coachText = `🚨 ${shortName(dangerOpp.name)} باقي ليه ${dangerOpp.distanceToGoal} فقط — تحرّك أو سدّ عليه!`;
     } else if (interactMode === "WALL") {
-      coachText = "🧱 لمس أي تقاطع على الرقعة ودوّر الحائط ثم ثبّتو";
+      coachText = "🧱 لمس أي مكان فالرقعة أو حرّك الجدار بالأسهم ثم ثبّتو";
     } else {
-      coachText = `🎯 دورك! وصّل لبوابتك الذهبية (باقي ${mePublic?.distanceToGoal ?? "?"} خطوات)`;
+      coachText = `🎯 دورك! لمس خانة مضيئة أو استعمل الأسهم (باقي ${mePublic?.distanceToGoal ?? "?"})`;
     }
   } else {
     coachText = activePlayer?.isBot
@@ -572,7 +666,7 @@ export function Qasr3DGameView({
       dir="rtl"
       className={`qasr-root ${isImmersive ? "is-immersive" : ""}`}
     >
-      {/* 3D Moroccan Palace Maze Canvas */}
+      {/* AAA 3D Moroccan Royal Palace Canvas */}
       <QasrBoardCanvas
         publicData={pub}
         localPlayerId={localPlayerId}
@@ -587,100 +681,63 @@ export function Qasr3DGameView({
         onSelectWallCell={handleSelectWallCell}
       />
 
-      {/* Pointer-pass-through Mobile-First HUD */}
+      {/* Pointer-pass-through Modern Mobile HUD */}
       <div className="qasr-hud-overlay">
-        {/* TOP ZONE: Player Pills + Compact Utility Strip + Coach Pill */}
+        {/* ULTRA-COMPACT TOP FLOATING BAR (leaves 75%+ unobstructed 3D board!) */}
         <div className="qasr-top-zone">
-          <div className="qasr-players-grid">
-            {pub.turnOrder.map((pid) => {
-              const p = pub.players[pid];
-              if (!p) return null;
-              const isAct = pub.phase === "PLAYING" && pub.activePlayerId === pid;
-              const isMe = pid === localPlayerId;
-              const isDanger = pub.phase === "PLAYING" && p.distanceToGoal <= 2;
+          <div className="qasr-top-bar">
+            <div className="qasr-players-grid">
+              {pub.turnOrder.map((pid) => {
+                const p = pub.players[pid];
+                if (!p) return null;
+                const isAct = pub.phase === "PLAYING" && pub.activePlayerId === pid;
+                const isMe = pid === localPlayerId;
+                const isDanger = pub.phase === "PLAYING" && p.distanceToGoal <= 2;
 
-              return (
-                <div
-                  key={pid}
-                  className={`qasr-player-pill ${isAct ? "is-active" : ""} ${
-                    isDanger ? "is-danger" : ""
-                  }`}
-                >
-                  <div className="qasr-player-row">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/70"
-                      style={{
-                        backgroundColor: p.colorHex,
-                        boxShadow: `0 0 8px ${p.colorHex}`,
-                      }}
-                    />
-                    <span className="qasr-player-name">
-                      {shortName(p.name, pub.turnOrder.length > 2 ? 7 : 12)}
-                      {isMe ? " (أنت)" : ""}
-                    </span>
-                    {pub.winnerId === pid && (
-                      <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    )}
+                return (
+                  <div
+                    key={pid}
+                    className={`qasr-player-pill ${isAct ? "is-active" : ""} ${
+                      isDanger ? "is-danger" : ""
+                    }`}
+                  >
+                    <div className="qasr-player-row">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/75"
+                        style={{
+                          backgroundColor: p.colorHex,
+                          boxShadow: `0 0 8px ${p.colorHex}`,
+                        }}
+                      />
+                      <span className="qasr-player-name">
+                        {shortName(p.name, pub.turnOrder.length > 2 ? 6 : 10)}
+                        {isMe ? " ★" : ""}
+                      </span>
+                      {pub.winnerId === pid && (
+                        <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      )}
+                    </div>
+                    <div className="qasr-player-badges">
+                      <span
+                        className={`qasr-dist-badge ${isDanger ? "is-danger" : ""}`}
+                        title="الخطوات المتبقية للبوابة"
+                      >
+                        🚩 {p.distanceToGoal}
+                      </span>
+                      <span className="qasr-wall-badge" title="الجدران المتبقية">
+                        🧱 {p.wallsRemaining}
+                      </span>
+                    </div>
                   </div>
-                  <div className="qasr-player-badges">
-                    <span
-                      className={`qasr-dist-badge ${isDanger ? "is-danger" : ""}`}
-                      title="الخطوات المتبقية للبوابة"
-                    >
-                      🚩 {p.distanceToGoal}
-                    </span>
-                    <span className="qasr-wall-badge" title="الحيطان المتبقية">
-                      🧱 {p.wallsRemaining}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="qasr-util-bar">
-            <div className="qasr-util-group">
-              <button
-                type="button"
-                onClick={handleCycleCamera}
-                className="qasr-util-btn"
-                title="تغيير زاوية الكاميرا"
-              >
-                <Camera className="w-3.5 h-3.5 text-amber-300" />
-                <span className="qasr-util-label">{currentCameraLabel}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  qasrSound.unlock();
-                  qasrSound.playWallPreview();
-                  setShowPath((v) => !v);
-                }}
-                className={`qasr-util-btn ${showPath ? "is-on" : ""}`}
-                title="إظهار أو إخفاء أقصر مسار"
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span className="qasr-util-label">المسار</span>
-              </button>
+                );
+              })}
             </div>
 
-            <div
-              className={`qasr-coach-pill ${
-                coachDanger
-                  ? "is-danger"
-                  : isMyTurn
-                  ? "is-my-turn"
-                  : ""
-              }`}
-            >
-              <span>{coachText}</span>
-            </div>
-
-            <div className="qasr-util-group">
+            <div className="qasr-top-icons">
               <button
                 type="button"
                 onClick={handleToggleMute}
-                className="qasr-util-btn"
+                className="qasr-icon-btn"
                 title={isMuted ? "تشغيل الصوت" : "كتم الصوت"}
               >
                 {isMuted ? (
@@ -692,15 +749,15 @@ export function Qasr3DGameView({
               <button
                 type="button"
                 onClick={() => setShowRules(true)}
-                className="qasr-util-btn"
-                title="كيفاش تلعب"
+                className="qasr-icon-btn"
+                title="قواعد اللعب"
               >
                 <HelpCircle className="w-3.5 h-3.5 text-amber-200" />
               </button>
               <button
                 type="button"
                 onClick={() => setIsImmersive((v) => !v)}
-                className="qasr-util-btn"
+                className="qasr-icon-btn"
                 title={isImmersive ? "تصغير الشاشة" : "ملء الشاشة"}
               >
                 {isImmersive ? (
@@ -712,12 +769,21 @@ export function Qasr3DGameView({
             </div>
           </div>
 
+          <div className="qasr-coach-row">
+            <div
+              className={`qasr-coach-pill ${
+                coachDanger ? "is-danger" : isMyTurn ? "is-my-turn" : ""
+              }`}
+            >
+              <span>{coachText}</span>
+            </div>
+          </div>
+
           {toast && <div className="qasr-toast">{toast.text}</div>}
         </div>
 
-        {/* BOTTOM ZONE: One-Handed Mobile Thumb Dock */}
+        {/* SLEEK MODERN BOTTOM THUMB ACTION BAR */}
         <div className="qasr-bottom-zone">
-          {/* Optional pass-the-phone switcher if multiple humans on one device */}
           {devicePlayers && devicePlayers.length > 1 && onSelectPlayer && (
             <div className="flex items-center justify-center gap-1.5 qasr-interactive">
               {devicePlayers.map((dp) => {
@@ -745,35 +811,65 @@ export function Qasr3DGameView({
 
           {pub.phase === "PLAYING" && (
             <div className="qasr-dock-shell qasr-interactive">
-              {/* TWO HUGE UNMISTAKABLE MODE TABS */}
-              <div className="qasr-mode-tabs">
+              {/* Row 1: Big [Move | Wall (N)] Pill Toggle + [Path] & [Camera] Quick Thumb Pills */}
+              <div className="qasr-bar-top">
+                <div className="qasr-mode-pill-group">
+                  <button
+                    type="button"
+                    disabled={!isMyTurn || actionBusy}
+                    onClick={() => handleSwitchMode("MOVE")}
+                    className={`qasr-mode-tab ${
+                      interactMode === "MOVE" ? "is-active-move" : ""
+                    }`}
+                  >
+                    <span>🚶</span>
+                    <span>حركة</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isMyTurn || actionBusy || myWallsLeft <= 0}
+                    onClick={() => handleSwitchMode("WALL")}
+                    className={`qasr-mode-tab ${
+                      interactMode === "WALL" ? "is-active-wall" : ""
+                    }`}
+                  >
+                    <span>🧱</span>
+                    <span>جدار ({myWallsLeft})</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  disabled={!isMyTurn || actionBusy}
-                  onClick={() => handleSwitchMode("MOVE")}
-                  className={`qasr-mode-tab ${
-                    interactMode === "MOVE" ? "is-active-move" : ""
-                  }`}
+                  onClick={() => {
+                    qasrSound.unlock();
+                    qasrSound.playWallPreview();
+                    setShowPath((v) => !v);
+                  }}
+                  className={`qasr-thumb-tool-btn ${showPath ? "is-on" : ""}`}
+                  title="إظهار أو إخفاء أقصر مسار"
                 >
-                  <span>🚶</span>
-                  <span>تحريك</span>
+                  <Compass className="w-4 h-4" />
+                  <span>المسار</span>
                 </button>
+
                 <button
                   type="button"
-                  disabled={!isMyTurn || actionBusy || myWallsLeft <= 0}
-                  onClick={() => handleSwitchMode("WALL")}
-                  className={`qasr-mode-tab ${
-                    interactMode === "WALL" ? "is-active-wall" : ""
-                  }`}
+                  onClick={handleCycleCamera}
+                  className="qasr-thumb-tool-btn"
+                  title="تغيير زاوية الكاميرا"
                 >
-                  <span>🧱</span>
-                  <span>حائط · {myWallsLeft}</span>
+                  <Camera className="w-4 h-4 text-amber-300" />
+                  <span>{currentCameraLabel}</span>
                 </button>
               </div>
 
-              {/* MOVE MODE: 1-Tap Thumb D-Pad + Diagonal Jump Buttons */}
+              {/* MOVE MODE: Compact Floating Thumb D-Pad + Swipe Support + Diagonal Jump Pills */}
               {interactMode === "MOVE" && (
-                <div className="qasr-dpad-area">
+                <div
+                  className="qasr-dpad-area"
+                  onPointerDown={handleDpadPointerDown}
+                  onPointerUp={handleDpadPointerUp}
+                >
                   <div className="qasr-dpad-row">
                     <button
                       type="button"
@@ -852,7 +948,6 @@ export function Qasr3DGameView({
                     </button>
                   </div>
 
-                  {/* Diagonal Jump Buttons appear automatically when opponent is backed by wall/edge */}
                   {dpadMoves.diagonals.length > 0 && (
                     <div className="qasr-jump-strip">
                       {dpadMoves.diagonals.map((d) => (
@@ -872,55 +967,101 @@ export function Qasr3DGameView({
                 </div>
               )}
 
-              {/* WALL MODE: Live Validity Indicator + Rotate H/V + Confirm Slam */}
+              {/* WALL MODE: Quick-Snap Near Opponent + 4-Way Micro-Nudge + Rotate + Big Confirm! */}
               {interactMode === "WALL" && (
                 <div className="qasr-wall-controls">
-                  <div
-                    className={`qasr-wall-status ${
-                      wallPreviewState.selection
-                        ? wallPreviewState.selection.valid
-                          ? "is-valid"
-                          : "is-invalid"
-                        : ""
-                    }`}
-                  >
-                    {!wallPreviewState.selection
-                      ? "👆 لمس أي تقاطع على الرقعة باش تحط الحائط"
-                      : wallPreviewState.selection.valid
-                      ? `✅ موقع صالح (${
-                          wallOrientation === "H" ? "أفقي ━" : "عمودي ┃"
-                        }) — اضغط ثبّت!`
-                      : `🚫 ${wallPreviewState.errorMessage}`}
+                  <div className="qasr-wall-header">
+                    <div
+                      className={`qasr-wall-status ${
+                        wallPreviewState.selection
+                          ? wallPreviewState.selection.valid
+                            ? "is-valid"
+                            : "is-invalid"
+                          : ""
+                      }`}
+                    >
+                      {!wallPreviewState.selection
+                        ? "👆 لمس أي مكان فالرقعة"
+                        : wallPreviewState.selection.valid
+                        ? `✅ صالح (${wallOrientation === "H" ? "أفقي ━" : "عمودي ┃"})`
+                        : `🚫 ${wallPreviewState.errorMessage}`}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || actionBusy}
+                      onClick={snapNearLeadingOpponent}
+                      className="qasr-snap-opp-btn"
+                      title="توجيه تلقائي لأقرب جدار يعطّل الخصم المتصدر"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>أقرب حائط للخصم</span>
+                    </button>
                   </div>
 
-                  <div className="qasr-wall-actions">
+                  {/* Screen-Aligned Micro-Nudge Arrows + H/V Rotate */}
+                  <div className="qasr-wall-nudge-row">
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || actionBusy}
+                      onClick={() => handleNudgeWall(1, 0)}
+                      className="qasr-nudge-btn"
+                      aria-label="تحريك الجدار للأمام"
+                    >
+                      <ArrowUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || actionBusy}
+                      onClick={() => handleNudgeWall(-1, 0)}
+                      className="qasr-nudge-btn"
+                      aria-label="تحريك الجدار للخلف"
+                    >
+                      <ArrowDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || actionBusy}
+                      onClick={() => handleNudgeWall(0, 1)}
+                      className="qasr-nudge-btn"
+                      aria-label="تحريك الجدار لليمين"
+                    >
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isMyTurn || actionBusy}
+                      onClick={() => handleNudgeWall(0, -1)}
+                      className="qasr-nudge-btn"
+                      aria-label="تحريك الجدار لليسار"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
                     <button
                       type="button"
                       disabled={!isMyTurn || actionBusy}
                       onClick={handleToggleWallOrientation}
                       className="qasr-rotate-btn"
                     >
-                      <RotateCw className="w-4 h-4" />
-                      <span>
-                        دوّر ({wallOrientation === "H" ? "أفقي" : "عمودي"})
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={
-                        !isMyTurn ||
-                        actionBusy ||
-                        !wallPreviewState.selection ||
-                        !wallPreviewState.selection.valid
-                      }
-                      onClick={handleConfirmWall}
-                      className="qasr-confirm-wall-btn"
-                    >
-                      <Check className="w-5 h-5" />
-                      <span>ثبّت الحائط</span>
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>دوّر</span>
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    disabled={
+                      !isMyTurn ||
+                      actionBusy ||
+                      !wallPreviewState.selection ||
+                      !wallPreviewState.selection.valid
+                    }
+                    onClick={handleConfirmWall}
+                    className="qasr-confirm-wall-btn"
+                  >
+                    <Check className="w-5 h-5" />
+                    <span>ثبّت الحائط</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -965,13 +1106,13 @@ export function Qasr3DGameView({
                 <strong className="text-amber-300 block mb-0.5">
                   2️⃣ في دورك عندك خيار واحد:
                 </strong>
-                إما <strong>🚶 تحرّك</strong> خطوة (أو تقفز فوق منافسك إذا كان
-                قدامك)، أو تحط <strong>🧱 حائط</strong> باش تطوّل الطريق على خصمك!
+                إما <strong>🚶 حركة</strong> (لمس الخانة المضيئة أو الأسهم أو القفز فوق الخصم)،
+                أو <strong>🧱 جدار</strong> باش تطوّل الطريق على خصمك!
               </div>
 
               <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/30">
                 <strong className="text-rose-300 block mb-0.5">
-                  3️⃣ القاعدة الذهبية للحيطان:
+                  3️⃣ القاعدة الذهبية للجدران:
                 </strong>
                 ممنوع تسد الطريق كلياً على أي لاعب — خاص ديما يبقى عند كل واحد
                 ممر مفتوح نحو بوابتو!

@@ -114,6 +114,7 @@ describe("Ronda Royale 3D — Authentic Moroccan Carta Engine", () => {
     const p1 = makePlayer("p1", "سلمى", true);
     const p2 = makePlayer("p2", "كريم");
     const settings: RondaSettings = {
+      ...DEFAULT_RONDA_SETTINGS,
       targetPlayers: 2,
       targetScore: 21,
       botFill: false,
@@ -182,6 +183,7 @@ describe("Ronda Royale 3D — Authentic Moroccan Carta Engine", () => {
     const p1 = makePlayer("p1", "ياسين", true);
     const p2 = makePlayer("p2", "نادية");
     const settings: RondaSettings = {
+      ...DEFAULT_RONDA_SETTINGS,
       targetPlayers: 2,
       targetScore: 21,
       botFill: false,
@@ -227,6 +229,7 @@ describe("Ronda Royale 3D — Authentic Moroccan Carta Engine", () => {
     const p1 = makePlayer("p1", "عمر", true);
     const p2 = makePlayer("p2", "سارة");
     const settings: RondaSettings = {
+      ...DEFAULT_RONDA_SETTINGS,
       targetPlayers: 2,
       targetScore: 41,
       botFill: false,
@@ -299,6 +302,7 @@ describe("Ronda Royale 3D — Authentic Moroccan Carta Engine", () => {
     const p1 = makePlayer("p1", "مهدي", true);
     const p2 = makePlayer("p2", "هند");
     const settings: RondaSettings = {
+      ...DEFAULT_RONDA_SETTINGS,
       targetPlayers: 2,
       targetScore: 41,
       botFill: false,
@@ -379,6 +383,7 @@ describe("Ronda Royale 3D — Authentic Moroccan Carta Engine", () => {
   it("plays a full 2P 1v1 match to targetScore 21 with card-counting AI and supports REMATCH", () => {
     const p1 = makePlayer("p1", "أشرف", true);
     const settings: RondaSettings = {
+      ...DEFAULT_RONDA_SETTINGS,
       targetPlayers: 2,
       targetScore: 21,
       botFill: true,
@@ -446,6 +451,7 @@ describe("Ronda Royale 3D — Authentic Moroccan Carta Engine", () => {
     const p1 = makePlayer("p1", "وليد", true);
     const p2 = makePlayer("p2", "زينب");
     const settings: RondaSettings = {
+      ...DEFAULT_RONDA_SETTINGS,
       targetPlayers: 4,
       targetScore: 41,
       botFill: true,
@@ -489,5 +495,142 @@ describe("Ronda Royale 3D — Authentic Moroccan Carta Engine", () => {
     const endResult = Ronda3DEngine.checkFinished(makeCtx([p1, p2], state, settings));
     expect(endResult?.isFinished).toBe(true);
     expect(endResult?.winner?.players?.length).toBe(2); // Both partners win together!
+  });
+
+  it("supports ROYAL_STAKES (×2 high-stakes 41pt) and ESTE_KNOCKOUT (11pt blitz + steal -1 on Este)", () => {
+    const p1 = makePlayer("p1", "حمزة", true);
+    const p2 = makePlayer("p2", "مريم");
+
+    // 1. ROYAL_STAKES: Este = +2 / +10 / +20, Missa = +2, Tringa = +10, Ronda = +2, default targetScore = 41
+    const royalSettings: RondaSettings = {
+      targetPlayers: 2,
+      targetScore: 41,
+      gameStyle: "ROYAL_STAKES",
+      botFill: false,
+      botDifficulty: "SMART",
+      seed: 555,
+    };
+    const stRoyal = Ronda3DEngine.createInitialState([p1, p2], royalSettings);
+    expect(stRoyal.settings.gameStyle).toBe("ROYAL_STAKES");
+    expect(stRoyal.settings.targetScore).toBe(41);
+
+    const all40R = createMoroccanDeck();
+    const byIdR = new Map(all40R.map((c) => [c.id, c]));
+    const takeR = (id: string) => {
+      const c = byIdR.get(id)!;
+      byIdR.delete(id);
+      return c;
+    };
+
+    // Single card on table -> P1 drops dheb_3 -> P2 captures with syouf_3 for Este (+2) + Missa (+2)?
+    // Here table has 1 extra card (dheb_1) so P2 gets pure Royal Este (+2), then P1 counters for Royal Double Este (+10)!
+    stRoyal.tableCards = [takeR("dheb_1")];
+    stRoyal.players.p1.hand = [takeR("dheb_3"), takeR("kissan_3"), takeR("dheb_12")];
+    stRoyal.players.p2.hand = [takeR("syouf_3"), takeR("gourz_3"), takeR("syouf_11")];
+    stRoyal.capturedCards = { A: [], B: [] };
+    stRoyal.deck = Array.from(byIdR.values());
+    stRoyal.activePlayerIndex = 0;
+    stRoyal.scores = { A: 0, B: 0 };
+    stRoyal.esteWindow = null;
+
+    let rr = Ronda3DEngine.handleAction(makeCtx([p1, p2], stRoyal, royalSettings), "p1", {
+      type: "PLAY_CARD",
+      cardId: "dheb_3",
+    });
+    expect(rr.success).toBe(true);
+    rr = Ronda3DEngine.handleAction(makeCtx([p1, p2], rr.newState, royalSettings), "p2", {
+      type: "PLAY_CARD",
+      cardId: "syouf_3",
+    });
+    expect(rr.success).toBe(true);
+    expect(rr.newState.scores.B).toBe(2); // Royal Este = +2!
+
+    rr = Ronda3DEngine.handleAction(makeCtx([p1, p2], rr.newState, royalSettings), "p1", {
+      type: "PLAY_CARD",
+      cardId: "kissan_3",
+    });
+    expect(rr.success).toBe(true);
+    expect(rr.newState.scores.A).toBe(10); // Royal Double Este = +10!
+
+    const royalPub = Ronda3DEngine.getPublicView(
+      makeCtx([p1, p2], rr.newState, royalSettings)
+    ).publicData as unknown as RondaPublicViewData;
+    expect(royalPub.gameStyle).toBe("ROYAL_STAKES");
+
+    // 2. ESTE_KNOCKOUT: 11-pt blitz where Este scores +2 AND steals -1 from opponent, Missa = +2!
+    const koSettings: RondaSettings = {
+      targetPlayers: 2,
+      targetScore: 11,
+      gameStyle: "ESTE_KNOCKOUT",
+      botFill: false,
+      botDifficulty: "SMART",
+      seed: 666,
+    };
+    const stKo = Ronda3DEngine.createInitialState([p1, p2], koSettings);
+    expect(stKo.settings.gameStyle).toBe("ESTE_KNOCKOUT");
+    expect(stKo.settings.targetScore).toBe(11);
+
+    const all40K = createMoroccanDeck();
+    const byIdK = new Map(all40K.map((c) => [c.id, c]));
+    const takeK = (id: string) => {
+      const c = byIdK.get(id)!;
+      byIdK.delete(id);
+      return c;
+    };
+
+    stKo.tableCards = [];
+    stKo.players.p1.hand = [takeK("dheb_4"), takeK("dheb_12")];
+    stKo.players.p2.hand = [takeK("syouf_4"), takeK("syouf_11")];
+    stKo.capturedCards = { A: [], B: [] };
+    stKo.deck = Array.from(byIdK.values());
+    stKo.activePlayerIndex = 0;
+    stKo.scores = { A: 5, B: 3 };
+    stKo.esteWindow = null;
+
+    // P1 drops dheb_4 onto empty table -> P2 hits Este (+2, steals -1 from A) + Missa (+2)!
+    let rk = Ronda3DEngine.handleAction(makeCtx([p1, p2], stKo, koSettings), "p1", {
+      type: "PLAY_CARD",
+      cardId: "dheb_4",
+    });
+    expect(rk.success).toBe(true);
+    rk = Ronda3DEngine.handleAction(makeCtx([p1, p2], rk.newState, koSettings), "p2", {
+      type: "PLAY_CARD",
+      cardId: "syouf_4",
+    });
+    expect(rk.success).toBe(true);
+    expect(rk.newState.scores.A).toBe(4); // 5 - 1 stolen!
+    expect(rk.newState.scores.B).toBe(7); // 3 + 2 (Este) + 2 (Missa)!
+    assert40CardConservation(rk.newState);
+
+    // Run ESTE_KNOCKOUT full bot match to 11 pts
+    const blitzSettings: RondaSettings = {
+      targetPlayers: 2,
+      targetScore: 11,
+      gameStyle: "ESTE_KNOCKOUT",
+      botFill: true,
+      botDifficulty: "GRANDMASTER",
+      seed: 888,
+    };
+    let blitzState = Ronda3DEngine.createInitialState([p1], blitzSettings);
+    let steps = 0;
+    while (blitzState.phase === "PLAYING" && steps < 400) {
+      assert40CardConservation(blitzState);
+      const activeId = blitzState.turnOrder[blitzState.activePlayerIndex];
+      const activePlayer = blitzState.players[activeId];
+      const res = activePlayer.isBot
+        ? Ronda3DEngine.handleAction(makeCtx([p1], blitzState, blitzSettings), "p1", {
+            type: "BOT_STEP",
+          })
+        : Ronda3DEngine.handleAction(
+            makeCtx([p1], blitzState, blitzSettings),
+            activeId,
+            decideRondaBotAction(blitzState, activeId)!
+          );
+      expect(res.success).toBe(true);
+      blitzState = res.newState;
+      steps += 1;
+    }
+    expect(blitzState.phase).toBe("FINISHED");
+    expect(Math.max(blitzState.scores.A, blitzState.scores.B)).toBeGreaterThanOrEqual(11);
   });
 });

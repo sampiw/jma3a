@@ -18,7 +18,10 @@ import {
   dealInitialDistinctTableCards,
   detectHandAnnouncement,
   evaluateCardHint,
+  getAnnouncementPoints,
   getEstePoints,
+  getEsteStealPoints,
+  getMissaPoints,
   getTableCaptureChain,
   nextRng,
   shuffleWithRng,
@@ -26,12 +29,14 @@ import {
 import {
   CartaCard,
   RANK_LABEL_AR,
+  RONDA_GAME_STYLE_META,
   RondaAction,
   RondaAnnouncement,
   RondaCalloutBanner,
   RondaCalloutKind,
   RondaCardHint,
   RondaGameState,
+  RondaGameStyle,
   RondaPlayerState,
   RondaPrivateViewData,
   RondaPublicPlayer,
@@ -46,6 +51,7 @@ import {
 export const DEFAULT_RONDA_SETTINGS: RondaSettings = {
   targetPlayers: 2,
   targetScore: 21,
+  gameStyle: "CLASSIC",
   botFill: true,
   botDifficulty: "SMART",
 };
@@ -193,6 +199,7 @@ function dealThreeCardsAndScoreAnnouncements(state: RondaGameState): boolean {
   };
 
   const rawAnns: RawAnn[] = [];
+  const style = state.settings.gameStyle;
   for (let offset = 1; offset <= n; offset++) {
     const pid = state.turnOrder[(state.dealerIndex + offset) % n];
     const player = state.players[pid];
@@ -202,7 +209,7 @@ function dealThreeCardsAndScoreAnnouncements(state: RondaGameState): boolean {
         player,
         kind: detected.kind,
         rank: detected.rank,
-        basePoints: detected.basePoints,
+        basePoints: getAnnouncementPoints(detected.kind, style),
         strength: (detected.kind === "TRINGA" ? 100 : 0) + detected.rank,
       });
     }
@@ -341,9 +348,21 @@ function startNewDeckRound(state: RondaGameState, isInitial: boolean) {
 }
 
 function normalizeSettings(raw?: Partial<RondaSettings>): RondaSettings {
+  const gameStyle: RondaGameStyle =
+    raw?.gameStyle === "ROYAL_STAKES" || raw?.gameStyle === "ESTE_KNOCKOUT"
+      ? raw.gameStyle
+      : "CLASSIC";
+
+  const defaultScore = RONDA_GAME_STYLE_META[gameStyle].defaultTargetScore;
+  const targetScore: 11 | 21 | 41 =
+    raw?.targetScore === 11 || raw?.targetScore === 21 || raw?.targetScore === 41
+      ? raw.targetScore
+      : defaultScore;
+
   return {
     targetPlayers: raw?.targetPlayers === 4 ? 4 : 2,
-    targetScore: raw?.targetScore === 41 ? 41 : 21,
+    targetScore,
+    gameStyle,
     botFill: typeof raw?.botFill === "boolean" ? raw.botFill : DEFAULT_RONDA_SETTINGS.botFill,
     botDifficulty:
       raw?.botDifficulty === "GRANDMASTER" ? "GRANDMASTER" : "SMART",
@@ -526,8 +545,11 @@ function applyPlayCard(
 
   let esteLevel: 0 | 1 | 2 | 3 = 0;
   let estePoints = 0;
+  let esteSteal = 0;
   let isMissa = false;
   let missaPoints = 0;
+  const gameStyle = state.settings.gameStyle;
+  const opponentTeam: RondaTeamId = actor.teamId === "A" ? "B" : "A";
 
   if (isCapture) {
     // Check Este level 1 (capturing immediately previous player's drop) or level 3 (capturing 3rd card after Double Este!)
@@ -537,8 +559,12 @@ function applyPlayCard(
       (state.esteWindow.nextLevel === 1 || state.esteWindow.nextLevel === 3)
     ) {
       esteLevel = state.esteWindow.nextLevel;
-      estePoints = getEstePoints(esteLevel);
+      estePoints = getEstePoints(esteLevel, gameStyle);
+      esteSteal = getEsteStealPoints(esteLevel, gameStyle);
       state.scores[actor.teamId] += estePoints;
+      if (esteSteal > 0) {
+        state.scores[opponentTeam] = Math.max(0, state.scores[opponentTeam] - esteSteal);
+      }
       actor.estesCount += 1;
     }
 
@@ -554,13 +580,13 @@ function applyPlayCard(
     // Check Missa (swept every card off the table, except very last card of deck)
     if (state.tableCards.length === 0 && !isVeryLastCardOfDeck) {
       isMissa = true;
-      missaPoints = 1;
-      state.scores[actor.teamId] += 1;
+      missaPoints = getMissaPoints(gameStyle);
+      state.scores[actor.teamId] += missaPoints;
       actor.missasCount += 1;
     }
 
     // Update Este window for next turn:
-    // If this was Este level 1 (+1), next player can immediately counter-este with the 3rd copy for Double Este (+5)!
+    // If this was Este level 1, next player can immediately counter-este with the 3rd copy for Double Este!
     if (esteLevel === 1) {
       state.esteWindow = {
         rank: playedCard.rank,
@@ -571,25 +597,29 @@ function applyPlayCard(
       state.esteWindow = null;
     }
   } else {
-    // No match on table — check if this is an immediate Double Este (+5) counter!
+    // No match on table — check if this is an immediate Double Este counter!
     if (
       state.esteWindow &&
       state.esteWindow.rank === playedCard.rank &&
       state.esteWindow.nextLevel === 2
     ) {
       esteLevel = 2;
-      estePoints = getEstePoints(2); // +5!
+      estePoints = getEstePoints(2, gameStyle);
+      esteSteal = getEsteStealPoints(2, gameStyle);
       state.scores[actor.teamId] += estePoints;
+      if (esteSteal > 0) {
+        state.scores[opponentTeam] = Math.max(0, state.scores[opponentTeam] - esteSteal);
+      }
       actor.estesCount += 1;
       state.tableCards.push(playedCard);
-      // Next player holding the 4th copy can capture this card for Triple Este (+10)!
+      // Next player holding the 4th copy can capture this card for Triple Este!
       state.esteWindow = {
         rank: playedCard.rank,
         nextLevel: 3,
         byPlayerId: actor.id,
       };
     } else {
-      // Normal drop onto the table — opens Este (+1) window for the immediately next player
+      // Normal drop onto the table — opens Este window for the immediately next player
       state.tableCards.push(playedCard);
       state.esteWindow = {
         rank: playedCard.rank,
@@ -618,31 +648,33 @@ function applyPlayCard(
   // Dramatic callout banners & event log
   const suitEmoji = SUIT_META[playedCard.suit].emoji;
   const rankLabel = `${playedCard.rank} ${suitEmoji}`;
+  const stealText = esteSteal > 0 ? ` و سرق -${esteSteal} من الخصم` : "";
 
   if (esteLevel === 3) {
-    const titleAr = "💥 تريبل إيستي (+10)!";
-    const subtitleAr = `${actor.name} فجّر الطابلة بتريبل إيستي على ${rankLabel}!`;
-    pushCallout(state, "TRIPLE_ESTE", titleAr, subtitleAr, 10 + missaPoints, actor.teamId, actor.id);
+    const titleAr = `💥 تريبل إيستي (+${estePoints})!`;
+    const subtitleAr = `${actor.name} فجّر الطابلة بتريبل إيستي على ${rankLabel}${stealText}!`;
+    pushCallout(state, "TRIPLE_ESTE", titleAr, subtitleAr, estePoints + missaPoints, actor.teamId, actor.id);
     pushEvent(state, "TRIPLE_ESTE", `${titleAr} ${subtitleAr}`, actor.id);
   } else if (esteLevel === 2) {
-    const titleAr = "🔥 دوبل إيستي (+5)!";
-    const subtitleAr = `${actor.name} ردّها فالحين بدوبل إيستي على ${rankLabel}!`;
-    pushCallout(state, "DOUBLE_ESTE", titleAr, subtitleAr, 5, actor.teamId, actor.id);
+    const titleAr = `🔥 دوبل إيستي (+${estePoints})!`;
+    const subtitleAr = `${actor.name} ردّها فالحين بدوبل إيستي على ${rankLabel}${stealText}!`;
+    pushCallout(state, "DOUBLE_ESTE", titleAr, subtitleAr, estePoints, actor.teamId, actor.id);
     pushEvent(state, "DOUBLE_ESTE", `${titleAr} ${subtitleAr}`, actor.id);
   } else if (esteLevel === 1 && isMissa) {
-    const titleAr = "🔥 إيستي + ميسا (+2)!";
-    const subtitleAr = `${actor.name} ضرب إيستي و مسح الطابلة كاملة بـ ${rankLabel}!`;
-    pushCallout(state, "ESTE", titleAr, subtitleAr, 2, actor.teamId, actor.id);
+    const totalCombo = estePoints + missaPoints;
+    const titleAr = `🔥 إيستي + ميسا (+${totalCombo})!`;
+    const subtitleAr = `${actor.name} ضرب إيستي و مسح الطابلة كاملة بـ ${rankLabel}${stealText}!`;
+    pushCallout(state, "ESTE", titleAr, subtitleAr, totalCombo, actor.teamId, actor.id);
     pushEvent(state, "ESTE_MISSA", `${titleAr} ${subtitleAr}`, actor.id);
   } else if (esteLevel === 1) {
-    const titleAr = "🔥 إيستي (+1)!";
-    const subtitleAr = `${actor.name} كلاه فالحين بـ ${rankLabel}!`;
-    pushCallout(state, "ESTE", titleAr, subtitleAr, 1, actor.teamId, actor.id);
+    const titleAr = `🔥 إيستي (+${estePoints})!`;
+    const subtitleAr = `${actor.name} كلاه فالحين بـ ${rankLabel}${stealText}!`;
+    pushCallout(state, "ESTE", titleAr, subtitleAr, estePoints, actor.teamId, actor.id);
     pushEvent(state, "ESTE", `${titleAr} ${subtitleAr}`, actor.id);
   } else if (isMissa) {
-    const titleAr = "✨ ميسا (+1)!";
+    const titleAr = `✨ ميسا (+${missaPoints})!`;
     const subtitleAr = `${actor.name} مسح الطابلة كاملة بـ ${rankLabel}!`;
-    pushCallout(state, "MISSA", titleAr, subtitleAr, 1, actor.teamId, actor.id);
+    pushCallout(state, "MISSA", titleAr, subtitleAr, missaPoints, actor.teamId, actor.id);
     pushEvent(state, "MISSA", `${titleAr} ${subtitleAr}`, actor.id);
   } else if (isCapture) {
     const totalWon = capturedFromTable.length + 1;
@@ -883,6 +915,7 @@ export const Ronda3DEngine: GameDefinition<
 
     const publicData: RondaPublicViewData = {
       settings: s.settings,
+      gameStyle: s.settings.gameStyle,
       phase: s.phase,
       deckRound: s.deckRound,
       dealNumber: s.dealNumber,
@@ -953,7 +986,8 @@ export const Ronda3DEngine: GameDefinition<
         card,
         s.tableCards,
         s.esteWindow,
-        isVeryLastCardOfDeck
+        isVeryLastCardOfDeck,
+        s.settings.gameStyle
       );
     }
 

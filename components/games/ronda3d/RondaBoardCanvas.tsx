@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   CartaCard,
@@ -10,7 +10,9 @@ import {
 } from "@/games/ronda3d/types";
 import {
   buildCartaCardMesh,
+  buildMoroccanCafeBackdrop,
   buildMoroccanCafeTable,
+  buildMoroccanTarboucheAndCoins,
   buildMoroccanTeaSet,
   CartaMeshHandle,
   createCafeEnvMap,
@@ -18,9 +20,18 @@ import {
   createCartaTexture,
   createRondaFxSystem,
   disposeObjectTree,
+  getCartaCardDataUrl,
 } from "./cartaArt";
 
-export type RondaCameraPreset = "3d" | "top" | "cinema";
+import {
+  buildMoroccanCafeCharacter,
+  CafeCharacterHandle,
+  CafeEmoteKind,
+  setCharacterMood,
+  updateCafeCharacter,
+} from "./cafeCharacters";
+
+export type RondaCameraPreset = "table" | "eyes" | "overhead";
 
 export interface RondaBoardCanvasProps {
   publicData: RondaPublicViewData;
@@ -28,6 +39,7 @@ export interface RondaBoardCanvasProps {
   cameraPreset: RondaCameraPreset;
   highlightedTableCardIds: string[];
   capturableTableCardIds: string[];
+  emoteEvent?: { seq: number; kind: CafeEmoteKind } | null;
   onTableCardClick?: (card: CartaCard) => void;
 }
 
@@ -87,11 +99,88 @@ function getTeamCapturePilePos(
   teamId: RondaTeamId,
   localTeamId: RondaTeamId
 ): THREE.Vector3 {
-  // Local team's capture pile sits near bottom-left; opponent team's sits near top-left
+  // Both capture piles rest cleanly inside the octagonal marble table rim
   if (teamId === localTeamId) {
-    return new THREE.Vector3(-4.7, 0.14, 3.3);
+    return new THREE.Vector3(-3.95, 0.12, 2.25);
   }
-  return new THREE.Vector3(-4.7, 0.14, -3.3);
+  return new THREE.Vector3(3.95, 0.12, 1.95);
+}
+
+/**
+ * Exact first-open POV framing for both mobile portrait (360×780, aspect ~0.46)
+ * and desktop (16:9). Ensures the entire octagonal Moroccan table, tea service,
+ * Tarbouche, Fanous lanterns, and all table cards sit dead-center ABOVE the
+ * bottom curved hand fan and BELOW the top HUD on frame 0 — zero scrolling!
+ */
+function computeCameraFraming(
+  aspect: number,
+  preset: RondaCameraPreset,
+  yawOffset: number,
+  pitchOffset: number,
+  elapsed: number
+): { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number } {
+  const safeAspect = Math.max(0.4, Math.min(2.4, aspect));
+  const isPortrait = safeAspect < 0.85;
+  const breathY = Math.sin(elapsed * 1.45) * 0.045;
+
+  // 1. First-Person Staredown POV ("👀 شوف فـ الخصوم"):
+  // Low-angle café seat tilt UP right across the steaming mint tea glasses straight into the opponent's eyes!
+  if (preset === "eyes") {
+    const fov = isPortrait ? 38 : 34;
+    const lookAt = new THREE.Vector3(
+      Math.sin(yawOffset) * 3.4,
+      2.65 + pitchOffset * 1.5,
+      -6.3
+    );
+    const pos = new THREE.Vector3(
+      -Math.sin(yawOffset) * 1.4,
+      3.55 + breathY,
+      isPortrait ? 5.8 : 4.8
+    );
+    return { pos, lookAt, fov };
+  }
+
+  const fov = isPortrait ? 46 : 42;
+  const halfVFovRad = THREE.MathUtils.degToRad(fov * 0.5);
+  const tanHalfH = Math.tan(halfVFovRad) * safeAspect;
+
+  // Desired visible horizontal half-width across table center (fits full table + tea tray + cards!)
+  const desiredHalfWidth = isPortrait ? 5.35 : 6.9;
+  const minHorizontalDist = desiredHalfWidth / Math.max(0.16, tanHalfH);
+
+  // 2. Overhead Tactical POV ("🔝 من الفوق") vs Seated Café Eye-Level POV ("الطابلة 3D")
+  // Seated "table" POV uses a slightly lower elevation (~0.76 rad) so BOTH the full marble table+cards
+  // AND the seated Moroccan café opponent(s) looking across at you are clearly visible on Frame 0!
+  const basePolar = preset === "overhead" ? 0.16 : isPortrait ? 0.72 : 0.8;
+  const baseDist = preset === "overhead" ? 15.8 : 14.4;
+
+  const dist = THREE.MathUtils.clamp(
+    Math.max(baseDist, minHorizontalDist),
+    12.2,
+    29.0
+  );
+  const polar = THREE.MathUtils.clamp(basePolar + pitchOffset, 0.14, 1.12);
+  const yaw = yawOffset;
+
+  const lookZ =
+    preset === "overhead"
+      ? isPortrait
+        ? 1.1
+        : 0.15
+      : isPortrait
+        ? 0.95
+        : -0.25;
+  const lookY = preset === "overhead" ? 0.05 : isPortrait ? 0.65 : 0.85;
+  const lookAt = new THREE.Vector3(0, lookY, lookZ);
+
+  const horiz = Math.sin(polar) * dist;
+  const pos = new THREE.Vector3(
+    lookAt.x + Math.sin(yaw) * horiz,
+    Math.max(2.6, Math.cos(polar) * dist + breathY),
+    lookAt.z + Math.cos(yaw) * horiz
+  );
+
+  return { pos, lookAt, fov };
 }
 
 /** Arrange table cards in clean centered rows with generous spacing for 1-glance clarity. */
@@ -107,12 +196,11 @@ function computeTableCardSlot(
   const colsInThisRow =
     row === rows - 1 ? total - row * maxPerRow : maxPerRow;
 
-  const spacingX = total > 8 ? 1.56 : 1.76;
-  const spacingZ = rows >= 3 ? 2.18 : 2.5;
+  const spacingX = total > 8 ? 1.44 : 1.62;
+  const spacingZ = rows >= 3 ? 2.08 : 2.35;
 
   const x = (col - (colsInThisRow - 1) / 2) * spacingX;
-  // Slightly bias upward on table (-z) on portrait phones so bottom hand never overlaps!
-  const zBias = isPortrait ? -0.55 : -0.15;
+  const zBias = isPortrait ? -0.45 : -0.15;
   const z = (row - (rows - 1) / 2) * spacingZ + zBias;
 
   // Tiny authentic café organic angle
@@ -126,9 +214,11 @@ export function RondaBoardCanvas({
   cameraPreset,
   highlightedTableCardIds,
   capturableTableCardIds,
+  emoteEvent,
   onTableCardClick,
 }: RondaBoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
 
   const propsRef = useRef({
     publicData,
@@ -136,6 +226,7 @@ export function RondaBoardCanvas({
     cameraPreset,
     highlightedTableCardIds,
     capturableTableCardIds,
+    emoteEvent,
     onTableCardClick,
   });
   propsRef.current = {
@@ -144,6 +235,7 @@ export function RondaBoardCanvas({
     cameraPreset,
     highlightedTableCardIds,
     capturableTableCardIds,
+    emoteEvent,
     onTableCardClick,
   };
 
@@ -153,13 +245,14 @@ export function RondaBoardCanvas({
   useEffect(() => {
     syncTriggerRef.current?.();
   }, [
-    publicData.tableCards,
-    publicData.deckCount,
-    publicData.capturedCounts.A,
-    publicData.capturedCounts.B,
-    publicData.lastPlay?.seq,
-    publicData.lastCallout?.seq,
-    publicData.activePlayerId,
+    publicData?.tableCards,
+    publicData?.deckCount,
+    publicData?.capturedCounts?.A,
+    publicData?.capturedCounts?.B,
+    publicData?.lastPlay?.seq,
+    publicData?.lastCallout?.seq,
+    publicData?.activePlayerId,
+    emoteEvent?.seq,
     localSeatIndex,
   ]);
 
@@ -167,40 +260,84 @@ export function RondaBoardCanvas({
     const container = containerRef.current;
     if (!container) return;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#130d0a");
-    scene.fog = new THREE.FogExp2("#130d0a", 0.022);
-
-    const width = Math.max(1, container.clientWidth);
-    const height = Math.max(1, container.clientHeight);
-    const aspect = width / height;
-
-    const camera = new THREE.PerspectiveCamera(44, aspect, 0.1, 100);
-    camera.position.set(0, 12.2, 9.5);
-    camera.lookAt(0, 0, 0.2);
-
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: false,
-      powerPreference: "high-performance",
+    const getSize = () => ({
+      width: Math.max(
+        300,
+        container.clientWidth || (typeof window !== "undefined" ? window.innerWidth : 390)
+      ),
+      height: Math.max(
+        300,
+        container.clientHeight || (typeof window !== "undefined" ? window.innerHeight : 760)
+      ),
     });
+
+    const initial = getSize();
+    const aspect = initial.width / initial.height;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: "high-performance",
+      });
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#22150e");
+    scene.fog = new THREE.FogExp2("#22150e", 0.014);
+
+    // Compute exact frame-0 camera position immediately (zero swoop-in or off-center start!)
+    const initialFraming = computeCameraFraming(
+      aspect,
+      propsRef.current.cameraPreset,
+      0,
+      0,
+      0
+    );
+    const camera = new THREE.PerspectiveCamera(initialFraming.fov, aspect, 0.2, 120);
+    camera.position.copy(initialFraming.pos);
+    camera.lookAt(initialFraming.lookAt);
+
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
+    renderer.setSize(initial.width, initial.height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.14;
+    renderer.toneMappingExposure = 1.22;
+
+    renderer.domElement.style.display = "block";
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
+    renderer.domElement.style.touchAction = "none";
     container.appendChild(renderer.domElement);
 
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      setWebglFailed(true);
+    };
+    renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
+
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const envMap = createCafeEnvMap(renderer);
-    scene.environment = envMap;
+    let envMap: THREE.Texture | null = null;
+    try {
+      envMap = createCafeEnvMap(renderer);
+      scene.environment = envMap;
+    } catch {
+      envMap = null;
+    }
 
     // Warm Moroccan Café Pendant Lighting
-    const ambient = new THREE.AmbientLight("#ffefd5", 0.72);
+    const hemi = new THREE.HemisphereLight("#ffefd5", "#1c2e26", 0.85);
+    scene.add(hemi);
+
+    const ambient = new THREE.AmbientLight("#ffefd5", 0.55);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight("#fff3d6", 1.85);
+    const keyLight = new THREE.DirectionalLight("#fff3d6", 1.95);
     keyLight.position.set(4.5, 14, 5.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
@@ -214,22 +351,31 @@ export function RondaBoardCanvas({
     keyLight.shadow.bias = -0.001;
     scene.add(keyLight);
 
-    const warmLantern = new THREE.PointLight("#f59e0b", 1.8, 22, 1.4);
+    const warmLantern = new THREE.PointLight("#f59e0b", 2.1, 24, 1.3);
     warmLantern.position.set(-5.2, 6.5, -4.5);
     scene.add(warmLantern);
 
-    const emeraldRim = new THREE.PointLight("#10b981", 1.1, 20, 1.5);
+    const emeraldRim = new THREE.PointLight("#10b981", 1.25, 22, 1.4);
     emeraldRim.position.set(5.5, 4.5, 5.2);
     scene.add(emeraldRim);
 
-    // Build Table & Steaming Moroccan Mint Tea Service
+    // Build Moroccan Café Backdrop (Horseshoe Arches + Pierced-Brass Fanous Lanterns + Berber Rug Floor)
+    const cafeBackdrop = buildMoroccanCafeBackdrop();
+    scene.add(cafeBackdrop.group);
+
+    // Build Octagonal Zellige Marble Table, Complete Moroccan Tea Service & Tarbouche/Coins
     const tableGroup = buildMoroccanCafeTable();
     scene.add(tableGroup);
 
     const teaSet = buildMoroccanTeaSet();
-    teaSet.group.position.set(4.75, 0.02, -3.55);
-    teaSet.group.rotation.y = -0.6;
+    teaSet.group.position.set(3.7, 0.02, -3.05);
+    teaSet.group.rotation.y = -0.65;
     scene.add(teaSet.group);
+
+    const tarboucheGroup = buildMoroccanTarboucheAndCoins();
+    tarboucheGroup.position.set(-2.35, 0.02, -3.85);
+    tarboucheGroup.rotation.y = 0.45;
+    scene.add(tarboucheGroup);
 
     // Texture caches (disposed cleanly on unmount)
     const backTexture = createCartaBackTexture(maxAniso);
@@ -245,8 +391,8 @@ export function RondaBoardCanvas({
 
     // 3D Deck Stack (scales dynamically with deckCount)
     const deckGroup = new THREE.Group();
-    deckGroup.position.set(5.05, 0.03, 1.85);
-    deckGroup.rotation.y = -0.18;
+    deckGroup.position.set(-3.85, 0.03, -2.55);
+    deckGroup.rotation.y = 0.22;
     const deckSideMat = new THREE.MeshStandardMaterial({
       color: "#f5ebd6",
       roughness: 0.45,
@@ -301,81 +447,89 @@ export function RondaBoardCanvas({
     const flyingCardsGroup = new THREE.Group();
     scene.add(flyingCardsGroup);
 
-    const opponentHandsGroup = new THREE.Group();
-    scene.add(opponentHandsGroup);
+    const charactersGroup = new THREE.Group();
+    scene.add(charactersGroup);
+
+    // Subtle warm golden rim-light that brightens during First-Person Staredown POV ("👀 شوف فـ الخصوم")
+    const staredownLight = new THREE.PointLight("#fde68a", 0.4, 14, 1.4);
+    staredownLight.position.set(0, 3.8, -3.5);
+    scene.add(staredownLight);
 
     const fxSystem = createRondaFxSystem(scene);
 
     // State trackers for smooth updates & animations
     const tableEntries = new Map<string, TableCardEntry>();
+    const charactersMap = new Map<string, CafeCharacterHandle>();
     const flyingAnims: FlyingCardAnim[] = [];
     let lastProcessedPlaySeq = propsRef.current.publicData.lastPlay?.seq ?? 0;
     let lastProcessedCalloutSeq = propsRef.current.publicData.lastCallout?.seq ?? 0;
+    let lastProcessedEmoteSeq = propsRef.current.emoteEvent?.seq ?? 0;
+    let gazeTargetWorld = new THREE.Vector3(0, 0.2, 0);
+    let gazeFocusTimer = 0;
 
-    // Camera animation & FX state
-    const currentCamPos = new THREE.Vector3(0, 12.2, 9.5);
-    const currentLookAt = new THREE.Vector3(0, 0, 0.2);
-    const targetCamPos = new THREE.Vector3(0, 12.2, 9.5);
-    const targetLookAt = new THREE.Vector3(0, 0, 0.2);
+    // Camera animation & FX state — snapped directly to exact first-frame POV!
+    const currentCamPos = initialFraming.pos.clone();
+    const currentLookAt = initialFraming.lookAt.clone();
+    const targetCamPos = initialFraming.pos.clone();
+    const targetLookAt = initialFraming.lookAt.clone();
     let shakeIntensity = 0;
     let fovPunch = 0;
-    let cinemaAngle = 0;
+    let userYawOffset = 0;
+    let userPitchOffset = 0;
 
     function triggerCameraSlam(power: number) {
       shakeIntensity = Math.max(shakeIntensity, power);
       fovPunch = Math.max(fovPunch, power * 4.5);
     }
 
-    function rebuildOpponentMiniHands(pub: RondaPublicViewData, mySeat: number) {
-      while (opponentHandsGroup.children.length > 0) {
-        const child = opponentHandsGroup.children[0];
-        opponentHandsGroup.remove(child);
-        disposeObjectTree(child);
-      }
-
+    function ensureSeatedCharacters(pub: RondaPublicViewData, mySeat: number) {
       const totalSeats = pub.turnOrder.length;
+      const validIds = new Set<string>();
+
       for (const pid of pub.turnOrder) {
         const p = pub.players[pid];
-        if (!p || p.seatIndex === mySeat || p.handCount <= 0) continue;
+        if (!p || p.seatIndex === mySeat) continue;
+        validIds.add(pid);
+
+        let char = charactersMap.get(pid);
+        if (!char) {
+          char = buildMoroccanCafeCharacter(
+            p.seatIndex,
+            p.seatIndex,
+            p.colorHex,
+            backTexture
+          );
+          charactersGroup.add(char.root);
+          charactersMap.set(pid, char);
+        }
 
         const slot = getRelativeSeatSlot(p.seatIndex, mySeat, totalSeats);
-        const seatGroup = new THREE.Group();
-        const isActive = pub.activePlayerId === pid;
-
-        const count = Math.min(3, p.handCount);
-        for (let i = 0; i < count; i++) {
-          const offset = i - (count - 1) / 2;
-          const cardGeo = new THREE.BoxGeometry(0.92, 0.025, 1.38);
-          const cardMat = new THREE.MeshStandardMaterial({
-            map: backTexture,
-            roughness: 0.35,
-            emissive: isActive ? new THREE.Color(p.colorHex) : new THREE.Color("#000000"),
-            emissiveIntensity: isActive ? 0.22 : 0,
-          });
-          const m = new THREE.Mesh(cardGeo, cardMat);
-          m.position.set(offset * 0.62, 0.28 + Math.abs(offset) * -0.02, 0);
-          m.rotation.x = 0.55;
-          m.rotation.z = -offset * 0.14;
-          seatGroup.add(m);
-        }
-
         if (slot === "north") {
-          seatGroup.position.set(0, 0.2, -5.55);
-          seatGroup.rotation.y = Math.PI;
+          char.root.position.set(0, -0.35, -6.95);
+          char.root.rotation.y = 0; // faces +Z directly toward YOU!
         } else if (slot === "east") {
-          seatGroup.position.set(5.45, 0.2, -0.3);
-          seatGroup.rotation.y = -Math.PI / 2;
+          char.root.position.set(6.95, -0.35, -0.2);
+          char.root.rotation.y = -Math.PI / 2; // faces -X across the table
         } else if (slot === "west") {
-          seatGroup.position.set(-5.45, 0.2, -0.3);
-          seatGroup.rotation.y = Math.PI / 2;
+          char.root.position.set(-6.95, -0.35, -0.2);
+          char.root.rotation.y = Math.PI / 2; // faces +X across the table
         }
-        opponentHandsGroup.add(seatGroup);
+      }
+
+      for (const [pid, char] of charactersMap.entries()) {
+        if (!validIds.has(pid)) {
+          charactersGroup.remove(char.root);
+          disposeObjectTree(char.root, false);
+          charactersMap.delete(pid);
+        }
       }
     }
 
     function syncSceneToState() {
       const { publicData: pub, localSeatIndex: mySeat } = propsRef.current;
-      const isPortrait = container!.clientWidth / Math.max(1, container!.clientHeight) < 0.85;
+      if (!pub || !pub.tableCards || !pub.capturedCounts || !pub.turnOrder) return;
+      const sz = getSize();
+      const isPortrait = sz.width / sz.height < 0.85;
       const totalSeats = pub.turnOrder.length;
       const myTeam: RondaTeamId = mySeat % 2 === 0 ? "A" : "B";
 
@@ -538,7 +692,7 @@ export function RondaBoardCanvas({
         }
       }
 
-      // 4. Dramatic callout shockwave (Ronda / Tringa / Cards Bonus)
+      // 4. Dramatic callout shockwave + Seated Moroccan Opponent Emotional Reactions!
       if (pub.lastCallout && pub.lastCallout.seq > lastProcessedCalloutSeq) {
         lastProcessedCalloutSeq = pub.lastCallout.seq;
         const kind = pub.lastCallout.kind;
@@ -551,6 +705,47 @@ export function RondaBoardCanvas({
           );
           triggerCameraSlam(kind === "TRINGA" ? 0.5 : 0.28);
         }
+
+        // Opponents react with SHOCKED when YOU score Este/Missa/Tringa, or SMUG when THEY score!
+        const scorerTeam = pub.lastCallout.teamId;
+        for (const [pid, char] of charactersMap.entries()) {
+          const p = pub.players[pid];
+          if (!p) continue;
+          if (p.teamId === scorerTeam) {
+            setCharacterMood(char, "SMUG", 2.8);
+          } else {
+            setCharacterMood(char, "SHOCKED", 2.8);
+          }
+        }
+      }
+
+      // React to live card plays (eyes snap down to the slammed card for 1.1s!)
+      if (pub.lastPlay && pub.lastPlay.seq === lastProcessedPlaySeq) {
+        gazeTargetWorld.set(0, 0.15, -0.2);
+        gazeFocusTimer = 1.15;
+        if (pub.lastPlay.isCapture && pub.lastPlay.esteLevel === 0 && !pub.lastPlay.isMissa) {
+          const actorChar = charactersMap.get(pub.lastPlay.playerId);
+          if (actorChar) {
+            setCharacterMood(actorChar, "SMUG", 1.8);
+          }
+        }
+      }
+
+      // React to Player Café Emotes (🤨, 😈, 🫖, 🔥) — opponents lock eyes with YOU!
+      const em = propsRef.current.emoteEvent;
+      if (em && em.seq > lastProcessedEmoteSeq) {
+        lastProcessedEmoteSeq = em.seq;
+        gazeFocusTimer = 0; // Look straight into player camera eyes!
+        for (const char of charactersMap.values()) {
+          if (em.kind === "STARE") {
+            setCharacterMood(char, "STAREDOWN", 2.8);
+          } else if (em.kind === "SMIRK" || em.kind === "FIRE") {
+            setCharacterMood(char, "SHOCKED", 2.4);
+          } else {
+            setCharacterMood(char, "SMUG", 2.4);
+          }
+        }
+        fovPunch = Math.max(fovPunch, 2.2);
       }
 
       // 5. Reconcile persistent table cards
@@ -593,26 +788,49 @@ export function RondaBoardCanvas({
         }
       });
 
-      // 6. Rebuild opponent mini-hands
-      rebuildOpponentMiniHands(pub, mySeat);
+      // 6. Ensure seated Moroccan Café Opponents are placed & oriented
+      ensureSeatedCharacters(pub, mySeat);
     }
 
     syncTriggerRef.current = syncSceneToState;
     syncSceneToState();
 
-    // Pointer interaction for tapping glowing capturable cards directly on the 3D table
+    // Pointer interaction: clamped subtle 1-finger orbit + crisp <12px tap-to-capture on table cards
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
+    let lastDragPos = { x: 0, y: 0 };
+    let isDraggingCam = false;
 
     const handlePointerDown = (ev: PointerEvent) => {
       pointerDownPos = { x: ev.clientX, y: ev.clientY };
+      lastDragPos = { x: ev.clientX, y: ev.clientY };
+      isDraggingCam = true;
+    };
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      if (!isDraggingCam) return;
+      const moveX = ev.clientX - lastDragPos.x;
+      const moveY = ev.clientY - lastDragPos.y;
+      lastDragPos = { x: ev.clientX, y: ev.clientY };
+      // Tightly clamped subtle orbit so the player can NEVER get lost in empty space
+      userYawOffset = THREE.MathUtils.clamp(
+        userYawOffset - moveX * 0.0032,
+        -0.42,
+        0.42
+      );
+      userPitchOffset = THREE.MathUtils.clamp(
+        userPitchOffset - moveY * 0.0022,
+        -0.16,
+        0.18
+      );
     };
 
     const handlePointerUp = (ev: PointerEvent) => {
+      isDraggingCam = false;
       const dx = ev.clientX - pointerDownPos.x;
       const dy = ev.clientY - pointerDownPos.y;
-      if (dx * dx + dy * dy > 196) return; // dragged, not tapped
+      if (dx * dx + dy * dy > 144) return; // dragged, not tapped
 
       const cb = propsRef.current.onTableCardClick;
       if (!cb) return;
@@ -635,20 +853,42 @@ export function RondaBoardCanvas({
       }
     };
 
-    renderer.domElement.addEventListener("pointerdown", handlePointerDown);
-    renderer.domElement.addEventListener("pointerup", handlePointerUp);
+    const handlePointerCancel = () => {
+      isDraggingCam = false;
+    };
 
-    // ResizeObserver for seamless mobile portrait / landscape adaptation
-    const resizeObserver = new ResizeObserver(() => {
+    renderer.domElement.addEventListener("pointerdown", handlePointerDown);
+    renderer.domElement.addEventListener("pointermove", handlePointerMove);
+    renderer.domElement.addEventListener("pointerup", handlePointerUp);
+    renderer.domElement.addEventListener("pointercancel", handlePointerCancel);
+
+    // ResizeObserver + window resize + post-mount RAF for seamless mobile portrait / landscape adaptation
+    const handleResize = () => {
       if (!container) return;
-      const w = Math.max(1, container.clientWidth);
-      const h = Math.max(1, container.clientHeight);
-      camera.aspect = w / h;
+      const { width: w, height: h } = getSize();
+      const nextAspect = w / h;
+      const snapped = computeCameraFraming(
+        nextAspect,
+        propsRef.current.cameraPreset,
+        userYawOffset,
+        userPitchOffset,
+        elapsed
+      );
+      camera.aspect = nextAspect;
+      camera.fov = snapped.fov;
       camera.updateProjectionMatrix();
+      currentCamPos.copy(snapped.pos);
+      currentLookAt.copy(snapped.lookAt);
+      camera.position.copy(snapped.pos);
+      camera.lookAt(snapped.lookAt);
       renderer.setSize(w, h);
       syncSceneToState();
-    });
+    };
+
+    const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
+    window.addEventListener("resize", handleResize);
+    const initialResizeRaf = requestAnimationFrame(handleResize);
 
     // Main RAF Loop
     let rafId = 0;
@@ -662,37 +902,32 @@ export function RondaBoardCanvas({
       elapsed += dt;
 
       const {
+        publicData: livePub,
         cameraPreset: preset,
         highlightedTableCardIds: hiIds,
         capturableTableCardIds: capIds,
       } = propsRef.current;
 
-      // 1. Update camera target based on preset & mobile portrait aspect
-      const currentAspect = container.clientWidth / Math.max(1, container.clientHeight);
-      const isPortrait = currentAspect < 0.85;
-      const portraitZoom = isPortrait
-        ? Math.min(1.52, 0.92 / Math.max(0.45, currentAspect))
-        : 1.0;
+      // 1. Update camera target using exact first-open POV framing + gentle spring-back on orbit
+      const liveSize = getSize();
+      const currentAspect = liveSize.width / liveSize.height;
 
-      if (preset === "top") {
-        targetCamPos.set(0, 14.5 * portraitZoom, 1.35 * portraitZoom);
-        targetLookAt.set(0, 0, isPortrait ? 1.15 : 0.15);
-      } else if (preset === "cinema") {
-        cinemaAngle += dt * 0.24;
-        const radius = 10.6 * portraitZoom;
-        targetCamPos.set(
-          Math.sin(cinemaAngle) * radius * 0.72,
-          9.6 * portraitZoom,
-          Math.cos(cinemaAngle) * radius * 0.85 + 2.0
-        );
-        targetLookAt.set(0, 0.1, isPortrait ? 0.75 : -0.1);
-      } else {
-        // Default "3d" Moroccan Café Table view — cleanly framed above the mobile thumb hand fan!
-        targetCamPos.set(0, 11.4 * portraitZoom, 8.6 * portraitZoom);
-        targetLookAt.set(0, 0, isPortrait ? 1.15 : 0.25);
+      if (!isDraggingCam) {
+        userYawOffset = THREE.MathUtils.lerp(userYawOffset, 0, 1 - Math.exp(-1.1 * dt));
+        userPitchOffset = THREE.MathUtils.lerp(userPitchOffset, 0, 1 - Math.exp(-1.1 * dt));
       }
 
-      const damp = 1 - Math.exp(-5.8 * dt);
+      const framing = computeCameraFraming(
+        currentAspect,
+        preset,
+        userYawOffset,
+        userPitchOffset,
+        elapsed
+      );
+      targetCamPos.copy(framing.pos);
+      targetLookAt.copy(framing.lookAt);
+
+      const damp = 1 - Math.exp(-6.2 * dt);
       currentCamPos.lerp(targetCamPos, damp);
       currentLookAt.lerp(targetLookAt, damp);
 
@@ -709,10 +944,36 @@ export function RondaBoardCanvas({
       );
       camera.lookAt(currentLookAt);
 
-      const desiredFov = (isPortrait ? 48 : 42) - fovPunch;
+      const desiredFov = framing.fov - fovPunch;
       if (Math.abs(camera.fov - desiredFov) > 0.05) {
         camera.fov = desiredFov;
         camera.updateProjectionMatrix();
+      }
+
+      // Dramatic golden staredown rim-light glint when looking opponents in the eyes!
+      const isLookingAtEyes = preset === "eyes" || userPitchOffset > 0.14;
+      staredownLight.intensity = THREE.MathUtils.lerp(
+        staredownLight.intensity,
+        isLookingAtEyes ? 2.4 : 0.45,
+        1 - Math.exp(-5 * dt)
+      );
+
+      // Animate Seated 3D Moroccan Café Characters (live eye-tracking, blinking, breathing, moods!)
+      gazeFocusTimer = Math.max(0, gazeFocusTimer - dt);
+      const activeLookTarget =
+        isLookingAtEyes || gazeFocusTimer <= 0
+          ? camera.position
+          : gazeTargetWorld;
+
+      for (const [pid, char] of charactersMap.entries()) {
+        const p = livePub?.players?.[pid];
+        if (!p) continue;
+        updateCafeCharacter(char, dt, elapsed, {
+          handCount: p.handCount,
+          isActiveTurn: livePub.activePlayerId === pid && livePub.phase === "PLAYING",
+          lookWorldTarget: activeLookTarget,
+          isStaredownActive: isLookingAtEyes,
+        });
       }
 
       // 2. Smoothly lerp table cards & pulse emerald-gold highlight halos!
@@ -805,7 +1066,7 @@ export function RondaBoardCanvas({
         }
       }
 
-      // 4. Animate rising Moroccan mint-tea steam wisps
+      // 4. Animate rising Moroccan mint-tea steam wisps, flickering Fanous lanterns & golden motes
       for (const w of teaSet.steamWisps) {
         const cycle = (elapsed * w.speed + w.phase) % 1;
         w.mesh.position.set(
@@ -816,7 +1077,23 @@ export function RondaBoardCanvas({
         const s = 0.65 + cycle * 1.35;
         w.mesh.scale.setScalar(s);
         const mat = w.mesh.material as THREE.MeshBasicMaterial;
-        mat.opacity = Math.sin(cycle * Math.PI) * 0.25;
+        mat.opacity = Math.sin(cycle * Math.PI) * 0.26;
+      }
+
+      cafeBackdrop.lanternLights.forEach((light, idx) => {
+        light.intensity =
+          1.75 + Math.sin(elapsed * 4.3 + idx * 2.1) * 0.22 + Math.sin(elapsed * 9.1 + idx) * 0.08;
+      });
+      cafeBackdrop.lanternGlows.forEach((glow, idx) => {
+        const m = glow.material as THREE.MeshStandardMaterial;
+        m.emissiveIntensity = 1.65 + Math.sin(elapsed * 4.3 + idx * 2.1) * 0.3;
+      });
+      for (const mote of cafeBackdrop.motes) {
+        mote.mesh.position.set(
+          mote.basePos.x + Math.sin(elapsed * mote.speed + mote.phase) * 0.35,
+          mote.basePos.y + Math.sin(elapsed * mote.speed * 1.3 + mote.phase) * 0.28,
+          mote.basePos.z + Math.cos(elapsed * mote.speed + mote.phase) * 0.3
+        );
       }
 
       // 5. Update shockwave & golden spark FX
@@ -829,29 +1106,37 @@ export function RondaBoardCanvas({
 
     return () => {
       cancelAnimationFrame(rafId);
+      cancelAnimationFrame(initialResizeRaf);
       resizeObserver.disconnect();
+      window.removeEventListener("resize", handleResize);
+      renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
+      renderer.domElement.removeEventListener("pointermove", handlePointerMove);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
+      renderer.domElement.removeEventListener("pointercancel", handlePointerCancel);
       syncTriggerRef.current = null;
 
       fxSystem.dispose();
-      // tableGroup exclusively owns its procedural marble+felt texture
+      // tableGroup & cafeBackdrop exclusively own their procedural marble/felt & Berber rug textures
       disposeObjectTree(tableGroup, true);
+      disposeObjectTree(cafeBackdrop.group, true);
       // Shared backTexture & frontTextureMap are disposed explicitly below
       disposeObjectTree(teaSet.group, false);
+      disposeObjectTree(tarboucheGroup, false);
       disposeObjectTree(deckGroup, false);
       disposeObjectTree(pileA.group, false);
       disposeObjectTree(pileB.group, false);
       disposeObjectTree(tableCardsGroup, false);
       disposeObjectTree(flyingCardsGroup, false);
-      disposeObjectTree(opponentHandsGroup, false);
+      disposeObjectTree(charactersGroup, false);
+      charactersMap.clear();
 
       backTexture.dispose();
       for (const tex of frontTextureMap.values()) {
         tex.dispose();
       }
       frontTextureMap.clear();
-      envMap.dispose();
+      envMap?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
@@ -859,10 +1144,72 @@ export function RondaBoardCanvas({
     };
   }, []);
 
+  // Crisp 2D Moroccan Café Felt fallback table if WebGL is unavailable or context is lost
+  if (webglFailed) {
+    const hiSet = new Set(highlightedTableCardIds);
+    const capSet = new Set(capturableTableCardIds);
+    const tableCards = publicData?.tableCards ?? [];
+
+    return (
+      <div
+        className="w-full h-full flex items-center justify-center px-4 pb-36 pt-24"
+        style={{
+          background:
+            "radial-gradient(circle at 50% 42%, #0f5b44 0%, #073225 58%, #1c120b 100%)",
+        }}
+        aria-label="طاولة روندا رويال"
+      >
+        <div className="w-full max-w-md rounded-3xl border-2 border-amber-400/50 bg-emerald-950/60 p-4 shadow-2xl">
+          {tableCards.length === 0 ? (
+            <div className="py-10 text-center text-sm font-bold text-emerald-200/80">
+              الطابلة فارغة — حط أول ورقة! 🃏
+            </div>
+          ) : (
+            <div className="grid grid-cols-4 gap-2.5 justify-items-center">
+              {tableCards.map((card) => {
+                const isHi = hiSet.has(card.id);
+                const isCap = capSet.has(card.id);
+                const imgUrl = getCartaCardDataUrl(card.suit, card.rank);
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => onTableCardClick?.(card)}
+                    className={`w-[70px] h-[105px] sm:w-[88px] sm:h-[132px] rounded-xl overflow-hidden transition-transform active:scale-95 ${
+                      isHi
+                        ? "ring-4 ring-yellow-300 -translate-y-1.5 shadow-[0_0_20px_rgba(253,224,71,0.85)]"
+                        : isCap
+                          ? "ring-2 ring-emerald-300 shadow-[0_0_16px_rgba(52,211,153,0.75)]"
+                          : "ring-1 ring-amber-200/35 shadow-lg"
+                    }`}
+                  >
+                    {imgUrl ? (
+                      <img
+                        src={imgUrl}
+                        alt={`${card.rank} ${card.suit}`}
+                        draggable={false}
+                        className="w-full h-full object-cover block"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-amber-50 text-stone-900 flex items-center justify-center font-black text-xl">
+                        {card.rank}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={containerRef}
       className="w-full h-full relative select-none touch-none"
+      style={{ width: "100%", height: "100%" }}
       aria-label="طاولة روندا رويال 3D"
     />
   );
