@@ -28,7 +28,6 @@ import {
   validateMeld,
 } from "@/games/rami3d/rules";
 import {
-  RAMI_EMOTES,
   RAMI_RANK_LABEL,
   RAMI_SUIT_META,
   RamiAction,
@@ -61,12 +60,19 @@ export interface Rami3DGameViewProps {
 
 type HandSortMode = "rank" | "suit";
 
-const CAMERA_ORDER: RamiCameraPreset[] = ["3d", "staredown", "top"];
+const CAMERA_ORDER: RamiCameraPreset[] = ["pov", "staredown", "table"];
 const CAMERA_LABELS: Record<RamiCameraPreset, string> = {
-  "3d": "الطابلة 3D",
-  staredown: "👀 شوف فـ الخصوم",
-  top: "🔝 من الفوق",
+  pov: "🪑 منظورك 3D",
+  staredown: "👀 شوف فـ عينيه",
+  table: "🃏 الطابلة",
 };
+
+const CAFE_EMOTE_BUTTONS: Array<{ emote: RamiEmote; icon: string; label: string }> = [
+  { emote: "🤨", icon: "🤨", label: "شوف فيه" },
+  { emote: "🫖", icon: "🫖", label: "أتاي" },
+  { emote: "🔥", icon: "💥", label: "ضرب الطابلة" },
+  { emote: "😈", icon: "😈", label: "ناري!" },
+];
 
 const SUIT_SORT_INDEX: Record<string, number> = {
   spades: 0,
@@ -95,7 +101,8 @@ export function Rami3DGameView({
 
   const [mounted, setMounted] = useState(false);
   const [isImmersive, setIsImmersive] = useState(true);
-  const [cameraPreset, setCameraPreset] = useState<RamiCameraPreset>("3d");
+  const [cameraPreset, setCameraPreset] = useState<RamiCameraPreset>("pov");
+  const [faceTapHintVisible, setFaceTapHintVisible] = useState(true);
   const [sortMode, setSortMode] = useState<HandSortMode>("rank");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [stagedMelds, setStagedMelds] = useState<string[][]>([]);
@@ -551,11 +558,12 @@ export function Rami3DGameView({
       dir="rtl"
       className={`rami-hud-root ${isImmersive ? "is-immersive" : "rounded-2xl border border-amber-500/35"}`}
     >
-      {/* 1. 3D MOROCCAN CAFÉ TABLE & EYE-TRACKING OPPONENTS CANVAS (mounted-only!) */}
+      {/* 1. 3D MOROCCAN CAFÉ STAGE (ROYAL BLUE ZELLIGE) & FIRST-PERSON POV CANVAS (mounted-only!) */}
       {mounted && (
         <RamiBoardCanvas
           publicData={pub}
           localSeatIndex={localSeatIndex}
+          localPlayerId={localPlayerId}
           cameraPreset={cameraPreset}
           canDrawStock={canDrawStock}
           canDrawDiscard={canDrawDiscard}
@@ -563,6 +571,7 @@ export function Rami3DGameView({
           onStockClick={handleDrawStock}
           onDiscardClick={handleDrawDiscard}
           onTableMeldClick={handleLayoffOnMeld}
+          onOpponentFaceTap={() => setFaceTapHintVisible(false)}
         />
       )}
 
@@ -587,17 +596,17 @@ export function Rami3DGameView({
             <button
               type="button"
               onClick={() =>
-                setCameraPreset((p) => (p === "staredown" ? "3d" : "staredown"))
+                setCameraPreset((p) => (p === "staredown" ? "pov" : "staredown"))
               }
               className={`flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold border transition-all shadow ${
                 cameraPreset === "staredown"
                   ? "bg-amber-400 text-amber-950 border-amber-200 scale-105"
                   : "bg-black/60 text-amber-100 border-amber-400/35 hover:bg-black/75"
               }`}
-              title="شوف فـ عينين الخصوم!"
+              title="شوف فـ عينيه مباشرة!"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">شوف فـ الخصوم</span>
+              <span className="hidden sm:inline">شوف فـ عينيه</span>
             </button>
 
             <button
@@ -681,21 +690,36 @@ export function Rami3DGameView({
             })}
           </div>
 
-          {/* Moroccan Café Emote Bar (Triggers Opponent Eye-Contact Reactions!) */}
-          <div className="pointer-events-auto flex items-center gap-1 bg-black/55 backdrop-blur-md border border-amber-400/25 rounded-full px-1.5 py-0.5">
-            {RAMI_EMOTES.map((em) => (
+          {/* Moroccan Café Interactive Emote Bar (Triggers Staredown / Sip Atay / Table-Slam / Nari!) */}
+          <div className="pointer-events-auto flex items-center gap-1 bg-black/60 backdrop-blur-md border border-amber-400/30 rounded-full px-1.5 py-0.5 shadow-lg">
+            {CAFE_EMOTE_BUTTONS.map((btn) => (
               <button
-                key={em}
+                key={btn.emote}
                 type="button"
-                onClick={() => handleSendEmote(em)}
-                className="w-6 h-6 rounded-full hover:bg-white/15 active:scale-90 flex items-center justify-center text-sm transition-transform"
-                title="تفاعل مع الخصوم"
+                onClick={() => handleSendEmote(btn.emote)}
+                className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full hover:bg-white/15 active:scale-90 text-[11px] font-bold text-amber-100 transition-transform"
+                title={btn.label}
               >
-                {em}
+                <span className="text-sm leading-none">{btn.icon}</span>
+                <span className="hidden lg:inline text-[10px]">{btn.label}</span>
               </button>
             ))}
           </div>
         </div>
+
+        {/* Subtle Interactive Face-Tap Discovery Hint (dismisses on tap or click!) */}
+        {faceTapHintVisible && pub.phase === "PLAYING" && cameraPreset === "pov" && (
+          <div className="pointer-events-auto self-center mt-0.5">
+            <button
+              type="button"
+              onClick={() => setFaceTapHintVisible(false)}
+              className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-amber-300/35 text-[10px] font-bold text-amber-100/95 hover:bg-black/70 shadow"
+            >
+              <span>👆 ضغط على وجه أي خصم باش تشوف فـ عينيه!</span>
+              <X className="w-3 h-3 opacity-70" />
+            </button>
+          </div>
+        )}
 
         {/* Optional Pass-the-Phone Device Player Switcher */}
         {devicePlayers && devicePlayers.length > 1 && onSelectPlayer && (
@@ -1055,7 +1079,7 @@ export function Rami3DGameView({
               const count = sortedHand.length;
               const overlapClass =
                 count >= 13
-                  ? "-ml-[23px] sm:-ml-[18px] md:-ml-[12px]"
+                  ? "-ml-[24px] sm:-ml-[18px] md:-ml-[12px]"
                   : count >= 9
                     ? "-ml-[16px] sm:-ml-[10px]"
                     : "-ml-[6px]";
@@ -1066,7 +1090,7 @@ export function Rami3DGameView({
                   type="button"
                   onClick={() => handleToggleCard(card.id)}
                   style={{ zIndex: idx + 1 }}
-                  className={`rami-hand-card relative shrink-0 w-[47px] h-[74px] sm:w-[60px] sm:h-[92px] md:w-[68px] md:h-[104px] rounded-xl border text-left flex flex-col justify-between p-1 sm:p-1.5 shadow-xl cursor-pointer ${
+                  className={`rami-hand-card relative shrink-0 w-[50px] h-[78px] sm:w-[60px] sm:h-[92px] md:w-[68px] md:h-[104px] rounded-xl border text-left flex flex-col justify-between p-1 sm:p-1.5 shadow-xl cursor-pointer ${
                     idx > 0 ? overlapClass : ""
                   } ${
                     card.isJoker

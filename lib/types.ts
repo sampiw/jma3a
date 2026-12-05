@@ -28,7 +28,7 @@ export interface DeviceSession {
   lastSeenAt: number;
 }
 
-export type GameId = 'rami3d' | 'domino3d' | 'hez23d' | 'qasr3d' | 'ronda3d' | 'qafila3d' | 'taxifare3d' | 'simsar3d' | 'ksida3d' | 'diib-cards' | 'carbon3d' | 'dib3d' | 'ghammada' | 'dib' | 'intrus' | 'chkon-fina' | 'mettelha' | 'mamnou3' | 'mission-sirriya';
+export type GameId = 'rami3d' | 'hez23d' | 'qasr3d' | 'ronda3d' | 'qafila3d' | 'taxifare3d' | 'simsar3d' | 'ksida3d' | 'diib-cards' | 'carbon3d' | 'dib3d' | 'ghammada' | 'dib' | 'intrus' | 'chkon-fina' | 'mettelha' | 'mamnou3' | 'mission-sirriya';
 
 export type GameCapability =
   | 'MULTI_PHONE'

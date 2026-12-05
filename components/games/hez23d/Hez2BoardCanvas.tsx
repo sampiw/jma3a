@@ -8,27 +8,39 @@ import {
   SUIT_META,
 } from "@/games/hez23d/types";
 import {
+  CafeCameraPreset,
+  CafeOpponentConfig,
+  CafePovCameraRig,
+  CafeReactionKind,
+  createMoroccanCafeStage,
+  MoroccanCafeStageHandle,
+} from "@/components/games/shared/MoroccanCafeStage";
+import {
   buildCartaCardMesh,
-  buildMoroccanCafeOpponent,
-  buildMoroccanCafeTable,
-  buildMoroccanFanousLantern,
-  buildMoroccanTeaSet,
   CartaMeshHandle,
-  createCafeEnvMap,
   createCartaBackTexture,
   createCartaTexture,
   createHez2FxSystem,
   disposeObjectTree,
   getCartaCardDataUrl,
-  MoroccanOpponentHandle,
-  OpponentMood,
 } from "./hez2Art";
+import { hez2Sound } from "./soundFx";
 
-export type Hez2CameraPreset = "table" | "eyes" | "top";
+export type Hez2CameraPreset = CafeCameraPreset;
+
+export type Hez2EmoteKind = "stare" | "atay" | "slam" | "nari";
 
 export interface Hez2EmoteSignal {
   seq: number;
-  emoji: string;
+  kind: Hez2EmoteKind;
+}
+
+export interface Hez2SpeechBubbleInfo {
+  playerId: string;
+  speakerName: string;
+  textAr: string;
+  accentHex: string;
+  expiresAt: number;
 }
 
 export interface Hez2BoardCanvasProps {
@@ -43,8 +55,8 @@ export interface Hez2BoardCanvasProps {
 
 type SeatSlot = "south" | "east" | "north" | "west";
 
-const DISCARD_POS = new THREE.Vector3(0.45, 0.04, -0.35);
-const DECK_POS = new THREE.Vector3(-2.15, 0.04, -0.35);
+const DISCARD_POS = new THREE.Vector3(0.45, 0.03, -0.25);
+const DECK_POS = new THREE.Vector3(-1.95, 0.03, -0.25);
 
 interface FlyingCardAnim {
   handle: CartaMeshHandle;
@@ -59,17 +71,6 @@ interface FlyingCardAnim {
   faceDown: boolean;
   onLand?: () => void;
   landed: boolean;
-}
-
-interface OpponentSeatEntry {
-  playerId: string;
-  slot: SeatSlot;
-  seatIndex: number;
-  handle: MoroccanOpponentHandle;
-  fanGroup: THREE.Group;
-  haloMesh: THREE.Mesh;
-  haloMat: THREE.MeshBasicMaterial;
-  lastHandCount: number;
 }
 
 function getRelativeSeatSlot(
@@ -95,75 +96,14 @@ function getRelativeSeatSlot(
 function getSeatThrowOrigin(slot: SeatSlot): THREE.Vector3 {
   switch (slot) {
     case "south":
-      return new THREE.Vector3(0, 1.55, 5.6);
+      return new THREE.Vector3(0, 1.55, 5.2);
     case "north":
-      return new THREE.Vector3(0, 1.4, -4.3);
+      return new THREE.Vector3(0, 1.65, -4.6);
     case "east":
-      return new THREE.Vector3(4.3, 1.4, -0.3);
+      return new THREE.Vector3(4.6, 1.65, -0.2);
     case "west":
-      return new THREE.Vector3(-4.3, 1.4, -0.3);
+      return new THREE.Vector3(-4.6, 1.65, -0.2);
   }
-}
-
-function getCameraGoal(
-  preset: Hez2CameraPreset,
-  aspect: number
-): { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number } {
-  const isPortrait = aspect < 0.85;
-  const isTablet = aspect >= 0.85 && aspect < 1.25;
-
-  if (preset === "eyes") {
-    // First-person Moroccan Café Staredown POV — look straight into opponents' eyes across the tea & cards!
-    if (isPortrait) {
-      return {
-        pos: new THREE.Vector3(0, 3.6, 8.2),
-        lookAt: new THREE.Vector3(0, 1.65, -4.2),
-        fov: 48,
-      };
-    }
-    return {
-      pos: new THREE.Vector3(0, 3.15, 6.8),
-      lookAt: new THREE.Vector3(0, 1.6, -4.4),
-      fov: 44,
-    };
-  }
-
-  if (preset === "top") {
-    if (isPortrait) {
-      return {
-        pos: new THREE.Vector3(0, 19.2, 2.2),
-        lookAt: new THREE.Vector3(0, 0, 1.15),
-        fov: 48,
-      };
-    }
-    return {
-      pos: new THREE.Vector3(0, 13.6, 1.6),
-      lookAt: new THREE.Vector3(0, 0, 0.35),
-      fov: 44,
-    };
-  }
-
-  // Default "table" preset — frames BOTH the full Moroccan café table + cards AND the seated opponents across from you,
-  // cleanly ABOVE the bottom hand fan with ZERO scrolling and ZERO zooming out!
-  if (isPortrait) {
-    return {
-      pos: new THREE.Vector3(0, 13.8, 13.6),
-      lookAt: new THREE.Vector3(0, 0.25, 0.85),
-      fov: 48,
-    };
-  }
-  if (isTablet) {
-    return {
-      pos: new THREE.Vector3(0, 10.8, 10.8),
-      lookAt: new THREE.Vector3(0, 0.3, 0.45),
-      fov: 44,
-    };
-  }
-  return {
-    pos: new THREE.Vector3(0, 8.9, 10.2),
-    lookAt: new THREE.Vector3(0, 0.35, 0.15),
-    fov: 42,
-  };
 }
 
 export function Hez2BoardCanvas({
@@ -176,6 +116,9 @@ export function Hez2BoardCanvas({
   onDeckClick,
 }: Hez2BoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const bubbleSpeakerRef = useRef<HTMLDivElement | null>(null);
+  const bubbleTextRef = useRef<HTMLDivElement | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
 
   const propsRef = useRef({
@@ -198,12 +141,57 @@ export function Hez2BoardCanvas({
   };
 
   const syncTriggerRef = useRef<(() => void) | null>(null);
-  const moodOverrideRef = useRef<{
-    moodByPlayer: Record<string, OpponentMood>;
-    expiresAt: number;
-  }>({ moodByPlayer: {}, expiresAt: 0 });
+  const stageRef = useRef<MoroccanCafeStageHandle | null>(null);
+  const rigRef = useRef<CafePovCameraRig | null>(null);
+  const activeBubbleRef = useRef<Hez2SpeechBubbleInfo | null>(null);
   const lastEmoteSeqRef = useRef<number>(0);
 
+  const showComicBubble = (
+    playerId: string,
+    speakerName: string,
+    textAr: string,
+    accentHex = "#fbbf24",
+    durationMs = 2400
+  ) => {
+    activeBubbleRef.current = {
+      playerId,
+      speakerName,
+      textAr,
+      accentHex,
+      expiresAt: performance.now() + durationMs,
+    };
+    if (bubbleSpeakerRef.current) {
+      bubbleSpeakerRef.current.textContent = speakerName;
+    }
+    if (bubbleTextRef.current) {
+      bubbleTextRef.current.textContent = textAr;
+    }
+  };
+
+  // Sync camera preset changes cleanly into CafePovCameraRig
+  useEffect(() => {
+    const rig = rigRef.current;
+    if (!rig) return;
+    rig.setPreset(cameraPreset);
+    if (cameraPreset === "staredown" && stageRef.current) {
+      const opps = stageRef.current.getAllOpponents();
+      const primary = opps[0];
+      if (primary) {
+        const res = stageRef.current.triggerReaction(primary.playerId, "STAREDOWN");
+        if (res) {
+          showComicBubble(
+            primary.playerId,
+            res.archetype.nameAr,
+            res.text,
+            "#fbbf24",
+            2500
+          );
+        }
+      }
+    }
+  }, [cameraPreset]);
+
+  // Sync state updates cleanly
   useEffect(() => {
     syncTriggerRef.current?.();
   }, [
@@ -214,29 +202,88 @@ export function Hez2BoardCanvas({
     publicData?.pendingDraw,
     publicData?.lastPlay?.seq,
     publicData?.activePlayerId,
+    publicData?.phase,
+    publicData?.winnerPlayerId,
     publicData?.turnOrder,
     localSeatIndex,
   ]);
 
-  // React to local player's café emotes (opponents stare/react back immediately!)
+  // Handle Interactive Café Emotes from HUD!
   useEffect(() => {
     if (!emoteSignal || emoteSignal.seq <= lastEmoteSeqRef.current) return;
     lastEmoteSeqRef.current = emoteSignal.seq;
-    const pub = propsRef.current.publicData;
-    if (!pub) return;
+    const stage = stageRef.current;
+    const rig = rigRef.current;
+    if (!stage || !rig) return;
 
-    const reactionMood: OpponentMood =
-      emoteSignal.emoji === "🔥" || emoteSignal.emoji === "😈"
-        ? "SHOCKED"
-        : "STAREDOWN";
-    const overrides: Record<string, OpponentMood> = {};
-    for (const pid of pub.turnOrder) {
-      overrides[pid] = reactionMood;
+    const opps = stage.getAllOpponents();
+    const target = opps[0];
+
+    if (emoteSignal.kind === "stare") {
+      if (target) {
+        const res = stage.triggerReaction(target.playerId, "STAREDOWN");
+        rig.focusOnOpponent(target.playerId, 1.95);
+        if (res) {
+          showComicBubble(
+            target.playerId,
+            res.archetype.nameAr,
+            res.text,
+            "#fbbf24",
+            2400
+          );
+        }
+      }
+    } else if (emoteSignal.kind === "atay") {
+      stage.rattleTeaService(0.55);
+      hez2Sound.playTeaClink(0.75);
+      if (target) {
+        const res = stage.triggerReaction(target.playerId, "SIP_ATAY");
+        rig.focusOnOpponent(target.playerId, 1.7);
+        if (res) {
+          showComicBubble(
+            target.playerId,
+            res.archetype.nameAr,
+            res.text,
+            "#34d399",
+            2300
+          );
+        }
+      }
+    } else if (emoteSignal.kind === "slam") {
+      stage.rattleTeaService(1.45);
+      rig.triggerImpact(0.32, -5.5);
+      hez2Sound.playCardSlam(1.45);
+      hez2Sound.playTeaClink(1.3);
+      stage.triggerReactionAll("SHOCK");
+      if (target) {
+        const res = stage.triggerReaction(target.playerId, "SHOCK");
+        rig.focusOnOpponent(target.playerId, 1.45);
+        if (res) {
+          showComicBubble(
+            target.playerId,
+            res.archetype.nameAr,
+            res.text,
+            "#f97316",
+            2300
+          );
+        }
+      }
+    } else if (emoteSignal.kind === "nari") {
+      rig.triggerImpact(0.18, -3.5);
+      if (target) {
+        const res = stage.triggerReaction(target.playerId, "NERVOUS");
+        rig.focusOnOpponent(target.playerId, 1.65);
+        if (res) {
+          showComicBubble(
+            target.playerId,
+            res.archetype.nameAr,
+            res.text,
+            "#ef4444",
+            2300
+          );
+        }
+      }
     }
-    moodOverrideRef.current = {
-      moodByPlayer: overrides,
-      expiresAt: performance.now() + 2200,
-    };
   }, [emoteSignal]);
 
   useEffect(() => {
@@ -272,25 +319,14 @@ export function Hez2BoardCanvas({
     }
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#1a100a");
-    scene.fog = new THREE.FogExp2("#1a100a", 0.016);
-
-    const initGoal = getCameraGoal(propsRef.current.cameraPreset, initialAspect);
-    const camera = new THREE.PerspectiveCamera(
-      initGoal.fov,
-      initialAspect,
-      0.1,
-      100
-    );
-    camera.position.copy(initGoal.pos);
-    camera.lookAt(initGoal.lookAt);
+    const camera = new THREE.PerspectiveCamera(48, initialAspect, 0.1, 100);
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initial.width, initial.height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.24;
+    renderer.toneMappingExposure = 1.22;
 
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
@@ -305,63 +341,6 @@ export function Hez2BoardCanvas({
     renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
 
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    let envMap: THREE.Texture | null = null;
-    try {
-      envMap = createCafeEnvMap(renderer);
-      scene.environment = envMap;
-    } catch {
-      envMap = null;
-    }
-
-    // Warm Moroccan Café Pendant & Lantern Lighting
-    const hemi = new THREE.HemisphereLight("#ffefd5", "#1c2e26", 0.95);
-    scene.add(hemi);
-
-    const ambient = new THREE.AmbientLight("#ffefd5", 0.6);
-    scene.add(ambient);
-
-    const keyLight = new THREE.DirectionalLight("#fff3d6", 1.9);
-    keyLight.position.set(4.2, 13.5, 6.2);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
-    keyLight.shadow.camera.near = 2;
-    keyLight.shadow.camera.far = 32;
-    keyLight.shadow.camera.left = -9;
-    keyLight.shadow.camera.right = 9;
-    keyLight.shadow.camera.top = 9;
-    keyLight.shadow.camera.bottom = -9;
-    keyLight.shadow.bias = -0.001;
-    scene.add(keyLight);
-
-    // Soft Rim Light behind opponents for Liar's Bar / Poker Club café drama
-    const rimLight = new THREE.PointLight("#fbbf24", 2.0, 20, 1.4);
-    rimLight.position.set(0, 5.2, -7.8);
-    scene.add(rimLight);
-
-    // Authentic Moroccan Café Table + Active Suit Hologram Ring
-    const tableHandle = buildMoroccanCafeTable();
-    scene.add(tableHandle.group);
-
-    // Steaming Moroccan Brass Tea Service (Siniya + Berrad + 2 Atay Glasses)
-    const teaSet = buildMoroccanTeaSet();
-    teaSet.group.position.set(3.25, 0.02, -2.55);
-    teaSet.group.rotation.y = -0.55;
-    teaSet.group.scale.setScalar(0.9);
-    scene.add(teaSet.group);
-
-    // Pierced-brass Moroccan Fanous Lanterns flanking back corners
-    const lanternLeft = buildMoroccanFanousLantern(0.4);
-    lanternLeft.group.position.set(-3.75, 0.02, -3.45);
-    lanternLeft.group.scale.setScalar(0.86);
-    scene.add(lanternLeft.group);
-
-    const lanternRight = buildMoroccanFanousLantern(2.2);
-    lanternRight.group.position.set(3.8, 0.02, -3.45);
-    lanternRight.group.scale.setScalar(0.86);
-    scene.add(lanternRight.group);
-
-    // Card texture caches
     const backTexture = createCartaBackTexture(maxAniso);
     const frontTextureMap = new Map<string, THREE.CanvasTexture>();
     const getFrontTexture = (card: CartaCard): THREE.CanvasTexture => {
@@ -373,7 +352,64 @@ export function Hez2BoardCanvas({
       return tex;
     };
 
-    // Interactive 3D Draw Deck Stack
+    // Mount AAA Shared Moroccan Midnight Café Theater (Crimson-Gold Octagonal Table!)
+    const rig = new CafePovCameraRig({
+      camera,
+      aspect: initialAspect,
+      initialPreset: propsRef.current.cameraPreset,
+      tableShape: "octagonal",
+    });
+    rigRef.current = rig;
+
+    const stage = createMoroccanCafeStage({
+      scene,
+      renderer,
+      theme: "crimson_gold",
+      tableShape: "octagonal",
+      cardBackTexture: backTexture,
+      onTableSlamImpact: (_pid, intensity) => {
+        rig.triggerImpact(0.22 * intensity, -4.2);
+        hez2Sound.playTeaClink(intensity);
+      },
+    });
+    stageRef.current = stage;
+
+    // Signature Hez 2 Glowing Active Suit Hologram Ring around the Center Discard Pile!
+    const suitRingGroup = new THREE.Group();
+    const suitRingMat = new THREE.MeshBasicMaterial({
+      color: "#fbbf24",
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const suitRingMesh = new THREE.Mesh(
+      new THREE.RingGeometry(1.36, 1.58, 48),
+      suitRingMat
+    );
+    suitRingMesh.rotation.x = -Math.PI / 2;
+    suitRingMesh.position.set(DISCARD_POS.x, 0.022, DISCARD_POS.z);
+    suitRingGroup.add(suitRingMesh);
+
+    const outerPulseMat = new THREE.MeshBasicMaterial({
+      color: "#fbbf24",
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+    });
+    const outerPulseRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.64, 1.84, 48),
+      outerPulseMat
+    );
+    outerPulseRing.rotation.x = -Math.PI / 2;
+    outerPulseRing.position.set(DISCARD_POS.x, 0.02, DISCARD_POS.z);
+    suitRingGroup.add(outerPulseRing);
+
+    const suitGlowLight = new THREE.PointLight("#fbbf24", 2.0, 7.5, 1.6);
+    suitGlowLight.position.set(DISCARD_POS.x, 1.1, DISCARD_POS.z);
+    suitRingGroup.add(suitGlowLight);
+    scene.add(suitRingGroup);
+
+    // Interactive 3D Draw Deck Stack (left of center discard pile)
     const deckGroup = new THREE.Group();
     deckGroup.position.copy(DECK_POS);
     deckGroup.rotation.y = 0.08;
@@ -387,7 +423,7 @@ export function Hez2BoardCanvas({
       roughness: 0.34,
     });
     const deckMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.42, 0.62, 2.12),
+      new THREE.BoxGeometry(1.38, 0.6, 2.06),
       [deckSideMat, deckSideMat, deckTopMat, deckTopMat, deckSideMat, deckSideMat]
     );
     deckMesh.castShadow = true;
@@ -402,140 +438,26 @@ export function Hez2BoardCanvas({
       side: THREE.DoubleSide,
     });
     const deckHighlightRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.22, 1.46, 36),
+      new THREE.RingGeometry(1.18, 1.42, 36),
       deckHighlightMat
     );
     deckHighlightRing.rotation.x = -Math.PI / 2;
-    deckHighlightRing.position.y = -0.01;
+    deckHighlightRing.position.y = -0.008;
     deckGroup.add(deckHighlightRing);
     scene.add(deckGroup);
 
-    // Dynamic groups
+    // Dynamic Card Layers + Shockwave FX
     const discardGroup = new THREE.Group();
     scene.add(discardGroup);
 
     const flyingGroup = new THREE.Group();
     scene.add(flyingGroup);
 
-    const opponentsGroup = new THREE.Group();
-    scene.add(opponentsGroup);
-
     const fxSystem = createHez2FxSystem(scene);
 
-    // Persistent seated 3D Moroccan Café Opponents map (keyed by playerId)
-    const opponentEntries = new Map<string, OpponentSeatEntry>();
-    const cardFanGeo = new THREE.BoxGeometry(0.68, 1.0, 0.022);
-    const cardFanMats = [
-      deckSideMat,
-      deckSideMat,
-      deckSideMat,
-      deckSideMat,
-      deckTopMat,
-      deckTopMat,
-    ];
-
-    const rebuildOpponentCardFan = (entry: OpponentSeatEntry, handCount: number) => {
-      while (entry.fanGroup.children.length > 0) {
-        entry.fanGroup.remove(entry.fanGroup.children[0]);
-      }
-      const count = Math.min(10, Math.max(0, handCount));
-      for (let i = 0; i < count; i++) {
-        const spread = count > 1 ? i - (count - 1) / 2 : 0;
-        const m = new THREE.Mesh(cardFanGeo, cardFanMats);
-        m.position.set(spread * 0.21, Math.abs(spread) * -0.018, i * 0.012);
-        m.rotation.z = -spread * 0.09;
-        m.rotation.x = -0.18;
-        m.castShadow = true;
-        entry.fanGroup.add(m);
-      }
-      entry.lastHandCount = handCount;
-    };
-
-    const syncOpponents = (pub: Hez2PublicViewData, mySeat: number) => {
-      const totalSeats = pub.turnOrder.length;
-      const validIds = new Set<string>();
-
-      let personaCounter = 0;
-      for (const pid of pub.turnOrder) {
-        const p = pub.players[pid];
-        if (!p) continue;
-        const slot = getRelativeSeatSlot(p.seatIndex, mySeat, totalSeats);
-        if (slot === "south") continue;
-        validIds.add(pid);
-
-        let entry = opponentEntries.get(pid);
-        if (!entry || entry.slot !== slot) {
-          if (entry) {
-            opponentsGroup.remove(entry.handle.group);
-            disposeObjectTree(entry.handle.group);
-            opponentEntries.delete(pid);
-          }
-
-          const handle = buildMoroccanCafeOpponent(personaCounter, p.colorHex);
-          if (slot === "north") {
-            handle.group.position.set(0, 0.05, -5.05);
-            handle.group.rotation.y = 0;
-          } else if (slot === "west") {
-            handle.group.position.set(-5.05, 0.05, -0.45);
-            handle.group.rotation.y = Math.PI / 2;
-          } else {
-            handle.group.position.set(5.05, 0.05, -0.45);
-            handle.group.rotation.y = -Math.PI / 2;
-          }
-
-          const fanGroup = new THREE.Group();
-          handle.cardAnchor.add(fanGroup);
-
-          const haloMat = new THREE.MeshBasicMaterial({
-            color: "#fbbf24",
-            transparent: true,
-            opacity: 0,
-            side: THREE.DoubleSide,
-          });
-          const haloMesh = new THREE.Mesh(
-            new THREE.RingGeometry(0.92, 1.18, 28),
-            haloMat
-          );
-          haloMesh.rotation.x = -Math.PI / 2;
-          haloMesh.position.set(0, 0.02, 0.95);
-          handle.group.add(haloMesh);
-
-          opponentsGroup.add(handle.group);
-          entry = {
-            playerId: pid,
-            slot,
-            seatIndex: p.seatIndex,
-            handle,
-            fanGroup,
-            haloMesh,
-            haloMat,
-            lastHandCount: -1,
-          };
-          opponentEntries.set(pid, entry);
-        }
-
-        personaCounter += 1;
-        if (entry.lastHandCount !== p.handCount) {
-          rebuildOpponentCardFan(entry, p.handCount);
-        }
-      }
-
-      // Cleanup removed opponents if seats changed
-      opponentEntries.forEach((entry, pid) => {
-        if (!validIds.has(pid)) {
-          opponentsGroup.remove(entry.handle.group);
-          disposeObjectTree(entry.handle.group);
-          opponentEntries.delete(pid);
-        }
-      });
-    };
-
-    // Animation & camera shake state
     const flyingAnims: FlyingCardAnim[] = [];
     let lastProcessedPlaySeq = propsRef.current.publicData.lastPlay?.seq ?? 0;
-    let shakeIntensity = 0;
-    const currentCamPos = initGoal.pos.clone();
-    const currentLookAt = initGoal.lookAt.clone();
+    let lastCelebratedWinner: string | null = null;
     const currentSuitColor = new THREE.Color(
       SUIT_META[propsRef.current.publicData.activeSuit]?.glowHex ?? "#fbbf24"
     );
@@ -551,24 +473,63 @@ export function Hez2BoardCanvas({
         const handle = buildCartaCardMesh(
           getFrontTexture(card),
           backTexture,
-          1.52,
-          2.28
+          1.48,
+          2.22
         );
         const isTop = idx === preview.length - 1;
         const seedHash =
           card.rank * 31 + card.suit.charCodeAt(0) * 13 + idx * 7;
         const rotY = isTop ? 0.02 : ((seedHash % 11) - 5) * 0.075;
-        const offsetX = isTop ? 0 : ((seedHash % 7) - 3) * 0.045;
-        const offsetZ = isTop ? 0 : (((seedHash >> 2) % 7) - 3) * 0.045;
+        const offsetX = isTop ? 0 : ((seedHash % 7) - 3) * 0.042;
+        const offsetZ = isTop ? 0 : (((seedHash >> 2) % 7) - 3) * 0.042;
 
         handle.group.position.set(
           DISCARD_POS.x + offsetX,
-          DISCARD_POS.y + idx * 0.036,
+          DISCARD_POS.y + idx * 0.034,
           DISCARD_POS.z + offsetZ
         );
         handle.group.rotation.y = rotY;
         discardGroup.add(handle.group);
       });
+    };
+
+    const syncOpponentsToStage = (pub: Hez2PublicViewData, mySeat: number) => {
+      const totalSeats = pub.turnOrder.length;
+      const configs: CafeOpponentConfig[] = [];
+
+      for (const pid of pub.turnOrder) {
+        const p = pub.players[pid];
+        if (!p) continue;
+        const slot = getRelativeSeatSlot(p.seatIndex, mySeat, totalSeats);
+        if (slot === "south") continue;
+        configs.push({
+          playerId: p.id,
+          name: p.name,
+          seatIndex: p.seatIndex,
+          slot,
+          cardCount: p.handCount,
+          teamColor: p.colorHex,
+          isActiveTurn: pub.phase === "PLAYING" && pub.activePlayerId === p.id,
+        });
+      }
+
+      stage.syncOpponents(configs);
+    };
+
+    const triggerOpponentReactionWithBubble = (
+      playerId: string,
+      reaction: CafeReactionKind,
+      accentHex: string,
+      customText?: string,
+      focusDuration?: number
+    ) => {
+      const res = stage.triggerReaction(playerId, reaction, customText);
+      if (res) {
+        showComicBubble(playerId, res.archetype.nameAr, res.text, accentHex, 2400);
+        if (focusDuration && focusDuration > 0) {
+          rig.focusOnOpponent(playerId, focusDuration);
+        }
+      }
     };
 
     const syncSceneToState = () => {
@@ -578,9 +539,59 @@ export function Hez2BoardCanvas({
       const deckRatio = Math.max(0.08, Math.min(1, pub.deckCount / 28));
       deckMesh.visible = pub.deckCount > 0;
       deckMesh.scale.y = deckRatio;
-      deckMesh.position.y = (0.62 * deckRatio) / 2;
+      deckMesh.position.y = (0.6 * deckRatio) / 2;
 
-      syncOpponents(pub, mySeat);
+      syncOpponentsToStage(pub, mySeat);
+
+      // Victory celebration reactions
+      if (
+        pub.phase === "FINISHED" &&
+        pub.winnerPlayerId &&
+        lastCelebratedWinner !== pub.winnerPlayerId
+      ) {
+        lastCelebratedWinner = pub.winnerPlayerId;
+        if (stage.getOpponent(pub.winnerPlayerId)) {
+          triggerOpponentReactionWithBubble(
+            pub.winnerPlayerId,
+            "CELEBRATE",
+            "#fbbf24",
+            undefined,
+            2.4
+          );
+          stage.triggerReactionAll("SHOCK", pub.winnerPlayerId);
+        } else {
+          // Local human won -> all opponents shocked!
+          stage.triggerReactionAll("SHOCK");
+          const firstOpp = stage.getAllOpponents()[0];
+          if (firstOpp) {
+            triggerOpponentReactionWithBubble(
+              firstOpp.playerId,
+              "SHOCK",
+              "#ef4444",
+              "ناري! خوّيتي يدك قبل منّي! 😱",
+              2.0
+            );
+          }
+        }
+      } else if (pub.phase === "PLAYING") {
+        lastCelebratedWinner = null;
+      }
+
+      // Auto-trigger NERVOUS sweat-drops when an opponent faces +2/+4 OR any player is down to 1 card!
+      const someoneOnLastCard = pub.turnOrder.some(
+        (pid) => (pub.players[pid]?.handCount ?? 5) === 1
+      );
+      if (pub.phase === "PLAYING" && pub.pendingDraw > 0) {
+        if (stage.getOpponent(pub.activePlayerId)) {
+          stage.triggerReaction(pub.activePlayerId, "NERVOUS");
+        }
+      } else if (pub.phase === "PLAYING" && someoneOnLastCard) {
+        for (const opp of stage.getAllOpponents()) {
+          if ((pub.players[opp.playerId]?.handCount ?? 5) > 1) {
+            stage.triggerReaction(opp.playerId, "NERVOUS");
+          }
+        }
+      }
 
       const lp = pub.lastPlay;
       if (lp && lp.seq > lastProcessedPlaySeq) {
@@ -592,26 +603,7 @@ export function Hez2BoardCanvas({
         );
         const seatOrigin = getSeatThrowOrigin(slot);
 
-        // Trigger expressive opponent facial mood reactions on dramatic plays!
         if (lp.kind === "PLAY" && lp.card) {
-          const r = lp.card.rank;
-          const overrides: Record<string, OpponentMood> = {};
-          if (r === 2) {
-            overrides[lp.playerId] = "SMUG";
-            overrides[pub.activePlayerId] = "SHOCKED";
-          } else if (r === 1 && lp.skippedPlayerId) {
-            overrides[lp.playerId] = "SMUG";
-            overrides[lp.skippedPlayerId] = "SHOCKED";
-          } else if (r === 7 || r === 10 || r === 12) {
-            overrides[lp.playerId] = "SMUG";
-          }
-          if (Object.keys(overrides).length > 0) {
-            moodOverrideRef.current = {
-              moodByPlayer: overrides,
-              expiresAt: performance.now() + 2100,
-            };
-          }
-
           const underCards = pub.discardPreview.slice(0, -1);
           rebuildDiscardPile(underCards);
 
@@ -619,8 +611,8 @@ export function Hez2BoardCanvas({
           const handle = buildCartaCardMesh(
             getFrontTexture(card),
             backTexture,
-            1.52,
-            2.28
+            1.48,
+            2.22
           );
           handle.group.position.copy(seatOrigin);
           flyingGroup.add(handle.group);
@@ -633,13 +625,13 @@ export function Hez2BoardCanvas({
             (card.rank === 10 || card.rank === 12);
 
           const targetY =
-            DISCARD_POS.y + Math.max(0, pub.discardPreview.length - 1) * 0.036;
+            DISCARD_POS.y + Math.max(0, pub.discardPreview.length - 1) * 0.034;
 
           flyingAnims.push({
             handle,
             startPos: seatOrigin.clone(),
             endPos: new THREE.Vector3(DISCARD_POS.x, targetY, DISCARD_POS.z),
-            peakY: isSpecial2 || isSpecial7 || isNarPower ? 3.3 : 2.25,
+            peakY: isSpecial2 || isSpecial7 || isNarPower ? 3.1 : 2.15,
             startRotY:
               slot === "west" ? Math.PI / 2 : slot === "east" ? -Math.PI / 2 : 0.4,
             endRotY: 0.02,
@@ -649,29 +641,98 @@ export function Hez2BoardCanvas({
             faceDown: false,
             landed: false,
             onLand: () => {
-              rebuildDiscardPile(propsRef.current.publicData.discardPreview);
+              const latestPub = propsRef.current.publicData;
+              rebuildDiscardPile(latestPub.discardPreview);
+
               if (isSpecial2) {
-                shakeIntensity = Math.min(0.42, 0.22 + pub.pendingDraw * 0.04);
+                rig.triggerImpact(
+                  Math.min(0.45, 0.24 + latestPub.pendingDraw * 0.045),
+                  -5.5
+                );
+                stage.rattleTeaService(1.25);
+                hez2Sound.playTeaClink(1.1);
                 fxSystem.spawnShockwave(DISCARD_POS, "#ef4444", 5.2);
                 fxSystem.spawnShockwave(DISCARD_POS, "#fbbf24", 3.6);
                 fxSystem.spawnSparks(DISCARD_POS, "#fb923c", 22);
+
+                // Attacker slams the table; next opponent pops their hat in SHOCK!
+                if (stage.getOpponent(lp.playerId)) {
+                  stage.triggerReaction(lp.playerId, "TABLE_SLAM");
+                }
+                if (stage.getOpponent(latestPub.activePlayerId)) {
+                  triggerOpponentReactionWithBubble(
+                    latestPub.activePlayerId,
+                    "SHOCK",
+                    "#ef4444",
+                    latestPub.pendingDraw >= 4
+                      ? `وااااك! +${latestPub.pendingDraw} أوراق?! 😱🔥`
+                      : `هز 2?! بلاتي نشوف واش عندي 2! 😳`,
+                    latestPub.pendingDraw >= 4 ? 1.65 : 1.25
+                  );
+                } else if (stage.getOpponent(lp.playerId)) {
+                  triggerOpponentReactionWithBubble(
+                    lp.playerId,
+                    "SMUG",
+                    "#f97316",
+                    `هز +${latestPub.pendingDraw} وبصحتك! 😈🔥`
+                  );
+                }
               } else if (isSpecial1) {
-                shakeIntensity = 0.2;
+                rig.triggerImpact(0.22, -4.0);
+                stage.rattleTeaService(0.8);
                 fxSystem.spawnShockwave(DISCARD_POS, "#38bdf8", 4.4);
                 fxSystem.spawnSparks(DISCARD_POS, "#7dd3fc", 16);
+
+                if (stage.getOpponent(lp.playerId)) {
+                  triggerOpponentReactionWithBubble(
+                    lp.playerId,
+                    "SMUG",
+                    "#38bdf8",
+                    "سكت! الدور ديالي! 😏⛔"
+                  );
+                }
+                if (lp.skippedPlayerId && stage.getOpponent(lp.skippedPlayerId)) {
+                  triggerOpponentReactionWithBubble(
+                    lp.skippedPlayerId,
+                    "SHOCK",
+                    "#38bdf8",
+                    "علاش سكّتيني?! 😤⛔",
+                    1.35
+                  );
+                }
               } else if (isSpecial7) {
-                shakeIntensity = 0.24;
+                rig.triggerImpact(0.24, -4.5);
+                stage.rattleTeaService(0.9);
                 const chosenHex =
-                  SUIT_META[lp.chosenSuit ?? pub.activeSuit]?.glowHex ?? "#fbbf24";
+                  SUIT_META[lp.chosenSuit ?? latestPub.activeSuit]?.glowHex ??
+                  "#fbbf24";
                 fxSystem.spawnShockwave(DISCARD_POS, chosenHex, 5.4);
                 fxSystem.spawnSparks(DISCARD_POS, chosenHex, 20);
+                if (stage.getOpponent(lp.playerId)) {
+                  const sMeta = SUIT_META[lp.chosenSuit ?? latestPub.activeSuit];
+                  triggerOpponentReactionWithBubble(
+                    lp.playerId,
+                    "TABLE_SLAM",
+                    chosenHex,
+                    `بدّلتها لـ ${sMeta.emoji} ${sMeta.nameAr}! 🎨`
+                  );
+                }
               } else if (isNarPower) {
-                shakeIntensity = 0.22;
+                rig.triggerImpact(0.22, -4.0);
+                stage.rattleTeaService(0.85);
                 const fxHex = card.rank === 10 ? "#c084fc" : "#fbbf24";
                 fxSystem.spawnShockwave(DISCARD_POS, fxHex, 4.8);
                 fxSystem.spawnSparks(DISCARD_POS, fxHex, 18);
+                if (stage.getOpponent(lp.playerId)) {
+                  triggerOpponentReactionWithBubble(
+                    lp.playerId,
+                    "TABLE_SLAM",
+                    fxHex,
+                    card.rank === 10 ? "قلبت الدور! 🔄😈" : "الراي! عاود لعب! ⚡👑"
+                  );
+                }
               } else {
-                shakeIntensity = 0.08;
+                rig.triggerImpact(0.08, -1.2);
                 fxSystem.spawnShockwave(
                   DISCARD_POS,
                   SUIT_META[card.suit].glowHex,
@@ -681,16 +742,19 @@ export function Hez2BoardCanvas({
             },
           });
         } else if (lp.kind === "DRAW") {
-          if ((lp.drawnCount ?? 1) >= 2) {
-            moodOverrideRef.current = {
-              moodByPlayer: { [lp.playerId]: "SHOCKED" },
-              expiresAt: performance.now() + 2000,
-            };
-          }
           rebuildDiscardPile(pub.discardPreview);
           const count = Math.min(6, Math.max(1, lp.drawnCount ?? 1));
+          if (count >= 2 && stage.getOpponent(lp.playerId)) {
+            triggerOpponentReactionWithBubble(
+              lp.playerId,
+              "SHOCK",
+              "#f43f5e",
+              `هزّيت ${lp.drawnCount} أوراق كاملين! 😭🃏`,
+              1.4
+            );
+          }
           for (let i = 0; i < count; i++) {
-            const handle = buildCartaCardMesh(backTexture, backTexture, 1.38, 2.04);
+            const handle = buildCartaCardMesh(backTexture, backTexture, 1.34, 2.0);
             const startP = new THREE.Vector3(
               DECK_POS.x,
               DECK_POS.y + 0.45,
@@ -704,7 +768,7 @@ export function Hez2BoardCanvas({
               handle,
               startPos: startP,
               endPos: seatOrigin.clone(),
-              peakY: 2.3 + i * 0.22,
+              peakY: 2.25 + i * 0.2,
               startRotY: 0.08,
               endRotY: 0,
               age: 0,
@@ -726,31 +790,104 @@ export function Hez2BoardCanvas({
     syncTriggerRef.current = syncSceneToState;
     syncSceneToState();
 
-    // Pointer raycasting for 1-tap Draw Deck interaction
+    // Pointer Interactions:
+    // - 1-finger drag look-around (`rig.applyDragDelta`)
+    // - Mouse/touch micro-parallax (`rig.setPointerNormalized`)
+    // - Clean tap detection (< 8px drag) -> Tap Opponent Face for Staredown + Focus OR Tap Draw Deck!
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    let isPointerDown = false;
+    let dragDistance = 0;
+    let lastClientX = 0;
+    let lastClientY = 0;
+
     const handlePointerDown = (ev: PointerEvent) => {
-      if (!propsRef.current.isMyTurn || !propsRef.current.onDeckClick) return;
+      isPointerDown = true;
+      dragDistance = 0;
+      lastClientX = ev.clientX;
+      lastClientY = ev.clientY;
+    };
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nx = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = -(((ev.clientY - rect.top) / rect.height) * 2 - 1);
+        rig.setPointerNormalized(nx, ny);
+      }
+
+      if (!isPointerDown) return;
+      const dx = ev.clientX - lastClientX;
+      const dy = ev.clientY - lastClientY;
+      lastClientX = ev.clientX;
+      lastClientY = ev.clientY;
+      dragDistance += Math.hypot(dx, dy);
+      if (dragDistance > 4) {
+        rig.applyDragDelta(dx, dy);
+      }
+    };
+
+    const handlePointerUp = (ev: PointerEvent) => {
+      const wasTap = isPointerDown && dragDistance < 10;
+      isPointerDown = false;
+      if (!wasTap) return;
+
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects([deckMesh, deckHighlightRing], false);
-      if (hits.length > 0) {
-        propsRef.current.onDeckClick();
+
+      // 1) Tap directly on ANY 3D Moroccan Opponent's face -> Interactive Staredown + Dolly Zoom + Comic Bubble!
+      const hitboxes = stage.getOpponentHitboxes();
+      if (hitboxes.length > 0) {
+        const faceHits = raycaster.intersectObjects(hitboxes, false);
+        if (faceHits.length > 0) {
+          const info = stage.findOpponentFromHit(faceHits[0].object);
+          if (info) {
+            hez2Sound.playCardFlick();
+            triggerOpponentReactionWithBubble(
+              info.playerId,
+              "STAREDOWN",
+              "#fbbf24",
+              undefined,
+              1.95
+            );
+            return;
+          }
+        }
+      }
+
+      // 2) Tap on 3D Draw Deck on your turn -> Draw card(s)!
+      if (propsRef.current.isMyTurn && propsRef.current.onDeckClick) {
+        const deckHits = raycaster.intersectObjects(
+          [deckMesh, deckHighlightRing],
+          false
+        );
+        if (deckHits.length > 0) {
+          propsRef.current.onDeckClick();
+        }
       }
     };
+
+    const handlePointerCancel = () => {
+      isPointerDown = false;
+    };
+
     renderer.domElement.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerCancel);
 
     // ResizeObserver for instant responsive mobile/desktop framing
-    let currentAspect = initialAspect;
+    let viewportW = initial.width;
+    let viewportH = initial.height;
     const handleResize = () => {
       const sz = getSize();
-      currentAspect = sz.width / sz.height;
-      camera.aspect = currentAspect;
-      camera.updateProjectionMatrix();
-      renderer.setSize(sz.width, sz.height);
+      viewportW = sz.width;
+      viewportH = sz.height;
+      rig.setAspect(viewportW / viewportH);
+      renderer.setSize(viewportW, viewportH);
     };
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
@@ -767,101 +904,57 @@ export function Hez2BoardCanvas({
 
       const {
         publicData: pub,
-        cameraPreset: preset,
         isMyTurn: myTurn,
         mustDrawHighlight: mustDraw,
       } = propsRef.current;
 
-      const isStaredown = preset === "eyes";
+      // Update First-Person POV Camera Rig & Moroccan Café Stage!
+      rig.update(dt, elapsed, stage);
+      stage.update(dt, elapsed, camera, DISCARD_POS);
 
-      // Smoothly interpolate camera toward aspect-aware preset goal (+ gentle breathing head-bob in Staredown!)
-      const goal = getCameraGoal(preset, currentAspect);
-      if (Math.abs(camera.fov - goal.fov) > 0.05) {
-        camera.fov += (goal.fov - camera.fov) * Math.min(1, dt * 6);
-        camera.updateProjectionMatrix();
-      }
-      currentCamPos.lerp(goal.pos, Math.min(1, dt * 5.2));
-      currentLookAt.lerp(goal.lookAt, Math.min(1, dt * 5.2));
-
-      const headBobY = isStaredown ? Math.sin(elapsed * 1.9) * 0.055 : 0;
-      const headBobX = isStaredown ? Math.cos(elapsed * 1.1) * 0.04 : 0;
-
-      if (shakeIntensity > 0.002) {
-        const sx = (Math.random() - 0.5) * shakeIntensity;
-        const sy = (Math.random() - 0.5) * shakeIntensity * 0.7;
-        camera.position.set(
-          currentCamPos.x + sx + headBobX,
-          currentCamPos.y + sy + headBobY,
-          currentCamPos.z
-        );
-        shakeIntensity *= Math.pow(0.03, dt);
-      } else {
-        camera.position.set(
-          currentCamPos.x + headBobX,
-          currentCamPos.y + headBobY,
-          currentCamPos.z
-        );
-      }
-      camera.lookAt(currentLookAt);
-
-      // Animate Expressive 3D Moroccan Café Opponents + Live Eye Tracking!
-      const hasOverride = nowMs < moodOverrideRef.current.expiresAt;
-      const activeId = pub?.activePlayerId;
-      const isDangerHez = (pub?.pendingDraw ?? 0) > 0;
-
-      opponentEntries.forEach((entry) => {
-        const isTurn = activeId === entry.playerId && pub?.phase === "PLAYING";
-        let mood: OpponentMood = "IDLE";
-        if (hasOverride && moodOverrideRef.current.moodByPlayer[entry.playerId]) {
-          mood = moodOverrideRef.current.moodByPlayer[entry.playerId];
-        } else if (isStaredown) {
-          mood = "STAREDOWN";
-        } else if (isTurn && isDangerHez) {
-          mood = "SHOCKED";
-        } else if (isTurn) {
-          mood = "THINKING";
-        }
-
-        // Opponents lock eyes directly onto YOUR camera in Staredown POV (or when shocked/smug),
-        // and glance at the center discard pile during active table play!
-        const lookTarget =
-          isStaredown || mood === "STAREDOWN" || mood === "SMUG" || mood === "SHOCKED"
-            ? camera.position
-            : DISCARD_POS;
-
-        entry.handle.update(elapsed, dt, {
-          mood,
-          isMyTurn: isTurn,
-          lookTargetWorld: lookTarget,
-          isStaredown,
-        });
-
-        // Active-turn spotlight halo beneath opponent's table edge
-        if (isTurn) {
-          entry.haloMat.color.set(isDangerHez ? "#ef4444" : "#fbbf24");
-          entry.haloMat.opacity = 0.45 + 0.3 * Math.sin(elapsed * 5);
+      // Update 3D-Projected Comic Darija Speech Bubble smoothly over speaking opponent's head!
+      const bubbleEl = bubbleRef.current;
+      const bubbleData = activeBubbleRef.current;
+      if (bubbleEl) {
+        if (bubbleData && nowMs < bubbleData.expiresAt) {
+          const proj = stage.projectHeadToScreen(
+            bubbleData.playerId,
+            camera,
+            viewportW,
+            viewportH
+          );
+          if (proj && proj.visible) {
+            const clampedX = Math.max(108, Math.min(viewportW - 108, proj.x));
+            const clampedY = Math.max(82, Math.min(viewportH - 210, proj.y - 36));
+            bubbleEl.style.opacity = "1";
+            bubbleEl.style.transform = `translate3d(${clampedX}px, ${clampedY}px, 0) translate(-50%, -100%)`;
+            bubbleEl.style.borderColor = bubbleData.accentHex;
+          } else {
+            bubbleEl.style.opacity = "0";
+          }
         } else {
-          entry.haloMat.opacity = 0;
+          bubbleEl.style.opacity = "0";
         }
-      });
+      }
 
       // Update Glowing Active Suit Hologram Ring around Discard Pile
+      const isDangerHez = (pub?.pendingDraw ?? 0) > 0;
       const targetHex = isDangerHez
         ? "#ef4444"
         : SUIT_META[pub?.activeSuit ?? "dheb"]?.glowHex ?? "#fbbf24";
       currentSuitColor.lerp(new THREE.Color(targetHex), Math.min(1, dt * 7));
 
-      tableHandle.suitRingMat.color.copy(currentSuitColor);
-      tableHandle.outerPulseMat.color.copy(currentSuitColor);
-      tableHandle.suitGlowLight.color.copy(currentSuitColor);
+      suitRingMat.color.copy(currentSuitColor);
+      outerPulseMat.color.copy(currentSuitColor);
+      suitGlowLight.color.copy(currentSuitColor);
 
       const pulseSpeed = isDangerHez ? 7.5 : 2.6;
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * pulseSpeed);
-      tableHandle.suitRingMat.opacity = 0.62 + pulse * 0.32;
-      tableHandle.outerPulseMat.opacity = 0.16 + pulse * 0.28;
+      suitRingMat.opacity = 0.62 + pulse * 0.32;
+      outerPulseMat.opacity = 0.16 + pulse * 0.28;
       const ringScale = 1 + pulse * (isDangerHez ? 0.14 : 0.05);
-      tableHandle.outerPulseRing.scale.set(ringScale, ringScale, 1);
-      tableHandle.suitGlowLight.intensity = isDangerHez
+      outerPulseRing.scale.set(ringScale, ringScale, 1);
+      suitGlowLight.intensity = isDangerHez
         ? 2.4 + pulse * 1.4
         : 1.5 + pulse * 0.6;
 
@@ -874,15 +967,11 @@ export function Hez2BoardCanvas({
         deckHighlightRing.scale.set(ds, ds, 1);
       } else if (myTurn) {
         deckHighlightMat.color.set("#fbbf24");
-        deckHighlightMat.opacity = 0.2;
+        deckHighlightMat.opacity = 0.22;
         deckHighlightRing.scale.set(1, 1, 1);
       } else {
         deckHighlightMat.opacity = 0;
       }
-
-      teaSet.update(elapsed);
-      lanternLeft.update(elapsed);
-      lanternRight.update(elapsed);
 
       // Animate parabolic flying cards
       for (let i = flyingAnims.length - 1; i >= 0; i--) {
@@ -921,18 +1010,25 @@ export function Hez2BoardCanvas({
       window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerCancel);
       renderer.domElement.removeEventListener(
         "webglcontextlost",
         handleContextLost
       );
       syncTriggerRef.current = null;
-      cardFanGeo.dispose();
+      stageRef.current = null;
+      rigRef.current = null;
       fxSystem.dispose();
+      stage.dispose();
+      disposeObjectTree(suitRingGroup);
+      disposeObjectTree(deckGroup);
+      disposeObjectTree(discardGroup);
+      disposeObjectTree(flyingGroup);
       backTexture.dispose();
       frontTextureMap.forEach((tex) => tex.dispose());
       frontTextureMap.clear();
-      envMap?.dispose();
-      disposeObjectTree(scene);
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -977,5 +1073,29 @@ export function Hez2BoardCanvas({
     );
   }
 
-  return <div ref={containerRef} className="w-full h-full" />;
+  return (
+    <div className="relative w-full h-full overflow-hidden">
+      <div ref={containerRef} className="w-full h-full" />
+      {/* 3D-Projected Comic Darija Speech Bubble floating directly over the speaking opponent's head! */}
+      <div
+        ref={bubbleRef}
+        dir="rtl"
+        style={{
+          opacity: 0,
+          transition: "opacity 180ms ease",
+          willChange: "transform, opacity",
+        }}
+        className="pointer-events-none absolute top-0 left-0 z-10 max-w-[215px] rounded-2xl px-3 py-2 bg-stone-950/92 backdrop-blur-md border-2 border-amber-400 shadow-2xl text-right"
+      >
+        <div
+          ref={bubbleSpeakerRef}
+          className="text-[10px] font-black text-amber-300 leading-tight"
+        />
+        <div
+          ref={bubbleTextRef}
+          className="text-xs font-extrabold text-white leading-snug mt-0.5"
+        />
+      </div>
+    </div>
+  );
 }

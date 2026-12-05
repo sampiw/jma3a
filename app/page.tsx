@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { sound } from "@/lib/sound";
 import { Rami3DIcon } from "@/components/icons/Rami3DIcon";
 import { Hez23DIcon } from "@/components/icons/Hez23DIcon";
-import { Domino3DIcon } from "@/components/icons/Domino3DIcon";
 import { Qasr3DIcon } from "@/components/icons/Qasr3DIcon";
 import { Ronda3DIcon } from "@/components/icons/Ronda3DIcon";
 import { Qafila3DIcon } from "@/components/icons/Qafila3DIcon";
@@ -47,50 +46,38 @@ const GAMES: GameInfo[] = [
   {
     id: "ronda3d",
     title: "روندا رويال 3D: كارطة القهوة 🃏🫖👑",
-    tagline: "جديد! 3 أنماط لعب × خصوم 3D كيشوفو فـ عينيك 👀 وأتاي مشحر! 🔥🃏",
+    tagline: "تحديث خارق! منظور POV فالقهوة × 6 شخصيات مغربية 3D، شوف فـ عينيه 👀 وطربق الصينية! 🔥",
     description:
-      "عيش أجواء القهوة المغربية بالكارطة الـ 40 الأصلية 3D! قدامك خصوم مغاربة 3D كيتفاعلو ويشوفو فـ عينيك (شوف فـ عينيه 👀)، مع 3 أنماط (الأصيلة، السلاطين ×2، تحدي الإيستي) وفردي 1v1 أو فرق 2v2 بضغطة وحدة!",
+      "جلس فالقهوة المغربية بالمنظور الأول POV قدام 6 شخصيات مغربية مضحكة 3D (الحاج المختار، بوشعيب، لالة فاطمة...) كيتفاعلو فالحين! كليكي على وجوههم باش تشوف فـ عينيهم 👀، طرطق الكارطة خلي البراد والأتاي يترعدو، والعب بـ 3 أنماط (الأصيلة، السلاطين ×2، تحدي الإيستي)!",
     players: "1-4 معلمين",
     duration: "6-12 دقيقة",
-    modes: ["3 أنماط + خصوم 3D 👀", "لعب فردي Solo ⚡", "1v1 + فرق 2v2 🤝"],
+    modes: ["منظور POV + 6 شخصيات 3D 👀", "طربق الصينية + 3 أنماط 🔥", "1v1 + فرق 2v2 + Solo ⚡"],
     icon: <Ronda3DIcon className="w-14 h-14" />,
     badgeColor: "from-emerald-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
   },
   {
     id: "rami3d",
     title: "رامي 71 المغربي 3D: تهبيطة القهوة 🃏🔥👑",
-    tagline: "جديد! 108 أوراق + 4 جوكر × مساعد تهبيطة ذكي بضغطة وحدة وخصوم 3D! ✨🫖",
+    tagline: "تحديث خارق! منظور القهوة POV × 6 شخصيات 3D متفاعلة، شوف فـ عينيه 👀 وتهبيطة 71! ✨",
     description:
-      "لعبة رامي 71 المغربية الأصيلة على طاولة القهوة 3D! جمع السويت والبريلاند، هبّط بـ 71 أو 51 نقطة بضغطة وحدة مع المساعد الذكي، دير التلاج وبدّل الجوكر، وجيب رامي سيك ×2 قدام خصوم 3D كيشوفو فـ عينيك!",
+      "عيش سهرة رامي 71 المغربية بـ 108 أوراق + 4 جوكر بالمنظور الأول POV قدام 6 شخصيات مغربية 3D! شوف فـ عينيهم 👀، هبّط بـ 71 أو 51 نقطة بضغطة وحدة مع المساعد الذكي، طرطق الطابلة وخلي كيسان الأتاي يقفزو ملي تجيب رامي سيك ×2!",
     players: "1-4 معلمين",
     duration: "8-15 دقيقة",
-    modes: ["مساعد التهبيطة الذكي ⚡", "لعب فردي Solo 🤖", "71 / 51 + رامي سيك 🔥"],
+    modes: ["منظور POV + 6 شخصيات 3D 👀", "مساعد التهبيطة الذكي ⚡", "71 / 51 + رامي سيك 🔥"],
     icon: <Rami3DIcon className="w-14 h-14" />,
     badgeColor: "from-rose-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
   },
   {
     id: "hez23d",
     title: "هز 2 الملكية 3D: كارطة الحومة 🃏⚡👑",
-    tagline: "جديد! أشهر لعبة كارطة فالمغرب × هز +2/+4/+6 وطور ناري مع خصوم 3D! 🔥🫖",
+    tagline: "تحديث خارق! منظور POV فالقهوة × 6 شخصيات 3D، طربق +2/+4/+6 وطير الطربوش! 🔥🫖",
     description:
-      "هز 2 بالكارطة المغربية الـ 40 الأصلية 3D! ضوبل الـ 2 (+2/+4/+6/+8 هز!)، سكت خصمك بالـ 1، بدل اللون بالـ 7، أو جرب طور «هز 2 ناري 🔥» مع 10 قلب الدور و12 رمية إضافية وخصوم 3D قدامك!",
+      "أشهر لعبة كارطة فالمغرب بالمنظور الأول POV قدام 6 شخصيات مغربية 3D! كليكي على خصمك باش تشوف فـ عينيه 👀، رد عليه +2/+4/+6 خلي طربوشو ونضاضرو يطيرو بالصدمة والصينية تترعد، مع طور «هز 2 ناري 🔥» (+10 قلب الدور و+12 رمية إضافية)!",
     players: "1-4 معلمين",
     duration: "4-8 دقائق",
-    modes: ["سهلة الفهم فـ ثانية ⚡", "لعب فردي Solo 🤖", "كلاسيك + ناري 🔥"],
+    modes: ["منظور POV + 6 شخصيات 3D 👀", "صدمة الطربوش + أتاي 🫖", "كلاسيك + هز 2 ناري 🔥"],
     icon: <Hez23DIcon className="w-14 h-14" />,
     badgeColor: "from-amber-600/45 to-emerald-950/80 border-amber-300/85 text-amber-200",
-  },
-  {
-    id: "domino3d",
-    title: "الدومينو المغربي 3D: قهوة الدومينو 🎲🫖👑",
-    tagline: "جديد! 28 حجر دومينو 3D فوق رخام القهوة × طرطقة حقيقية وخصوم 3D! 💥🎲",
-    description:
-      "العب الدومينو المغربي الأصيل فوق طاولة الرخام والزليج 3D مع صينية البراد والأتاي! الأحجار الجاهزة كتضوي بوحدها، ضغطة وحدة كطرطق الحجر على الرخام، سدّ عليهم «مسدودة!» وجمع 50 أو 100 نقطة!",
-    players: "1-4 معلمين",
-    duration: "5-10 دقائق",
-    modes: ["مصممة للهاتف بيد وحدة 📱", "لعب فردي Solo ⚡", "2–4 لاعبين + السوق 🎲"],
-    icon: <Domino3DIcon className="w-14 h-14" />,
-    badgeColor: "from-teal-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
   },
   {
     id: "qasr3d",
@@ -261,7 +248,6 @@ export default function HomePage() {
     gameId:
       | "rami3d"
       | "hez23d"
-      | "domino3d"
       | "qasr3d"
       | "ronda3d"
       | "qafila3d"
@@ -289,8 +275,6 @@ export default function HomePage() {
               ? "معلم رامي 71 🃏"
               : gameId === "hez23d"
               ? "سلطان هز 2 🔥"
-              : gameId === "domino3d"
-              ? "معلم الدومينو 🎲"
               : gameId === "qasr3d"
               ? "أمير القصر 🏰"
               : gameId === "qafila3d"
@@ -512,7 +496,6 @@ export default function HomePage() {
                 {game.id === "ronda3d" ||
                 game.id === "rami3d" ||
                 game.id === "hez23d" ||
-                game.id === "domino3d" ||
                 game.id === "qasr3d" ||
                 game.id === "qafila3d" ||
                 game.id === "taxifare3d" ||
@@ -529,7 +512,6 @@ export default function HomePage() {
                         {game.id === "ronda3d" ||
                         game.id === "rami3d" ||
                         game.id === "hez23d" ||
-                        game.id === "domino3d" ||
                         game.id === "qasr3d" ||
                         game.id === "qafila3d"
                           ? "غرفة مع الصحاب (1-4)"
@@ -544,7 +526,6 @@ export default function HomePage() {
                           game.id as
                             | "rami3d"
                             | "hez23d"
-                            | "domino3d"
                             | "qasr3d"
                             | "ronda3d"
                             | "qafila3d"
@@ -562,8 +543,6 @@ export default function HomePage() {
                           ? "bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 border-amber-300/85 shadow-rose-500/30"
                           : game.id === "hez23d"
                           ? "bg-gradient-to-r from-amber-600 via-orange-600 to-emerald-600 border-amber-300/85 shadow-amber-500/30"
-                          : game.id === "domino3d"
-                          ? "bg-gradient-to-r from-teal-600 via-emerald-700 to-amber-600 border-amber-300/85 shadow-teal-500/30"
                           : game.id === "qasr3d"
                           ? "bg-gradient-to-r from-indigo-600 via-violet-600 to-amber-600 border-amber-300/85 shadow-indigo-500/30"
                           : game.id === "qafila3d"

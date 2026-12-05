@@ -300,6 +300,30 @@ class Hez2SoundEngine {
     }
   }
 
+  /** Crisp metallic brass Siniya & Atay glass clink when slamming the table! */
+  public playTeaClink(intensity = 1) {
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = Math.min(0.24, 0.14 * intensity);
+    const freqs = [2480, 3310, 4180];
+    freqs.forEach((f, idx) => {
+      const t = now + idx * 0.032;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.96, t + 0.24);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(vol / (idx + 1), t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    });
+  }
+
   /** Celebratory Moroccan victory fanfare */
   public playVictory() {
     const ctx = this.getCtx();

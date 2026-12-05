@@ -1,6 +1,5 @@
 import { registerGame, getGameDefinition, getAllGameDefinitions } from "./registry";
 import { Rami3DEngine } from "./rami3d/engine";
-import { Domino3DEngine } from "./domino3d/engine";
 import { Hez23DEngine } from "./hez23d/engine";
 import { Qasr3DEngine } from "./qasr3d/engine";
 import { Ronda3DEngine } from "./ronda3d/engine";
@@ -21,7 +20,6 @@ import { MissionSirriyaEngine } from "./mission-sirriya/engine";
 
 // Register all production games
 registerGame(Rami3DEngine);
-registerGame(Domino3DEngine);
 registerGame(Hez23DEngine);
 registerGame(Qasr3DEngine);
 registerGame(Ronda3DEngine);
@@ -44,7 +42,6 @@ export {
   getGameDefinition,
   getAllGameDefinitions,
   Rami3DEngine,
-  Domino3DEngine,
   Hez23DEngine,
   Qasr3DEngine,
   Ronda3DEngine,

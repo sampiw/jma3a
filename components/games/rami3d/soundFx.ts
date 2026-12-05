@@ -111,8 +111,8 @@ class RamiSoundEngine {
   }
 
   public playTahbita71() {
-    // Dramatic Moroccan brass chord + rising sparkle for 71-point Tahbita!
-    this.playNoiseBurst(0.11, 0.12, 0, 700);
+    // Dramatic Moroccan brass chord + table slam thump for 71-point Tahbita!
+    this.playTableSlam();
     const notes = [392, 493.88, 587.33, 783.99, 987.77];
     notes.forEach((n, idx) => {
       this.playTone(n, 0.36, "triangle", 0.12, idx * 0.065);
@@ -140,6 +140,35 @@ class RamiSoundEngine {
       this.playTone(n, 0.42, "triangle", 0.13, idx * 0.08);
       this.playTone(n * 0.5, 0.35, "sine", 0.07, idx * 0.08);
     });
+  }
+
+  public playTableSlam() {
+    // Deep café wood thud + brass Siniya & glass rattle clinks!
+    this.playTone(135, 0.19, "sine", 0.22, 0, 44);
+    this.playNoiseBurst(0.14, 0.14, 0, 520);
+    this.playTone(1480, 0.09, "sine", 0.055, 0.05, 1620);
+    this.playTone(1920, 0.1, "sine", 0.045, 0.1, 1740);
+    this.playTone(1640, 0.08, "sine", 0.035, 0.16, 1510);
+  }
+
+  public playSipAtay() {
+    // Warm Moroccan mint tea glass clink + gentle approving chime
+    this.playTone(1380, 0.12, "sine", 0.065, 0, 1520);
+    this.playTone(1860, 0.15, "sine", 0.045, 0.06, 1940);
+    this.playTone(698.46, 0.18, "triangle", 0.04, 0.14, 783.99);
+  }
+
+  public playStaredownSting() {
+    // Playful Moroccan café staredown eyebrow-raise sting!
+    this.playTone(220, 0.22, "sawtooth", 0.05, 0, 207);
+    this.playTone(329.63, 0.26, "triangle", 0.075, 0.05, 311.13);
+    this.playTone(466.16, 0.3, "sine", 0.05, 0.1, 440);
+  }
+
+  public playHatPopBoing() {
+    // Crisp comedy spring boing when Tarbouche/glasses pop into the air!
+    this.playTone(260, 0.18, "sine", 0.085, 0, 680);
+    this.playTone(540, 0.14, "triangle", 0.06, 0.08, 390);
   }
 
   public playEmoteClink() {

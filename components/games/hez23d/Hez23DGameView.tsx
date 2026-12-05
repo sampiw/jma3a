@@ -36,6 +36,7 @@ import { hez2Sound } from "./soundFx";
 import {
   Hez2BoardCanvas,
   type Hez2CameraPreset,
+  type Hez2EmoteKind,
   type Hez2EmoteSignal,
 } from "./Hez2BoardCanvas";
 import "./hez2Hud.css";
@@ -54,18 +55,22 @@ export interface Hez23DGameViewProps {
 }
 
 const CAMERA_LABELS: Record<Hez2CameraPreset, string> = {
-  table: "الطابلة 3D",
-  eyes: "👀 شوف فـ الخصوم",
-  top: "من الفوق",
+  pov: "منظور القهوة POV",
+  staredown: "👀 شوف فـ عينيه",
+  table: "🃏 الطابلة",
 };
 
-const CAMERA_ORDER: Hez2CameraPreset[] = ["table", "eyes", "top"];
+const CAMERA_ORDER: Hez2CameraPreset[] = ["pov", "staredown", "table"];
 
-const CAFE_EMOTES: Array<{ emoji: string; banterAr: string }> = [
-  { emoji: "🤨", banterAr: "شكون مخبّي الجوج؟ 🤨" },
-  { emoji: "😈", banterAr: "ردّ بالك من الهز! 😈" },
-  { emoji: "🫖", banterAr: "بصحة أتاي منعنع 🫖" },
-  { emoji: "🔥", banterAr: "والله ما تفوتني! 🔥" },
+const CAFE_EMOTES: Array<{
+  kind: Hez2EmoteKind;
+  emoji: string;
+  labelAr: string;
+}> = [
+  { kind: "stare", emoji: "🤨", labelAr: "شوف فيه" },
+  { kind: "atay", emoji: "🫖", labelAr: "شرب أتاي" },
+  { kind: "slam", emoji: "💥", labelAr: "ضرب الطابلة" },
+  { kind: "nari", emoji: "😈", labelAr: "ناري!" },
 ];
 
 function shortName(name: string, maxLen = 10): string {
@@ -87,14 +92,13 @@ export function Hez23DGameView({
 
   const [mounted, setMounted] = useState(false);
   const [isImmersive, setIsImmersive] = useState(true);
-  const [cameraPreset, setCameraPreset] = useState<Hez2CameraPreset>("table");
+  const [cameraPreset, setCameraPreset] = useState<Hez2CameraPreset>("pov");
   const [isMuted, setIsMuted] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [pendingSevenCard, setPendingSevenCard] = useState<CartaCard | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [activeCallout, setActiveCallout] = useState<Hez2CalloutBanner | null>(null);
   const [emoteSignal, setEmoteSignal] = useState<Hez2EmoteSignal | null>(null);
-  const [banterBubble, setBanterBubble] = useState<{ seq: number; textAr: string } | null>(null);
 
   const lastPlaySeqRef = useRef<number>(0);
   const lastCalloutSeqRef = useRef<number>(0);
@@ -308,31 +312,18 @@ export function Hez23DGameView({
 
   const toggleStaredown = useCallback(() => {
     setCameraPreset((prev) => {
-      const next = prev === "eyes" ? "table" : "eyes";
-      if (next === "eyes") {
-        hez2Sound.playCardFlick();
-        const seq = Date.now();
-        setEmoteSignal({ seq, emoji: "🤨" });
-        setBanterBubble({ seq, textAr: "👀 كتشوف فـ عينين الخصوم... شكون عندو 2؟" });
-      }
+      const next: Hez2CameraPreset = prev === "staredown" ? "pov" : "staredown";
+      hez2Sound.playCardFlick();
       return next;
     });
   }, []);
 
-  const triggerCafeEmote = useCallback((emoji: string, banterAr: string) => {
-    hez2Sound.playCardFlick();
-    const seq = Date.now();
-    setEmoteSignal({ seq, emoji });
-    setBanterBubble({ seq, textAr: banterAr });
+  const triggerCafeEmote = useCallback((kind: Hez2EmoteKind) => {
+    if (kind !== "slam") {
+      hez2Sound.playCardFlick();
+    }
+    setEmoteSignal({ seq: Date.now() + Math.random(), kind });
   }, []);
-
-  useEffect(() => {
-    if (!banterBubble) return;
-    const t = window.setTimeout(() => {
-      setBanterBubble((prev) => (prev && prev.seq === banterBubble.seq ? null : prev));
-    }, 2300);
-    return () => window.clearTimeout(t);
-  }, [banterBubble]);
 
   const toggleMute = useCallback(() => {
     setIsMuted(hez2Sound.toggleMute());
@@ -469,16 +460,16 @@ export function Hez23DGameView({
             <button
               type="button"
               onClick={toggleStaredown}
-              title="شوف فـ عينين الخصوم"
-              aria-label="شوف فـ الخصوم"
+              title="شوف فـ عينيه"
+              aria-label="شوف فـ عينيه"
               className={`flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-black active:scale-95 transition ${
-                cameraPreset === "eyes"
+                cameraPreset === "staredown"
                   ? "bg-amber-400 text-stone-950 border-amber-100 shadow-lg"
                   : "bg-stone-950/75 hover:bg-stone-900 border-amber-400/40 text-amber-200"
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">شوف فـ الخصوم</span>
+              <span className="hidden sm:inline">شوف فـ عينيه</span>
             </button>
             <button
               type="button"
@@ -580,31 +571,23 @@ export function Hez23DGameView({
         </div>
       </div>
 
-      {/* MOROCCAN CAFÉ BANTER BUBBLE + QUICK EMOTE BAR (Right edge, compact & unobtrusive) */}
+      {/* INTERACTIVE MOROCCAN CAFÉ EMOTE BAR (Left edge, 1-tap hilarious character & tea reactions!) */}
       {pub.phase === "PLAYING" && (
-        <div className="absolute left-2.5 top-28 sm:top-32 z-20 flex flex-col gap-1.5">
+        <div className="absolute left-2 sm:left-3 top-28 sm:top-32 z-20 flex flex-col gap-1.5">
           {CAFE_EMOTES.map((em) => (
             <button
-              key={em.emoji}
+              key={em.kind}
               type="button"
-              onClick={() => triggerCafeEmote(em.emoji, em.banterAr)}
-              title={em.banterAr}
-              className="w-9 h-9 rounded-full bg-stone-950/70 hover:bg-stone-900 border border-amber-400/30 shadow-md flex items-center justify-center text-base active:scale-90 transition"
+              onClick={() => triggerCafeEmote(em.kind)}
+              title={em.labelAr}
+              className="group flex items-center gap-1.5 px-2 py-1.5 rounded-full bg-stone-950/75 hover:bg-stone-900/95 border border-amber-400/35 shadow-lg active:scale-90 transition"
             >
-              {em.emoji}
+              <span className="text-base leading-none">{em.emoji}</span>
+              <span className="hidden sm:inline text-[10px] font-black text-amber-100 pr-0.5">
+                {em.labelAr}
+              </span>
             </button>
           ))}
-        </div>
-      )}
-
-      {banterBubble && !activeCallout && (
-        <div
-          key={banterBubble.seq}
-          className="hez2-callout-banner absolute top-24 sm:top-28 left-1/2 z-30 pointer-events-none"
-        >
-          <div className="px-4 py-1.5 rounded-full bg-stone-950/88 border border-amber-400/75 text-amber-100 text-xs sm:text-sm font-black shadow-xl whitespace-nowrap">
-            {banterBubble.textAr}
-          </div>
         </div>
       )}
 

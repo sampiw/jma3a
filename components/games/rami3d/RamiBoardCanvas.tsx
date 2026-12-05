@@ -10,23 +10,28 @@ import {
   RamiTableMeld,
 } from "@/games/rami3d/types";
 import {
-  buildCafeOpponentAvatar,
-  buildRamiCafeBackdrop,
-  buildRamiCafeTable,
+  CafeCameraPreset,
+  CafeOpponentConfig,
+  CafePovCameraRig,
+  CafeReactionKind,
+  createMoroccanCafeStage,
+  MoroccanCafeStageHandle,
+} from "@/components/games/shared/MoroccanCafeStage";
+import {
   buildRamiCardMesh,
-  buildRamiTeaService,
-  CafeOpponentAvatarHandle,
-  createRamiCafeEnvMap,
+  createRamiCardBackTexture,
   disposeRamiObjectTree,
   getRamiCardDataUrl,
   RamiCardMeshHandle,
 } from "./ramiArt";
+import { ramiSound } from "./soundFx";
 
-export type RamiCameraPreset = "3d" | "staredown" | "top";
+export type RamiCameraPreset = CafeCameraPreset;
 
 export interface RamiBoardCanvasProps {
   publicData: RamiPublicViewData;
   localSeatIndex: number;
+  localPlayerId: string;
   cameraPreset: RamiCameraPreset;
   canDrawStock: boolean;
   canDrawDiscard: boolean;
@@ -34,6 +39,7 @@ export interface RamiBoardCanvasProps {
   onStockClick?: () => void;
   onDiscardClick?: () => void;
   onTableMeldClick?: (meldId: string) => void;
+  onOpponentFaceTap?: (playerId: string, archetypeTitle: string, banterLine: string) => void;
 }
 
 interface FlyingCardAnim {
@@ -52,6 +58,16 @@ interface ShockwaveRing {
   mesh: THREE.Mesh;
   age: number;
   duration: number;
+}
+
+interface ActiveSpeechBubble {
+  id: number;
+  playerId: string;
+  speakerName: string;
+  speakerTitle: string;
+  text: string;
+  accent: string;
+  expiresAt: number;
 }
 
 function getRelativeSeatSlot(
@@ -73,65 +89,19 @@ function getRelativeSeatSlot(
 function getSeatLaunchPos(slot: "south" | "north" | "east" | "west"): THREE.Vector3 {
   switch (slot) {
     case "south":
-      return new THREE.Vector3(0, 1.35, 5.4);
+      return new THREE.Vector3(0, 1.35, 5.2);
     case "north":
-      return new THREE.Vector3(0, 1.45, -4.7);
+      return new THREE.Vector3(0, 1.55, -5.0);
     case "east":
-      return new THREE.Vector3(6.2, 1.45, -0.35);
+      return new THREE.Vector3(6.4, 1.55, -0.35);
     case "west":
-      return new THREE.Vector3(-6.2, 1.45, -0.35);
+      return new THREE.Vector3(-6.4, 1.55, -0.35);
   }
 }
 
-const STOCK_POS = new THREE.Vector3(-1.35, 0.14, -2.15);
-const DISCARD_POS = new THREE.Vector3(0.45, 0.14, -2.15);
-
-function computeCameraFraming(
-  aspect: number,
-  preset: RamiCameraPreset
-): { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number } {
-  const safeAspect = Math.max(0.42, Math.min(2.3, aspect));
-  const isPortrait = safeAspect < 0.85;
-
-  if (preset === "staredown") {
-    // Eye-level Moroccan café staredown: look directly across the tea & cards into opponents' eyes!
-    return {
-      pos: new THREE.Vector3(0, isPortrait ? 2.55 : 2.35, isPortrait ? 7.6 : 6.4),
-      lookAt: new THREE.Vector3(0, 1.48, -4.8),
-      fov: isPortrait ? 50 : 44,
-    };
-  }
-
-  if (preset === "top") {
-    const fov = isPortrait ? 48 : 42;
-    const halfV = THREE.MathUtils.degToRad(fov * 0.5);
-    const desiredHalfW = isPortrait ? 6.2 : 6.9;
-    const minDist = desiredHalfW / Math.max(0.18, Math.tan(halfV) * safeAspect);
-    const dist = THREE.MathUtils.clamp(Math.max(15.2, minDist), 13.5, 28);
-    return {
-      pos: new THREE.Vector3(0, dist, isPortrait ? 2.8 : 1.5),
-      lookAt: new THREE.Vector3(0, 0, isPortrait ? 1.45 : 0.25),
-      fov,
-    };
-  }
-
-  // Default "3d" first-person seated café view: shows full table, melds, tea service, AND seated opponents!
-  const fov = isPortrait ? 48 : 44;
-  const halfV = THREE.MathUtils.degToRad(fov * 0.5);
-  const desiredHalfW = isPortrait ? 5.9 : 7.1;
-  const minDist = desiredHalfW / Math.max(0.18, Math.tan(halfV) * safeAspect);
-  const dist = THREE.MathUtils.clamp(Math.max(13.2, minDist), 12.2, 24.5);
-
-  const lookAt = new THREE.Vector3(0, 0.3, isPortrait ? 0.95 : -0.35);
-  const polar = isPortrait ? 0.86 : 0.92; // Seated eye angle so opponents across the table are prominently visible!
-  const pos = new THREE.Vector3(
-    0,
-    Math.cos(polar) * dist + 1.15,
-    lookAt.z + Math.sin(polar) * dist
-  );
-
-  return { pos, lookAt, fov };
-}
+// Wide table surface sits flush at y = 0.0 (13 × 9)!
+const STOCK_POS = new THREE.Vector3(-1.35, 0.06, -2.25);
+const DISCARD_POS = new THREE.Vector3(0.45, 0.06, -2.25);
 
 /**
  * Playable 2D Moroccan Café Table Fallback (activates only if WebGL fails)
@@ -162,7 +132,7 @@ function Rami2DFallbackTable({
       className="w-full h-full flex flex-col items-center justify-center px-3 pt-16 pb-52 overflow-y-auto"
       style={{
         background:
-          "radial-gradient(circle at 50% 40%, #0f6e52 0%, #063b2b 62%, #1a1009 100%)",
+          "radial-gradient(circle at 50% 40%, #14438a 0%, #071b3d 62%, #13121c 100%)",
       }}
     >
       {/* Center Stock & Discard */}
@@ -202,7 +172,7 @@ function Rami2DFallbackTable({
               className="w-full h-full object-cover"
             />
           ) : (
-            <span className="text-[10px] text-emerald-100/70">الطابلة</span>
+            <span className="text-[10px] text-sky-100/70">الطابلة</span>
           )}
         </button>
       </div>
@@ -256,6 +226,7 @@ function Rami2DFallbackTable({
 export function RamiBoardCanvas({
   publicData,
   localSeatIndex,
+  localPlayerId,
   cameraPreset,
   canDrawStock,
   canDrawDiscard,
@@ -263,14 +234,20 @@ export function RamiBoardCanvas({
   onStockClick,
   onDiscardClick,
   onTableMeldClick,
+  onOpponentFaceTap,
 }: RamiBoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const bubbleAnchorRef = useRef<HTMLDivElement | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [activeBubble, setActiveBubble] = useState<ActiveSpeechBubble | null>(null);
 
-  // Latest props synced to animation loop via refs
+  const activeBubbleRef = useRef<ActiveSpeechBubble | null>(null);
+  activeBubbleRef.current = activeBubble;
+
   const propsRef = useRef({
     publicData,
     localSeatIndex,
+    localPlayerId,
     cameraPreset,
     canDrawStock,
     canDrawDiscard,
@@ -278,10 +255,12 @@ export function RamiBoardCanvas({
     onStockClick,
     onDiscardClick,
     onTableMeldClick,
+    onOpponentFaceTap,
   });
   propsRef.current = {
     publicData,
     localSeatIndex,
+    localPlayerId,
     cameraPreset,
     canDrawStock,
     canDrawDiscard,
@@ -289,21 +268,61 @@ export function RamiBoardCanvas({
     onStockClick,
     onDiscardClick,
     onTableMeldClick,
+    onOpponentFaceTap,
   };
 
-  // Dynamic 3D scene handles stored in refs so state updates sync cleanly without rebuilding WebGL
+  const bubbleSeqRef = useRef(0);
+  const showBubbleForOpponent = (
+    playerId: string,
+    speakerName: string,
+    speakerTitle: string,
+    text: string,
+    accent = "#fbbf24",
+    durationMs = 2700
+  ) => {
+    const id = ++bubbleSeqRef.current;
+    const bubble: ActiveSpeechBubble = {
+      id,
+      playerId,
+      speakerName,
+      speakerTitle,
+      text,
+      accent,
+      expiresAt: performance.now() + durationMs,
+    };
+    setActiveBubble(bubble);
+    window.setTimeout(() => {
+      setActiveBubble((cur) => (cur?.id === id ? null : cur));
+    }, durationMs);
+  };
+
+  const showBubbleRef = useRef(showBubbleForOpponent);
+  showBubbleRef.current = showBubbleForOpponent;
+
+  // Dynamic 3D scene imperative handle
   const sceneSyncRef = useRef<{
     syncBoard: (pub: RamiPublicViewData, seatIdx: number, highlightMelds: string[]) => void;
-    triggerShake: (amount: number) => void;
+    setCameraPreset: (preset: CafeCameraPreset) => void;
+    focusOnOpponent: (playerId: string, durationSec?: number) => void;
+    triggerImpact: (shakeAmp?: number, fovPunch?: number) => void;
+    rattleTea: (intensity?: number) => void;
+    triggerReaction: (playerId: string, reaction: CafeReactionKind, customText?: string) => void;
+    triggerReactionAll: (reaction: CafeReactionKind, excludePlayerId?: string) => void;
+    getPrimaryOpponentId: () => string | null;
     spawnShockwave: (pos: THREE.Vector3, colorHex: number) => void;
-    spawnFlight: (card: RamiCard | null, faceUp: boolean, start: THREE.Vector3, end: THREE.Vector3, delay?: number) => void;
-    triggerOpponentReaction: (kind: "shock" | "glare" | "amused" | "stare", excludeId?: string) => void;
+    spawnFlight: (
+      card: RamiCard | null,
+      faceUp: boolean,
+      start: THREE.Vector3,
+      end: THREE.Vector3,
+      delay?: number
+    ) => void;
   } | null>(null);
 
   const lastAnimMoveSeqRef = useRef<number>(0);
   const lastAnimEmoteSeqRef = useRef<number>(0);
 
-  // Build Three.js Moroccan Café Scene once
+  // Build Three.js Shared Moroccan Café Stage + First-Person POV Rig once
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -342,55 +361,30 @@ export function RamiBoardCanvas({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1b1008);
-    scene.fog = new THREE.FogExp2(0x1b1008, 0.022);
+    const camera = new THREE.PerspectiveCamera(46, initW / initH, 0.1, 90);
 
-    const envTex = createRamiCafeEnvMap(renderer);
-    scene.environment = envTex;
+    // 1. Flagship Shared Moroccan Café Stage (Royal Blue Zellige Wide Table + 6 Unique Characters + Rattling Tea + Arches + Fanous!)
+    const stage: MoroccanCafeStageHandle = createMoroccanCafeStage({
+      scene,
+      renderer,
+      theme: "royal_blue",
+      tableShape: "wide",
+      cardBackTexture: createRamiCardBackTexture(),
+      onTableSlamImpact: (_playerId, intensity) => {
+        rig.triggerImpact(0.24 * intensity, -4.5 * intensity);
+        ramiSound.playTableSlam();
+      },
+    });
 
-    const camera = new THREE.PerspectiveCamera(45, initW / initH, 0.1, 80);
-    const startFrame = computeCameraFraming(initW / initH, propsRef.current.cameraPreset);
-    camera.position.copy(startFrame.pos);
-    camera.fov = startFrame.fov;
-    camera.updateProjectionMatrix();
-    camera.lookAt(startFrame.lookAt);
+    // 2. True First-Person Seated Moroccan Café POV Camera Rig!
+    const rig = new CafePovCameraRig({
+      camera,
+      aspect: initW / initH,
+      initialPreset: propsRef.current.cameraPreset,
+      tableShape: "wide",
+    });
 
-    // Warm Moroccan café lighting rig
-    const hemiLight = new THREE.HemisphereLight(0xffe8b6, 0x26150b, 1.05);
-    scene.add(hemiLight);
-
-    const mainKey = new THREE.DirectionalLight(0xfff1d6, 1.35);
-    mainKey.position.set(4.5, 11.5, 5.5);
-    mainKey.castShadow = true;
-    mainKey.shadow.mapSize.set(1024, 1024);
-    mainKey.shadow.camera.near = 2;
-    mainKey.shadow.camera.far = 28;
-    const d = 10;
-    mainKey.shadow.camera.left = -d;
-    mainKey.shadow.camera.right = d;
-    mainKey.shadow.camera.top = d;
-    mainKey.shadow.camera.bottom = -d;
-    scene.add(mainKey);
-
-    const fillLight = new THREE.DirectionalLight(0x34d399, 0.35);
-    fillLight.position.set(-6, 5, -5);
-    scene.add(fillLight);
-
-    // Table, Backdrop, & Tea Service
-    const tableGroup = buildRamiCafeTable();
-    scene.add(tableGroup);
-
-    const backdrop = buildRamiCafeBackdrop();
-    scene.add(backdrop.group);
-
-    const teaService = buildRamiTeaService();
-    teaService.group.position.set(4.65, 0.02, -2.65);
-    scene.add(teaService.group);
-
-    // Dynamic groups
-    const opponentsGroup = new THREE.Group();
-    scene.add(opponentsGroup);
-
+    // 3. Rami 71 Table Piles, Melds, & Kinetic FX Groups
     const pilesGroup = new THREE.Group();
     scene.add(pilesGroup);
 
@@ -412,9 +406,9 @@ export function RamiBoardCanvas({
       opacity: 0,
       side: THREE.DoubleSide,
     });
-    const stockRing = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.84, 24), stockRingMat);
+    const stockRing = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 28), stockRingMat);
     stockRing.rotation.x = -Math.PI / 2;
-    stockRing.position.y = -0.1;
+    stockRing.position.y = -0.04;
     stockGroup.add(stockRing);
 
     const stockCardsGroup = new THREE.Group();
@@ -432,39 +426,62 @@ export function RamiBoardCanvas({
       opacity: 0,
       side: THREE.DoubleSide,
     });
-    const discardRing = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.84, 24), discardRingMat);
+    const discardRing = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 28), discardRingMat);
     discardRing.rotation.x = -Math.PI / 2;
-    discardRing.position.y = -0.1;
+    discardRing.position.y = -0.04;
     discardGroup.add(discardRing);
 
     const discardCardsGroup = new THREE.Group();
     discardGroup.add(discardCardsGroup);
 
-    // Tracked opponents map & animations
-    const opponentHandles = new Map<string, CafeOpponentAvatarHandle>();
     const flights: FlyingCardAnim[] = [];
     const shockwaves: ShockwaveRing[] = [];
-    let shakeIntensity = 0;
+    const gazeTargetTable = new THREE.Vector3(0, 0.25, -0.35);
 
-    // Smooth camera state
-    const curCamPos = startFrame.pos.clone();
-    const curLookAt = startFrame.lookAt.clone();
-    let curFov = startFrame.fov;
-
-    // Interactive click raycaster
+    // Interactive 1-Finger Drag Look-Around + Micro-Parallax + Direct Face/Card Raycasting
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
+    let isPointerDown = false;
     let downX = 0;
     let downY = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let totalDragDist = 0;
 
     const handlePointerDown = (e: PointerEvent) => {
+      isPointerDown = true;
       downX = e.clientX;
       downY = e.clientY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      totalDragDist = 0;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+        rig.setPointerNormalized(nx, ny);
+      }
+
+      if (!isPointerDown) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      totalDragDist += Math.hypot(dx, dy);
+
+      if (totalDragDist > 6) {
+        rig.applyDragDelta(dx, dy);
+      }
     };
 
     const handlePointerUp = (e: PointerEvent) => {
-      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (dist > 14) return;
+      const wasClick = isPointerDown && totalDragDist < 12 && Math.hypot(e.clientX - downX, e.clientY - downY) < 14;
+      isPointerDown = false;
+      if (!wasClick) return;
+
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -472,11 +489,44 @@ export function RamiBoardCanvas({
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
 
-      const hits = raycaster.intersectObjects(
+      // 1. Check Direct Tap on ANY Opponent's 3D Face first -> Interactive Staredown!
+      const faceHits = raycaster.intersectObjects(stage.getOpponentHitboxes(), true);
+      if (faceHits.length > 0) {
+        const hitInfo = stage.findOpponentFromHit(faceHits[0].object);
+        if (hitInfo) {
+          const reactionRes = stage.triggerReaction(hitInfo.playerId, "STAREDOWN");
+          rig.focusOnOpponent(hitInfo.playerId, 1.95);
+          rig.triggerImpact(0.09, -2.5);
+          ramiSound.playStaredownSting();
+          const pName =
+            propsRef.current.publicData.players[hitInfo.playerId]?.name ??
+            reactionRes?.archetype.nameAr ??
+            "الخصم";
+          if (reactionRes) {
+            showBubbleRef.current(
+              hitInfo.playerId,
+              pName,
+              reactionRes.archetype.titleAr,
+              reactionRes.text,
+              "#fbbf24",
+              2800
+            );
+            propsRef.current.onOpponentFaceTap?.(
+              hitInfo.playerId,
+              reactionRes.archetype.titleAr,
+              reactionRes.text
+            );
+          }
+          return;
+        }
+      }
+
+      // 2. Check Stock / Discard / Table Melds!
+      const tableHits = raycaster.intersectObjects(
         [stockGroup, discardGroup, meldsGroup],
         true
       );
-      for (const hit of hits) {
+      for (const hit of tableHits) {
         let obj: THREE.Object3D | null = hit.object;
         while (obj) {
           if (obj.userData?.hitKind === "stock") {
@@ -500,10 +550,16 @@ export function RamiBoardCanvas({
       }
     };
 
-    renderer.domElement.addEventListener("pointerdown", handlePointerDown);
-    renderer.domElement.addEventListener("pointerup", handlePointerUp);
+    const handlePointerCancel = () => {
+      isPointerDown = false;
+    };
 
-    // Sync function that reconciles opponents, stock/discard stacks, and 3D table melds
+    renderer.domElement.addEventListener("pointerdown", handlePointerDown);
+    renderer.domElement.addEventListener("pointermove", handlePointerMove);
+    renderer.domElement.addEventListener("pointerup", handlePointerUp);
+    renderer.domElement.addEventListener("pointercancel", handlePointerCancel);
+
+    // Helper: sync opponents + cards + melds cleanly
     const syncBoard = (
       pub: RamiPublicViewData,
       seatIdx: number,
@@ -511,41 +567,26 @@ export function RamiBoardCanvas({
     ) => {
       const totalSeats = pub.turnOrder.length;
 
-      // 1. Reconcile Seated Moroccan Café Opponents
-      const activeOppIds = new Set<string>();
-      let styleCounter = 0;
+      // 1. Sync Unique 3D Moroccan Café Characters via Shared Stage!
+      const opponentConfigs: CafeOpponentConfig[] = [];
       for (const pid of pub.turnOrder) {
         const p = pub.players[pid];
         if (!p) continue;
         const slot = getRelativeSeatSlot(p.seatIndex, seatIdx, totalSeats);
-        if (slot === "south") continue; // Local player sits in first-person!
-        activeOppIds.add(pid);
-
-        let handle = opponentHandles.get(pid);
-        if (!handle || handle.seatSlot !== slot) {
-          if (handle) {
-            opponentsGroup.remove(handle.group);
-            disposeRamiObjectTree(handle.group);
-          }
-          handle = buildCafeOpponentAvatar(pid, slot, styleCounter);
-          opponentsGroup.add(handle.group);
-          opponentHandles.set(pid, handle);
-        }
-        styleCounter++;
-        handle.setHandCount(p.handCount);
-        handle.setActiveTurn(pub.phase === "PLAYING" && pub.activePlayerId === pid);
-        handle.setOpened(p.hasOpened);
+        if (slot === "south") continue;
+        opponentConfigs.push({
+          playerId: pid,
+          name: p.name,
+          seatIndex: p.seatIndex,
+          slot,
+          cardCount: p.handCount,
+          teamColor: p.colorHex,
+          isActiveTurn: pub.phase === "PLAYING" && pub.activePlayerId === pid,
+        });
       }
+      stage.syncOpponents(opponentConfigs);
 
-      for (const [id, handle] of Array.from(opponentHandles.entries())) {
-        if (!activeOppIds.has(id)) {
-          opponentsGroup.remove(handle.group);
-          disposeRamiObjectTree(handle.group);
-          opponentHandles.delete(id);
-        }
-      }
-
-      // 2. Rebuild Stock Pile visual stack
+      // 2. Rebuild Stock Pile visual stack (disposing only temporary BoxGeometries, never cached textures!)
       while (stockCardsGroup.children.length > 0) {
         const child = stockCardsGroup.children[0];
         stockCardsGroup.remove(child);
@@ -554,7 +595,7 @@ export function RamiBoardCanvas({
       const stackLayers = Math.min(8, Math.max(0, Math.ceil(pub.stockCount / 7)));
       for (let i = 0; i < stackLayers; i++) {
         const cm = buildRamiCardMesh(null, false, 1.05);
-        cm.group.position.set(0, i * 0.032, 0);
+        cm.group.position.set(0, i * 0.03, 0);
         cm.group.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.025;
         stockCardsGroup.add(cm.group);
       }
@@ -569,12 +610,12 @@ export function RamiBoardCanvas({
         const underCount = Math.min(3, Math.max(0, pub.discardCount - 1));
         for (let i = 0; i < underCount; i++) {
           const under = buildRamiCardMesh(null, false, 1.05);
-          under.group.position.set(0, i * 0.024, 0);
+          under.group.position.set(0, i * 0.022, 0);
           under.group.rotation.y = (i - 1) * 0.09;
           discardCardsGroup.add(under.group);
         }
         const topMesh = buildRamiCardMesh(pub.topDiscard, true, 1.05);
-        topMesh.group.position.set(0, underCount * 0.024 + 0.02, 0);
+        topMesh.group.position.set(0, underCount * 0.022 + 0.02, 0);
         topMesh.group.rotation.y = 0.06;
         if (propsRef.current.canDrawDiscard) {
           topMesh.setHighlight("emerald");
@@ -582,7 +623,7 @@ export function RamiBoardCanvas({
         discardCardsGroup.add(topMesh.group);
       }
 
-      // 4. Rebuild 3D Table Melds cleanly across the felt surface
+      // 4. Rebuild 3D Table Melds cleanly across the Royal Blue Zellige table
       while (meldsGroup.children.length > 0) {
         const child = meldsGroup.children[0];
         meldsGroup.remove(child);
@@ -591,28 +632,28 @@ export function RamiBoardCanvas({
 
       const melds: RamiTableMeld[] = pub.tableMelds ?? [];
       const cols = melds.length <= 4 ? 2 : melds.length <= 9 ? 3 : 4;
-      const cellW = cols === 2 ? 4.4 : cols === 3 ? 3.5 : 2.7;
-      const rowSpacing = melds.length > 6 ? 1.38 : 1.55;
+      const cellW = cols === 2 ? 4.4 : cols === 3 ? 3.5 : 2.75;
+      const rowSpacing = melds.length > 6 ? 1.35 : 1.52;
       const startZ = -0.35;
 
       melds.forEach((meld, mIdx) => {
         const row = Math.floor(mIdx / cols);
         const col = mIdx % cols;
         const rowCount = Math.min(cols, melds.length - row * cols);
-        const rowOffsetX = ((rowCount - 1) * cellW) * 0.5;
+        const rowOffsetX = (rowCount - 1) * cellW * 0.5;
 
         const meldContainer = new THREE.Group();
         meldContainer.position.set(
           col * cellW - rowOffsetX,
-          0.08,
+          0.04,
           startZ + row * rowSpacing
         );
         meldContainer.userData = { hitKind: "meld", meldId: meld.id };
 
         const isHighlighted = highlightMelds.includes(meld.id);
         const slotCount = meld.slots.length;
-        const cardScale = slotCount >= 7 ? 0.68 : slotCount >= 5 ? 0.76 : 0.84;
-        const stepX = Math.min(0.42 * cardScale, 2.2 / Math.max(1, slotCount));
+        const cardScale = slotCount >= 7 ? 0.68 : slotCount >= 5 ? 0.76 : 0.86;
+        const stepX = Math.min(0.44 * cardScale, 2.25 / Math.max(1, slotCount));
         const totalSpan = (slotCount - 1) * stepX;
 
         meld.slots.forEach((slot, sIdx) => {
@@ -648,7 +689,7 @@ export function RamiBoardCanvas({
         handle,
         startPos: start.clone(),
         endPos: end.clone(),
-        peakY: 2.2,
+        peakY: 2.15,
         startRotY: (Math.random() - 0.5) * 0.5,
         endRotY: (Math.random() - 0.5) * 0.12,
         age: 0,
@@ -661,37 +702,72 @@ export function RamiBoardCanvas({
       const mat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.65, 36), mat);
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.68, 36), mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(pos.x, 0.14, pos.z);
+      mesh.position.set(pos.x, 0.08, pos.z);
       fxGroup.add(mesh);
       shockwaves.push({ mesh, age: 0, duration: 0.85 });
     };
 
-    const triggerShake = (amount: number) => {
-      shakeIntensity = Math.max(shakeIntensity, amount);
+    const getPrimaryOpponentId = (): string | null => {
+      const opps = stage.getAllOpponents();
+      if (opps.length === 0) return null;
+      const pub = propsRef.current.publicData;
+      const seatIdx = propsRef.current.localSeatIndex;
+      const total = pub.turnOrder.length;
+      const north = opps.find((o) => {
+        const p = pub.players[o.playerId];
+        return p && getRelativeSeatSlot(p.seatIndex, seatIdx, total) === "north";
+      });
+      return (north ?? opps[0]).playerId;
     };
 
-    const triggerOpponentReaction = (
-      kind: "shock" | "glare" | "amused" | "stare",
-      excludeId?: string
+    const triggerReactionWithBubble = (
+      playerId: string,
+      reaction: CafeReactionKind,
+      customText?: string
     ) => {
-      for (const [pid, handle] of opponentHandles.entries()) {
-        if (excludeId && pid === excludeId) continue;
-        handle.triggerReaction(kind, kind === "shock" ? 3.2 : 2.5);
+      const res = stage.triggerReaction(playerId, reaction, customText);
+      if (res) {
+        const pName =
+          propsRef.current.publicData.players[playerId]?.name ?? res.archetype.nameAr;
+        const accent =
+          reaction === "SHOCK"
+            ? "#f87171"
+            : reaction === "CELEBRATE" || reaction === "SMUG"
+              ? "#34d399"
+              : reaction === "NERVOUS"
+                ? "#38bdf8"
+                : "#fbbf24";
+        showBubbleRef.current(
+          playerId,
+          pName,
+          res.archetype.titleAr,
+          res.text,
+          accent,
+          2600
+        );
       }
     };
 
     sceneSyncRef.current = {
       syncBoard,
-      triggerShake,
+      setCameraPreset: (preset) => rig.setPreset(preset),
+      focusOnOpponent: (playerId, durationSec = 1.85) =>
+        rig.focusOnOpponent(playerId, durationSec),
+      triggerImpact: (shakeAmp = 0.22, fovPunch = -4.5) =>
+        rig.triggerImpact(shakeAmp, fovPunch),
+      rattleTea: (intensity = 1.0) => stage.rattleTeaService(intensity),
+      triggerReaction: triggerReactionWithBubble,
+      triggerReactionAll: (reaction, excludePlayerId) =>
+        stage.triggerReactionAll(reaction, excludePlayerId),
+      getPrimaryOpponentId,
       spawnShockwave,
       spawnFlight,
-      triggerOpponentReaction,
     };
 
     // Initial sync
@@ -701,11 +777,11 @@ export function RamiBoardCanvas({
       propsRef.current.highlightedMeldIds
     );
 
-    // ResizeObserver for crisp responsive viewport on mobile & desktop
+    // ResizeObserver for crisp responsive framing on portrait mobile & desktop
     const handleResize = () => {
       const w = Math.max(320, container.clientWidth || window.innerWidth);
       const h = Math.max(320, container.clientHeight || window.innerHeight);
-      camera.aspect = w / h;
+      rig.setAspect(w / h);
       renderer.setSize(w, h, false);
     };
 
@@ -713,11 +789,10 @@ export function RamiBoardCanvas({
     ro.observe(container);
     window.addEventListener("resize", handleResize);
 
-    // Animation loop
+    // Main Render & Animation Loop
     let rafId = 0;
     let lastTime = performance.now();
     const clockStart = lastTime;
-    const lookTargetTable = new THREE.Vector3(0, 0.35, 0.15);
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
@@ -726,49 +801,24 @@ export function RamiBoardCanvas({
       const elapsed = (now - clockStart) / 1000;
 
       const curProps = propsRef.current;
-      const w = Math.max(320, container.clientWidth || window.innerWidth);
-      const h = Math.max(320, container.clientHeight || window.innerHeight);
-      const targetFrame = computeCameraFraming(w / h, curProps.cameraPreset);
 
-      const camSmooth = 1 - Math.exp(-dt * 5.8);
-      curCamPos.lerp(targetFrame.pos, camSmooth);
-      curLookAt.lerp(targetFrame.lookAt, camSmooth);
-      curFov += (targetFrame.fov - curFov) * camSmooth;
+      // 1. Update First-Person POV Camera Rig
+      rig.update(dt, elapsed, stage);
 
-      // Apply micro camera shake on Tahbita 71 / Rami!
-      let sx = 0;
-      let sy = 0;
-      if (shakeIntensity > 0.001) {
-        sx = (Math.random() - 0.5) * shakeIntensity;
-        sy = (Math.random() - 0.5) * shakeIntensity;
-        shakeIntensity *= Math.exp(-dt * 6.5);
-      }
+      // 2. Update Shared Moroccan Café Stage (6 unique characters, eye-tracking, hat-pop physics, rattling tea, swaying Fanous, motes!)
+      const gaze =
+        curProps.cameraPreset === "staredown" ? camera.position : gazeTargetTable;
+      stage.update(dt, elapsed, camera, gaze);
 
-      camera.position.set(curCamPos.x + sx, curCamPos.y + sy, curCamPos.z);
-      camera.fov = curFov;
-      camera.updateProjectionMatrix();
-      camera.lookAt(curLookAt);
-
-      // Update Moroccan café tea steam & Fanous lanterns
-      teaService.update(elapsed);
-      backdrop.update(elapsed);
-
-      // Pulse interactive Stock & Discard highlights when it's your draw step
+      // 3. Pulse Stock & Discard highlights when it's your draw step
       stockRingMat.opacity = curProps.canDrawStock
-        ? 0.52 + Math.sin(elapsed * 5.4) * 0.25
+        ? 0.56 + Math.sin(elapsed * 5.4) * 0.25
         : 0;
       discardRingMat.opacity = curProps.canDrawDiscard
-        ? 0.58 + Math.sin(elapsed * 5.4 + 1.2) * 0.26
+        ? 0.62 + Math.sin(elapsed * 5.4 + 1.2) * 0.26
         : 0;
 
-      // Update seated Moroccan café opponents (eye-tracking locks onto camera in Staredown POV!)
-      const isStaredown = curProps.cameraPreset === "staredown";
-      const gazeTarget = isStaredown ? camera.position : lookTargetTable;
-      for (const handle of opponentHandles.values()) {
-        handle.update(elapsed, dt, gazeTarget, isStaredown);
-      }
-
-      // Update parabolic card flights
+      // 4. Update parabolic card flights
       for (let i = flights.length - 1; i >= 0; i--) {
         const f = flights[i];
         f.age += dt;
@@ -785,12 +835,12 @@ export function RamiBoardCanvas({
         }
       }
 
-      // Update golden shockwave rings
+      // 5. Update golden/emerald shockwave rings
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const sw = shockwaves[i];
         sw.age += dt;
         const t = Math.min(1, sw.age / sw.duration);
-        const sc = 1 + t * 9.5;
+        const sc = 1 + t * 9.8;
         sw.mesh.scale.set(sc, sc, 1);
         (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.85;
         if (t >= 1) {
@@ -798,6 +848,26 @@ export function RamiBoardCanvas({
           sw.mesh.geometry.dispose();
           (sw.mesh.material as THREE.Material).dispose();
           shockwaves.splice(i, 1);
+        }
+      }
+
+      // 6. Live-project Floating Comic Darija Speech Bubble over opponent's 3D head!
+      const bubble = activeBubbleRef.current;
+      const bubbleEl = bubbleAnchorRef.current;
+      if (bubble && bubbleEl) {
+        const w = Math.max(320, container.clientWidth || window.innerWidth);
+        const h = Math.max(320, container.clientHeight || window.innerHeight);
+        const projected = stage.projectHeadToScreen(bubble.playerId, camera, w, h);
+        if (projected && projected.visible) {
+          const clampedX = THREE.MathUtils.clamp(projected.x, 96, w - 96);
+          const clampedY = THREE.MathUtils.clamp(projected.y - 26, 78, h - 220);
+          bubbleEl.style.left = `${clampedX}px`;
+          bubbleEl.style.top = `${clampedY}px`;
+          bubbleEl.style.opacity = "1";
+        } else {
+          bubbleEl.style.left = "50%";
+          bubbleEl.style.top = "105px";
+          bubbleEl.style.opacity = "1";
         }
       }
 
@@ -811,23 +881,41 @@ export function RamiBoardCanvas({
       ro.disconnect();
       window.removeEventListener("resize", handleResize);
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
+      renderer.domElement.removeEventListener("pointermove", handlePointerMove);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
+      renderer.domElement.removeEventListener("pointercancel", handlePointerCancel);
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       sceneSyncRef.current = null;
-      disposeRamiObjectTree(scene);
-      envTex.dispose();
+      disposeRamiObjectTree(pilesGroup);
+      disposeRamiObjectTree(meldsGroup);
+      disposeRamiObjectTree(fxGroup);
+      stage.dispose();
       renderer.dispose();
     };
   }, []);
 
-  // Re-sync 3D board & trigger animations whenever publicData / highlights change
+  // Sync camera preset changes cleanly into CafePovCameraRig
+  useEffect(() => {
+    const sync = sceneSyncRef.current;
+    if (!sync) return;
+    sync.setCameraPreset(cameraPreset);
+    if (cameraPreset === "staredown") {
+      const targetId = sync.getPrimaryOpponentId();
+      if (targetId) {
+        sync.triggerReaction(targetId, "STAREDOWN");
+        ramiSound.playStaredownSting();
+      }
+    }
+  }, [cameraPreset]);
+
+  // Re-sync 3D board & fire comedy reactions on gameplay moves & café emotes!
   useEffect(() => {
     const sync = sceneSyncRef.current;
     if (!sync) return;
 
     sync.syncBoard(publicData, localSeatIndex, highlightedMeldIds);
 
-    // Animate newly recorded moves!
+    // 1. Gameplay move animations & comedy character reactions
     const move = publicData.lastMove;
     if (move && move.seq > lastAnimMoveSeqRef.current) {
       lastAnimMoveSeqRef.current = move.seq;
@@ -836,6 +924,7 @@ export function RamiBoardCanvas({
         ? getRelativeSeatSlot(actor.seatIndex, localSeatIndex, publicData.turnOrder.length)
         : "south";
       const seatPos = getSeatLaunchPos(slot);
+      const primaryOpp = sync.getPrimaryOpponentId();
 
       if (move.kind === "DRAW_STOCK") {
         sync.spawnFlight(null, false, STOCK_POS, seatPos);
@@ -843,6 +932,13 @@ export function RamiBoardCanvas({
         sync.spawnFlight(move.cards[0] ?? null, true, DISCARD_POS, seatPos);
       } else if (move.kind === "DISCARD") {
         sync.spawnFlight(move.cards[0] ?? null, true, seatPos, DISCARD_POS);
+        // Tension! If anyone drops to <= 2 cards left, opponents get NERVOUS with sweat drops!
+        if (actor && actor.handCount <= 2 && actor.handCount > 0) {
+          sync.triggerReactionAll("NERVOUS", move.actorId);
+          if (primaryOpp && primaryOpp !== move.actorId) {
+            sync.triggerReaction(primaryOpp, "NERVOUS");
+          }
+        }
       } else if (move.kind === "OPEN_MELDS") {
         const cards = move.cards.slice(0, 6);
         cards.forEach((c, idx) => {
@@ -854,42 +950,113 @@ export function RamiBoardCanvas({
             idx * 0.055
           );
         });
-        sync.spawnShockwave(new THREE.Vector3(0, 0.14, 0.2), 0xfbbf24);
-        sync.triggerShake(0.32);
-        sync.triggerOpponentReaction("shock", move.actorId);
-      } else if (move.kind === "LAY_MELD" || move.kind === "LAY_OFF" || move.kind === "JOKER_SWAP") {
-        sync.spawnFlight(
-          move.cards[0] ?? null,
-          true,
-          seatPos,
-          new THREE.Vector3(0, 0.25, 0.4)
-        );
-        sync.spawnShockwave(new THREE.Vector3(0, 0.14, 0.4), 0x34d399);
-        if (move.kind === "JOKER_SWAP") {
-          sync.triggerOpponentReaction("shock", move.actorId);
+        sync.spawnShockwave(new THREE.Vector3(0, 0.08, 0.2), 0xfbbf24);
+        sync.rattleTea(1.15);
+        sync.triggerImpact(0.34, -5.8);
+        ramiSound.playHatPopBoing();
+
+        // Actor slams table / smugs; ALL other opponents SHOCK with flying hats & glasses!
+        if (move.actorId !== localPlayerId) {
+          sync.triggerReaction(move.actorId, "TABLE_SLAM");
+          sync.triggerReactionAll("SHOCK", move.actorId);
+          sync.focusOnOpponent(move.actorId, 1.65);
+        } else {
+          sync.triggerReactionAll("SHOCK");
+          if (primaryOpp) {
+            sync.triggerReaction(primaryOpp, "SHOCK");
+            sync.focusOnOpponent(primaryOpp, 1.55);
+          }
+        }
+      } else if (move.kind === "JOKER_SWAP") {
+        sync.spawnFlight(move.cards[0] ?? null, true, seatPos, new THREE.Vector3(0, 0.25, 0.35));
+        sync.spawnShockwave(new THREE.Vector3(0, 0.08, 0.35), 0xa855f7);
+        sync.rattleTea(0.8);
+        sync.triggerImpact(0.24, -4.2);
+        ramiSound.playHatPopBoing();
+
+        if (move.actorId !== localPlayerId) {
+          sync.triggerReaction(move.actorId, "SMUG");
+        } else if (primaryOpp) {
+          sync.triggerReaction(primaryOpp, "SHOCK");
+          sync.focusOnOpponent(primaryOpp, 1.45);
+        }
+      } else if (move.kind === "LAY_MELD" || move.kind === "LAY_OFF") {
+        sync.spawnFlight(move.cards[0] ?? null, true, seatPos, new THREE.Vector3(0, 0.25, 0.4));
+        sync.spawnShockwave(new THREE.Vector3(0, 0.08, 0.4), 0x34d399);
+        sync.triggerImpact(0.14, -2.5);
+        if (move.actorId !== localPlayerId) {
+          sync.triggerReaction(move.actorId, "SMUG");
+        } else if (actor && actor.handCount <= 2 && primaryOpp) {
+          sync.triggerReaction(primaryOpp, "NERVOUS");
         }
       } else if (move.kind === "RAMI" || move.kind === "RAMI_SEC") {
-        sync.spawnShockwave(new THREE.Vector3(0, 0.14, 0), 0xf59e0b);
-        sync.triggerShake(0.45);
-        sync.triggerOpponentReaction("shock", move.actorId);
+        sync.spawnShockwave(new THREE.Vector3(0, 0.08, 0), 0xf59e0b);
+        sync.rattleTea(1.3);
+        sync.triggerImpact(0.46, -7.0);
+        ramiSound.playHatPopBoing();
+        if (move.actorId !== localPlayerId) {
+          sync.triggerReaction(move.actorId, "CELEBRATE");
+          sync.triggerReactionAll("SHOCK", move.actorId);
+          sync.focusOnOpponent(move.actorId, 2.2);
+        } else {
+          sync.triggerReactionAll("SHOCK");
+          if (primaryOpp) {
+            sync.triggerReaction(primaryOpp, "SHOCK");
+          }
+        }
       }
     }
 
-    // Animate opponent eye-contact reactions to Moroccan café emotes!
+    // 2. Interactive Moroccan Café Emote Buttons -> Instant Physical 3D Stage Comedy!
     const emoteEv = publicData.lastEmote;
     if (emoteEv && emoteEv.seq > lastAnimEmoteSeqRef.current) {
       lastAnimEmoteSeqRef.current = emoteEv.seq;
-      const reaction =
-        emoteEv.emote === "🤨"
-          ? "stare"
-          : emoteEv.emote === "😈"
-            ? "glare"
-            : emoteEv.emote === "🔥"
-              ? "shock"
-              : "amused";
-      sync.triggerOpponentReaction(reaction, emoteEv.actorId);
+      const targetOpp =
+        emoteEv.actorId !== localPlayerId
+          ? emoteEv.actorId
+          : sync.getPrimaryOpponentId();
+
+      if (emoteEv.emote === "🤨") {
+        // Staredown!
+        if (targetOpp) {
+          sync.triggerReaction(targetOpp, "STAREDOWN");
+          sync.focusOnOpponent(targetOpp, 1.85);
+          ramiSound.playStaredownSting();
+        }
+      } else if (emoteEv.emote === "🫖") {
+        // Sip Atay!
+        sync.rattleTea(0.45);
+        ramiSound.playSipAtay();
+        if (targetOpp) {
+          sync.triggerReaction(targetOpp, "SIP_ATAY");
+        }
+      } else if (emoteEv.emote === "🔥") {
+        // Table Slam!
+        sync.rattleTea(1.15);
+        sync.triggerImpact(0.32, -5.2);
+        ramiSound.playTableSlam();
+        if (targetOpp) {
+          sync.triggerReaction(targetOpp, "SHOCK");
+          sync.triggerReactionAll("SHOCK", emoteEv.actorId);
+          sync.focusOnOpponent(targetOpp, 1.5);
+        }
+      } else if (emoteEv.emote === "😈") {
+        // Nari! Cheeky taunt -> opponents get nervous/glare!
+        sync.triggerImpact(0.16, -3.2);
+        ramiSound.playEmoteClink();
+        if (targetOpp) {
+          sync.triggerReaction(targetOpp, "NERVOUS");
+        }
+      }
     }
-  }, [publicData, localSeatIndex, highlightedMeldIds, canDrawStock, canDrawDiscard]);
+  }, [
+    publicData,
+    localSeatIndex,
+    localPlayerId,
+    highlightedMeldIds,
+    canDrawStock,
+    canDrawDiscard,
+  ]);
 
   if (webglFailed) {
     return (
@@ -906,10 +1073,50 @@ export function RamiBoardCanvas({
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="rami-canvas-layer"
-      aria-label="طابلة رامي 71 المغربي ثلاثية الأبعاد"
-    />
+    <div className="rami-canvas-layer">
+      <div
+        ref={containerRef}
+        className="w-full h-full"
+        aria-label="طابلة رامي 71 المغربي ثلاثية الأبعاد"
+      />
+
+      {/* Dramatic Staredown Vignette Overlay */}
+      {cameraPreset === "staredown" && (
+        <div className="rami-staredown-vignette pointer-events-none absolute inset-0 z-10" />
+      )}
+
+      {/* Floating Comic Darija Speech Bubble Projected Directly Over 3D Opponent Head! */}
+      {activeBubble && (
+        <div
+          ref={bubbleAnchorRef}
+          key={activeBubble.id}
+          dir="rtl"
+          className="rami-speech-bubble pointer-events-none fixed z-30 max-w-[215px] sm:max-w-[260px]"
+          style={{ left: "50%", top: "105px", opacity: 0 }}
+        >
+          <div
+            className="relative rounded-2xl bg-[#fffef6] text-slate-900 px-3 py-2 shadow-2xl border-2"
+            style={{ borderColor: activeBubble.accent }}
+          >
+            <div className="flex items-center gap-1.5 mb-0.5">
+              <span className="text-[11px] font-black text-amber-800">
+                {activeBubble.speakerName}
+              </span>
+              <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900 font-bold">
+                {activeBubble.speakerTitle}
+              </span>
+            </div>
+            <p className="text-xs sm:text-[13px] font-extrabold leading-snug text-slate-900">
+              {activeBubble.text}
+            </p>
+            {/* Comic speech bubble pointer tail */}
+            <div
+              className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rotate-45 bg-[#fffef6] border-r-2 border-b-2"
+              style={{ borderColor: activeBubble.accent }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

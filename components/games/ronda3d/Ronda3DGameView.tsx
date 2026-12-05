@@ -30,11 +30,11 @@ import {
   RondaTeamId,
   TEAM_PALETTE,
 } from "@/games/ronda3d/types";
-import { type CafeEmoteKind } from "./cafeCharacters";
 import { getCartaCardDataUrl } from "./cartaArt";
 import { rondaSound } from "./soundFx";
 import {
   RondaBoardCanvas,
+  type RondaCafeEmoteKind,
   type RondaCameraPreset,
 } from "./RondaBoardCanvas";
 import "./rondaHud.css";
@@ -53,43 +53,22 @@ export interface Ronda3DGameViewProps {
 }
 
 const CAMERA_LABELS: Record<RondaCameraPreset, string> = {
-  table: "الطابلة 3D",
-  eyes: "👀 شوف فـ الخصوم",
-  overhead: "🔝 من الفوق",
+  pov: "🪑 منظور الجلسة",
+  staredown: "👀 شوف فـ عينيه",
+  table: "🃏 الطابلة",
 };
 
-const CAMERA_ORDER: RondaCameraPreset[] = ["table", "eyes", "overhead"];
+const CAMERA_ORDER: RondaCameraPreset[] = ["pov", "staredown", "table"];
 
 const CAFE_EMOTES: ReadonlyArray<{
-  kind: CafeEmoteKind;
+  kind: RondaCafeEmoteKind;
   emoji: string;
-  banterAr: string;
-  replyAr: string;
+  labelAr: string;
 }> = [
-  {
-    kind: "STARE",
-    emoji: "🤨",
-    banterAr: "شكون عندو الروندا؟ 🤨",
-    replyAr: "عيني فـ عينيك... ما غتغلبنيش! 🤨",
-  },
-  {
-    kind: "SMIRK",
-    emoji: "😈",
-    banterAr: "رد بالك من الإيستي! 😈",
-    replyAr: "يا لطيف! شنو مخبي فيدك؟ 👀",
-  },
-  {
-    kind: "TEA",
-    emoji: "🫖",
-    banterAr: "بصحة أتاي مشحر 🫖",
-    replyAr: "بالصحة والراحة يا المعلم! 🫖✨",
-  },
-  {
-    kind: "FIRE",
-    emoji: "🔥",
-    banterAr: "الطابلة شاعلة اليوم! 🔥",
-    replyAr: "واخا عليك، جايك الدوبل إيستي! 🔥",
-  },
+  { kind: "STARE", emoji: "🤨", labelAr: "شوف فيه" },
+  { kind: "TEA", emoji: "🫖", labelAr: "شرب أتاي" },
+  { kind: "SLAM", emoji: "💥", labelAr: "ضرب الطابلة" },
+  { kind: "NAR", emoji: "😈", labelAr: "ناري!" },
 ];
 
 function shortName(name: string, maxLen = 11): string {
@@ -111,7 +90,7 @@ export function Ronda3DGameView({
 
   const [mounted, setMounted] = useState(false);
   const [isImmersive, setIsImmersive] = useState(true);
-  const [cameraPreset, setCameraPreset] = useState<RondaCameraPreset>("table");
+  const [cameraPreset, setCameraPreset] = useState<RondaCameraPreset>("pov");
   const [isMuted, setIsMuted] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [guideChipDismissed, setGuideChipDismissed] = useState(false);
@@ -120,12 +99,7 @@ export function Ronda3DGameView({
   const [activeCallout, setActiveCallout] = useState<RondaCalloutBanner | null>(null);
   const [emoteEvent, setEmoteEvent] = useState<{
     seq: number;
-    kind: CafeEmoteKind;
-  } | null>(null);
-  const [banterBubble, setBanterBubble] = useState<{
-    seq: number;
-    speaker: string;
-    text: string;
+    kind: RondaCafeEmoteKind;
   } | null>(null);
 
   const lastPlaySeqRef = useRef<number>(0);
@@ -349,49 +323,15 @@ export function Ronda3DGameView({
 
   const toggleStaredownView = useCallback(() => {
     rondaSound.playCardFlick();
-    setCameraPreset((prev) => {
-      const next: RondaCameraPreset = prev === "eyes" ? "table" : "eyes";
-      if (next === "eyes") {
-        const seq = Date.now();
-        setEmoteEvent({ seq, kind: "STARE" });
-        setBanterBubble({
-          seq,
-          speaker: "خصمك",
-          text: "شكون عندو الروندا؟ عيني فـ عينيك! 🤨",
-        });
-      }
-      return next;
-    });
+    setCameraPreset((prev) => (prev === "staredown" ? "pov" : "staredown"));
   }, []);
 
-  const triggerCafeEmote = useCallback(
-    (kind: CafeEmoteKind) => {
+  const triggerCafeEmote = useCallback((kind: RondaCafeEmoteKind) => {
+    if (kind !== "SLAM") {
       rondaSound.playCardFlick();
-      const spec = CAFE_EMOTES.find((e) => e.kind === kind) ?? CAFE_EMOTES[0];
-      const seq = Date.now();
-      setEmoteEvent({ seq, kind });
-      const rival = pub
-        ? pub.turnOrder
-            .map((id) => pub.players[id])
-            .find((p) => p && p.id !== localPlayerId)
-        : undefined;
-      setBanterBubble({
-        seq,
-        speaker: rival?.name ?? "المعلّم",
-        text: spec.replyAr,
-      });
-    },
-    [pub, localPlayerId]
-  );
-
-  // Auto-hide Darija café banter bubble after 2.6s
-  useEffect(() => {
-    if (!banterBubble) return;
-    const t = window.setTimeout(() => {
-      setBanterBubble((prev) => (prev?.seq === banterBubble.seq ? null : prev));
-    }, 2600);
-    return () => window.clearTimeout(t);
-  }, [banterBubble]);
+    }
+    setEmoteEvent({ seq: Date.now(), kind });
+  }, []);
 
   const toggleMute = useCallback(() => {
     const nextMuted = rondaSound.toggleMute();
@@ -457,8 +397,8 @@ export function Ronda3DGameView({
         )}
       </div>
 
-      {/* Subtle Cinema Vignette during First-Person Staredown POV ("👀 شوف فـ الخصوم") */}
-      {cameraPreset === "eyes" && (
+      {/* Subtle Cinema Vignette during First-Person Staredown POV ("👀 شوف فـ عينيه") */}
+      {cameraPreset === "staredown" && (
         <div
           className="pointer-events-none absolute inset-0 z-10 transition-opacity duration-300"
           style={{
@@ -558,14 +498,14 @@ export function Ronda3DGameView({
             type="button"
             onClick={toggleStaredownView}
             className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black active:scale-95 transition ${
-              cameraPreset === "eyes"
+              cameraPreset === "staredown"
                 ? "bg-amber-400 text-stone-950 border-yellow-200 shadow-[0_0_14px_rgba(251,191,36,0.7)]"
                 : "bg-stone-900/90 hover:bg-stone-800 border-amber-500/40 text-amber-200"
             }`}
             title="شوف فـ عينين الخصم"
           >
             <span>👀</span>
-            <span>{cameraPreset === "eyes" ? "رجع للطابلة" : "شوف فـ عينيه"}</span>
+            <span>{cameraPreset === "staredown" ? "رجع للجلسة" : "شوف فـ عينيه"}</span>
           </button>
           <button
             type="button"
@@ -612,21 +552,6 @@ export function Ronda3DGameView({
             )}
           </button>
         </div>
-
-        {/* Live Darija Café Banter Speech Bubble (triggered on Staredown 👀 or Emotes!) */}
-        {banterBubble && (
-          <div
-            key={banterBubble.seq}
-            className="pointer-events-none mx-auto max-w-xs px-3.5 py-1.5 rounded-2xl bg-stone-950/90 border border-amber-400/70 shadow-xl text-center animate-bounce"
-          >
-            <span className="text-[10px] font-black text-amber-400 ml-1.5">
-              {banterBubble.speaker}:
-            </span>
-            <span className="text-xs font-extrabold text-amber-50">
-              &ldquo;{banterBubble.text}&rdquo;
-            </span>
-          </div>
-        )}
 
         {/* Round 1 Quick 10-Second Visual Rules Chip (1-time dismissible) */}
         {!guideChipDismissed && pub.deckRound === 1 && pub.turnNumber < 6 && pub.phase === "PLAYING" && (
@@ -713,23 +638,24 @@ export function Ronda3DGameView({
       {/* BOTTOM THUMB ZONE: Emote Pills + Smart Darija Coach + HUGE Curved Interactive Carta Hand Fan */}
       {pub.phase === "PLAYING" && (
         <div className="pointer-events-none absolute bottom-0 inset-x-0 z-20 flex flex-col items-center pb-[max(0.75rem,env(safe-area-inset-bottom))] px-2">
-          {/* 1-Tap Moroccan Café Reaction Emotes + Active GameStyle Pill */}
-          <div className="pointer-events-auto mb-1.5 flex items-center gap-1 bg-stone-950/75 backdrop-blur-md border border-amber-500/25 rounded-full px-2 py-0.5 shadow-md">
+          {/* 1-Tap Moroccan Café Comedy Emotes (`🤨 شوف فيه`, `🫖 شرب أتاي`, `💥 ضرب الطابلة`, `😈 ناري!`) */}
+          <div className="pointer-events-auto mb-1.5 flex items-center gap-1 bg-stone-950/80 backdrop-blur-md border border-amber-500/30 rounded-full px-2 py-1 shadow-md">
             <span
               className="sm:hidden inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black text-amber-100"
               style={{ backgroundColor: `${styleMeta.badgeColor}40` }}
             >
-              {styleMeta.emoji} {styleMeta.shortAr}
+              {styleMeta.emoji}
             </span>
             {CAFE_EMOTES.map((em) => (
               <button
                 key={em.kind}
                 type="button"
                 onClick={() => triggerCafeEmote(em.kind)}
-                className="w-7 h-7 rounded-full bg-stone-900/80 hover:bg-amber-500/30 active:scale-125 transition flex items-center justify-center text-sm"
-                title={em.banterAr}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-900/90 hover:bg-amber-500/30 border border-amber-400/20 active:scale-110 transition text-[11px] font-bold text-amber-100"
+                title={em.labelAr}
               >
-                {em.emoji}
+                <span className="text-sm leading-none">{em.emoji}</span>
+                <span className="hidden xs:inline sm:inline">{em.labelAr}</span>
               </button>
             ))}
           </div>
