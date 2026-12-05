@@ -1,5 +1,7 @@
 import { registerGame, getGameDefinition, getAllGameDefinitions } from "./registry";
-import { Zellige3DEngine } from "./zellige3d/engine";
+import { Qasr3DEngine } from "./qasr3d/engine";
+import { Kenz3DEngine } from "./kenz3d/engine";
+import { Ronda3DEngine } from "./ronda3d/engine";
 import { Qafila3DEngine } from "./qafila3d/engine";
 import { TaxiFare3DEngine } from "./taxifare3d/engine";
 import { Simsar3DEngine } from "./simsar3d/engine";
@@ -16,7 +18,9 @@ import { Mamnou3Engine } from "./mamnou3/engine";
 import { MissionSirriyaEngine } from "./mission-sirriya/engine";
 
 // Register all production games
-registerGame(Zellige3DEngine);
+registerGame(Qasr3DEngine);
+registerGame(Kenz3DEngine);
+registerGame(Ronda3DEngine);
 registerGame(Qafila3DEngine);
 registerGame(TaxiFare3DEngine);
 registerGame(Simsar3DEngine);
@@ -35,7 +39,9 @@ registerGame(MissionSirriyaEngine);
 export {
   getGameDefinition,
   getAllGameDefinitions,
-  Zellige3DEngine,
+  Qasr3DEngine,
+  Kenz3DEngine,
+  Ronda3DEngine,
   Qafila3DEngine,
   TaxiFare3DEngine,
   Simsar3DEngine,

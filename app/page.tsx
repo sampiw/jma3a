@@ -3,7 +3,9 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sound } from "@/lib/sound";
-import { Zellige3DIcon } from "@/components/icons/Zellige3DIcon";
+import { Qasr3DIcon } from "@/components/icons/Qasr3DIcon";
+import { Kenz3DIcon } from "@/components/icons/Kenz3DIcon";
+import { Ronda3DIcon } from "@/components/icons/Ronda3DIcon";
 import { Qafila3DIcon } from "@/components/icons/Qafila3DIcon";
 import { TaxiFare3DIcon } from "@/components/icons/TaxiFare3DIcon";
 import { Simsar3DIcon } from "@/components/icons/Simsar3DIcon";
@@ -41,16 +43,40 @@ interface GameInfo {
 
 const GAMES: GameInfo[] = [
   {
-    id: "zellige3d",
-    title: "الزليج الملكي 3D: معلم الفسيفساء 💎🏛️👑",
-    tagline: "جديد! لعبة الذكاء والاستراتيجية المغربية 3D × حساب دقيق وكاميرا سينمائية! ✨🔷",
+    id: "ronda3d",
+    title: "روندا رويال 3D: كارطة القهوة 🃏🫖👑",
+    tagline: "جديد! الروندا المغربية الأصيلة 3D × 1v1 أو 2v2 وأتاي مشحر! 🔥🃏",
     description:
-      "استعمل ذكاءك وحسابك الدقيق فـ ورشة الزليج الملكي 3D! اسحب البلاط المزجج من الصحون النحاسية أو النافورة الوسطى، عمر صفوف التحضير، رصّع جدار الفسيفساء 5×5 بسلاسل متقاطعة، وحاول تحبس خصومك وتطيح ليهم الفائض فالأرضية!",
+      "عيش أجواء القهوة المغربية بالكارطة الـ 40 الأصلية 3D! العب فردي 1v1 أو فرق 2 ضد 2 مع صحابك أو ضد البوتات، جمع السلاسل من 7 لـ 10، دير الروندا والترينكا، خطف الإيستي والميسا بضغطة وحدة بيدك!",
     players: "1-4 معلمين",
+    duration: "6-12 دقيقة",
+    modes: ["مصممة للهاتف بيد وحدة 📱", "لعب فردي Solo ⚡", "1v1 + فرق 2v2 🤝"],
+    icon: <Ronda3DIcon className="w-14 h-14" />,
+    badgeColor: "from-emerald-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
+  },
+  {
+    id: "qasr3d",
+    title: "قصر المتاهة 3D: تحدي الجدران 🏰🧱👑",
+    tagline: "جديد! لعبة الذكاء والمكر 3D × حط الجدران وسبق لباب القصر! ⚡🧠",
+    description:
+      "قواعد كتفهمها فـ 3 ثواني: وصل للباب الذهبي فالجهة المقابلة قبل خصمك! حرك البيون ديالك بضغطة وحدة أو سدّ عليه الطريق بجدران الأرز 3D بلا ما تحبسو كلياً، مع مسار هولوغرافي وتحكم سلس بيد وحدة!",
+    players: "1-4 أذكياء",
+    duration: "5-12 دقيقة",
+    modes: ["سهلة الفهم فـ 3 ثواني 🧠", "لعب فردي Solo ⚡", "1v1 + رباعي 4P 🏰"],
+    icon: <Qasr3DIcon className="w-14 h-14" />,
+    badgeColor: "from-indigo-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
+  },
+  {
+    id: "kenz3d",
+    title: "كنز الجوهر 3D: سوق الجواهر 💎👑🏺",
+    tagline: "جديد! استراتيجية الجواهر 3D × بني إمبراطوريتك ووصل لـ 15 هيبة! ✨💎",
+    description:
+      "اجمع الزمرد والياقوت والذهب من طاولة السوق المغربي 3D، شري بطاقات التجار اللي كتعطيك تخفيضات دائمة ونقط هيبة، اجذب شرفاء السوق الملكيين، وكون أول واحد كيوصل لـ 15 نقطة هيبة باش تتوج ملك السوق!",
+    players: "1-4 تجار",
     duration: "10-15 دقيقة",
-    modes: ["ذكاء واستراتيجية صافية 🧠", "لعب فردي Solo + بوتات ⚡", "كلاسيك + معلم حر 🎨"],
-    icon: <Zellige3DIcon className="w-14 h-14" />,
-    badgeColor: "from-blue-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
+    modes: ["مصممة للهاتف بيد وحدة 📱", "لعب فردي Solo ⚡", "استراتيجية الجواهر 💎"],
+    icon: <Kenz3DIcon className="w-14 h-14" />,
+    badgeColor: "from-teal-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
   },
   {
     id: "qafila3d",
@@ -206,7 +232,7 @@ export default function HomePage() {
   };
 
   const handleInstantSoloLaunch = async (
-    gameId: "zellige3d" | "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+    gameId: "qasr3d" | "kenz3d" | "ronda3d" | "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
   ) => {
     if (launchingSoloGame) return;
     sound.playCardFlip();
@@ -221,8 +247,12 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hostNickname:
-            gameId === "zellige3d"
-              ? "معلم الزليج 💎"
+            gameId === "ronda3d"
+              ? "معلم الروندا 🃏"
+              : gameId === "qasr3d"
+              ? "أمير القصر 🏰"
+              : gameId === "kenz3d"
+              ? "تاجر الجوهر 💎"
               : gameId === "qafila3d"
               ? "سلطان القافلة 🐪"
               : gameId === "taxifare3d"
@@ -439,7 +469,9 @@ export default function HomePage() {
                 </div>
 
                 {/* Play CTA Button */}
-                {game.id === "zellige3d" ||
+                {game.id === "ronda3d" ||
+                game.id === "qasr3d" ||
+                game.id === "kenz3d" ||
                 game.id === "qafila3d" ||
                 game.id === "taxifare3d" ||
                 game.id === "simsar3d" ||
@@ -452,7 +484,10 @@ export default function HomePage() {
                     >
                       <Play className="w-4 h-4 fill-white shrink-0" />
                       <span>
-                        {game.id === "zellige3d" || game.id === "qafila3d"
+                        {game.id === "ronda3d" ||
+                        game.id === "qasr3d" ||
+                        game.id === "kenz3d" ||
+                        game.id === "qafila3d"
                           ? "غرفة مع الصحاب (1-4)"
                           : game.id === "simsar3d"
                           ? "غرفة مع الصحاب (1-6)"
@@ -462,13 +497,25 @@ export default function HomePage() {
                     <button
                       onClick={() =>
                         handleInstantSoloLaunch(
-                          game.id as "zellige3d" | "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+                          game.id as
+                            | "qasr3d"
+                            | "kenz3d"
+                            | "ronda3d"
+                            | "qafila3d"
+                            | "taxifare3d"
+                            | "simsar3d"
+                            | "ksida3d"
+                            | "carbon3d"
                         )
                       }
                       disabled={Boolean(launchingSoloGame)}
                       className={`py-3.5 px-3 rounded-2xl border text-white font-bold text-xs sm:text-sm shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 ${
-                        game.id === "zellige3d"
-                          ? "bg-gradient-to-r from-blue-600 via-emerald-600 to-amber-600 border-amber-300/85 shadow-blue-500/30"
+                        game.id === "ronda3d"
+                          ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-amber-600 border-amber-300/85 shadow-emerald-500/30"
+                          : game.id === "qasr3d"
+                          ? "bg-gradient-to-r from-indigo-600 via-violet-600 to-amber-600 border-amber-300/85 shadow-indigo-500/30"
+                          : game.id === "kenz3d"
+                          ? "bg-gradient-to-r from-teal-600 via-emerald-600 to-amber-500 border-amber-300/85 shadow-teal-500/30"
                           : game.id === "qafila3d"
                           ? "bg-gradient-to-r from-amber-500 via-orange-600 to-cyan-700 border-amber-300/80 shadow-amber-500/30"
                           : game.id === "taxifare3d"
