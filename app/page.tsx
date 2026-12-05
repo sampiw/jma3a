@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sound } from "@/lib/sound";
+import { Zellige3DIcon } from "@/components/icons/Zellige3DIcon";
 import { Qafila3DIcon } from "@/components/icons/Qafila3DIcon";
 import { TaxiFare3DIcon } from "@/components/icons/TaxiFare3DIcon";
 import { Simsar3DIcon } from "@/components/icons/Simsar3DIcon";
@@ -39,6 +40,18 @@ interface GameInfo {
 }
 
 const GAMES: GameInfo[] = [
+  {
+    id: "zellige3d",
+    title: "الزليج الملكي 3D: معلم الفسيفساء 💎🏛️👑",
+    tagline: "جديد! لعبة الذكاء والاستراتيجية المغربية 3D × حساب دقيق وكاميرا سينمائية! ✨🔷",
+    description:
+      "استعمل ذكاءك وحسابك الدقيق فـ ورشة الزليج الملكي 3D! اسحب البلاط المزجج من الصحون النحاسية أو النافورة الوسطى، عمر صفوف التحضير، رصّع جدار الفسيفساء 5×5 بسلاسل متقاطعة، وحاول تحبس خصومك وتطيح ليهم الفائض فالأرضية!",
+    players: "1-4 معلمين",
+    duration: "10-15 دقيقة",
+    modes: ["ذكاء واستراتيجية صافية 🧠", "لعب فردي Solo + بوتات ⚡", "كلاسيك + معلم حر 🎨"],
+    icon: <Zellige3DIcon className="w-14 h-14" />,
+    badgeColor: "from-blue-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
+  },
   {
     id: "qafila3d",
     title: "قافلة الأطلس 3D: إمبراطورية القوافل 🐪🏰👑",
@@ -193,7 +206,7 @@ export default function HomePage() {
   };
 
   const handleInstantSoloLaunch = async (
-    gameId: "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+    gameId: "zellige3d" | "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
   ) => {
     if (launchingSoloGame) return;
     sound.playCardFlip();
@@ -208,7 +221,9 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hostNickname:
-            gameId === "qafila3d"
+            gameId === "zellige3d"
+              ? "معلم الزليج 💎"
+              : gameId === "qafila3d"
               ? "سلطان القافلة 🐪"
               : gameId === "taxifare3d"
               ? "مول الطاكسي المجهد 🚕"
@@ -424,7 +439,8 @@ export default function HomePage() {
                 </div>
 
                 {/* Play CTA Button */}
-                {game.id === "qafila3d" ||
+                {game.id === "zellige3d" ||
+                game.id === "qafila3d" ||
                 game.id === "taxifare3d" ||
                 game.id === "simsar3d" ||
                 game.id === "ksida3d" ||
@@ -436,7 +452,7 @@ export default function HomePage() {
                     >
                       <Play className="w-4 h-4 fill-white shrink-0" />
                       <span>
-                        {game.id === "qafila3d"
+                        {game.id === "zellige3d" || game.id === "qafila3d"
                           ? "غرفة مع الصحاب (1-4)"
                           : game.id === "simsar3d"
                           ? "غرفة مع الصحاب (1-6)"
@@ -446,12 +462,14 @@ export default function HomePage() {
                     <button
                       onClick={() =>
                         handleInstantSoloLaunch(
-                          game.id as "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
+                          game.id as "zellige3d" | "qafila3d" | "taxifare3d" | "simsar3d" | "ksida3d" | "carbon3d"
                         )
                       }
                       disabled={Boolean(launchingSoloGame)}
                       className={`py-3.5 px-3 rounded-2xl border text-white font-bold text-xs sm:text-sm shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 ${
-                        game.id === "qafila3d"
+                        game.id === "zellige3d"
+                          ? "bg-gradient-to-r from-blue-600 via-emerald-600 to-amber-600 border-amber-300/85 shadow-blue-500/30"
+                          : game.id === "qafila3d"
                           ? "bg-gradient-to-r from-amber-500 via-orange-600 to-cyan-700 border-amber-300/80 shadow-amber-500/30"
                           : game.id === "taxifare3d"
                           ? "bg-gradient-to-r from-amber-500 via-orange-500 to-emerald-600 border-yellow-300/80 shadow-amber-500/30"
