@@ -122,7 +122,11 @@ export type QafilaModelKey =
   | "towerSmall"
   | "kasbahTower"
   | "lantern"
-  | "flag";
+  | "flag"
+  | "cloud"
+  | "archTop"
+  | "stallGreen"
+  | "cartHigh";
 
 const MODEL_PATHS: Record<QafilaModelKey, string> = {
   treeLarge: "/models/simsar/suburban/tree-large.glb",
@@ -139,6 +143,10 @@ const MODEL_PATHS: Record<QafilaModelKey, string> = {
   kasbahTower: "/models/ksida/kasbah-tower.glb",
   lantern: "/models/simsar/medina/lantern.glb",
   flag: "/models/simsar/props/flag.glb",
+  cloud: "/models/simsar/props/cloud.glb",
+  archTop: "/models/ksida/fantasy/arch-top.glb",
+  stallGreen: "/models/ksida/fantasy/stall-green.glb",
+  cartHigh: "/models/simsar/medina/cart-high.glb",
 };
 
 export type QafilaAssetMap = Partial<Record<QafilaModelKey, THREE.Group>>;
@@ -492,42 +500,73 @@ export function createQafilaOceanMaterial(
 /*                       PROCEDURAL BIOME & UI TEXTURES                       */
 /* -------------------------------------------------------------------------- */
 
+export function getTerrainElevation(terrain: QafilaTerrain): number {
+  switch (terrain) {
+    case "desert":
+      return 0.0;
+    case "wool":
+      return 0.06;
+    case "wheat":
+      return 0.08;
+    case "wood":
+      return 0.12;
+    case "clay":
+      return 0.14;
+    case "ore":
+      return 0.2;
+    default:
+      return 0.04;
+  }
+}
+
 function createBiomeTopTexture(
   terrain: QafilaTerrain,
   bucket: DisposableBucket
 ): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const c = document.createElement("canvas");
   c.width = size;
   c.height = size;
   const ctx = c.getContext("2d")!;
 
   const palettes: Record<QafilaTerrain, { base: string; hi: string; lo: string; accent: string }> = {
-    clay: { base: "#c8603a", hi: "#de7b52", lo: "#9b3f20", accent: "#e89a6f" },
-    wood: { base: "#2f6e49", hi: "#428b5e", lo: "#1d4c31", accent: "#62aa75" },
-    wool: { base: "#6da82a", hi: "#8ec640", lo: "#4f821b", accent: "#b8e468" },
-    wheat: { base: "#d6941f", hi: "#f0b93c", lo: "#ad6f11", accent: "#fde068" },
-    ore: { base: "#5e6d82", hi: "#7b8ca4", lo: "#3d4859", accent: "#c79a4e" },
-    desert: { base: "#dfb171", hi: "#f3cc8d", lo: "#bf8c4d", accent: "#fae2b2" },
+    clay: { base: "#c85a32", hi: "#e3794f", lo: "#8f3618", accent: "#f0a477" },
+    wood: { base: "#276440", hi: "#3c8557", lo: "#163e26", accent: "#5fb076" },
+    wool: { base: "#68a626", hi: "#8ecf3e", lo: "#467a16", accent: "#c5ee72" },
+    wheat: { base: "#d69017", hi: "#f5c242", lo: "#9e620c", accent: "#fef08a" },
+    ore: { base: "#526075", hi: "#7486a1", lo: "#323c4c", accent: "#dfb05e" },
+    desert: { base: "#dfb171", hi: "#f5d399", lo: "#b88242", accent: "#fde7ba" },
   };
   const pal = palettes[terrain];
 
-  const grad = ctx.createRadialGradient(size * 0.45, size * 0.42, 16, size * 0.5, size * 0.5, size * 0.72);
+  const grad = ctx.createRadialGradient(size * 0.44, size * 0.4, 24, size * 0.5, size * 0.5, size * 0.72);
   grad.addColorStop(0, pal.hi);
-  grad.addColorStop(0.65, pal.base);
+  grad.addColorStop(0.62, pal.base);
   grad.addColorStop(1, pal.lo);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
   if (terrain === "wheat") {
-    // Terraced golden wheat rows
+    // Crisp golden terraced furrows & waving grain rows
     ctx.strokeStyle = pal.accent;
-    ctx.lineWidth = 4;
-    ctx.globalAlpha = 0.42;
-    for (let y = 10; y < size; y += 14) {
+    ctx.lineWidth = 5;
+    ctx.globalAlpha = 0.48;
+    for (let y = 14; y < size; y += 22) {
       ctx.beginPath();
-      for (let x = 0; x <= size; x += 16) {
-        const wy = y + Math.sin(x * 0.05 + y * 0.1) * 3.5;
+      for (let x = 0; x <= size; x += 18) {
+        const wy = y + Math.sin(x * 0.03 + y * 0.08) * 5;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = pal.lo;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.25;
+    for (let y = 25; y < size; y += 22) {
+      ctx.beginPath();
+      for (let x = 0; x <= size; x += 18) {
+        const wy = y + Math.sin(x * 0.03 + y * 0.08) * 5;
         if (x === 0) ctx.moveTo(x, wy);
         else ctx.lineTo(x, wy);
       }
@@ -535,14 +574,25 @@ function createBiomeTopTexture(
     }
     ctx.globalAlpha = 1;
   } else if (terrain === "desert") {
-    // Wind-rippled Erg Chebbi sand dune ridges
-    ctx.strokeStyle = pal.accent;
-    ctx.lineWidth = 6;
-    ctx.globalAlpha = 0.35;
-    for (let y = 16; y < size; y += 26) {
+    // Wind-rippled Erg Chebbi sand dune ridges + crisp shadow troughs
+    for (let y = 22; y < size; y += 44) {
+      ctx.strokeStyle = pal.accent;
+      ctx.lineWidth = 10;
+      ctx.globalAlpha = 0.42;
       ctx.beginPath();
-      for (let x = 0; x <= size; x += 12) {
-        const wy = y + Math.sin(x * 0.045 + y * 0.05) * 9;
+      for (let x = 0; x <= size; x += 16) {
+        const wy = y + Math.sin(x * 0.025 + y * 0.04) * 14;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = pal.lo;
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath();
+      for (let x = 0; x <= size; x += 16) {
+        const wy = y + 9 + Math.sin(x * 0.025 + y * 0.04) * 14;
         if (x === 0) ctx.moveTo(x, wy);
         else ctx.lineTo(x, wy);
       }
@@ -550,56 +600,69 @@ function createBiomeTopTexture(
     }
     ctx.globalAlpha = 1;
   } else if (terrain === "clay") {
-    // Terracotta ochre baked-earth strata & kiln warmth
-    for (let i = 0; i < 42; i++) {
+    // Terracotta ochre strata, quarry cracks & warm brick earth
+    for (let i = 0; i < 68; i++) {
       const rx = hashSeed(i * 17 + 1) * size;
       const ry = hashSeed(i * 31 + 2) * size;
-      const rad = 10 + hashSeed(i * 47 + 3) * 26;
+      const rad = 16 + hashSeed(i * 47 + 3) * 44;
       ctx.fillStyle = i % 2 === 0 ? pal.lo : pal.accent;
-      ctx.globalAlpha = 0.18;
+      ctx.globalAlpha = 0.22;
       ctx.beginPath();
-      ctx.ellipse(rx, ry, rad * 1.4, rad * 0.65, hashSeed(i * 11) * Math.PI, 0, Math.PI * 2);
+      ctx.ellipse(rx, ry, rad * 1.5, rad * 0.65, hashSeed(i * 11) * Math.PI, 0, Math.PI * 2);
       ctx.fill();
+    }
+    // Subtle sun-baked clay fissure lines
+    ctx.strokeStyle = pal.lo;
+    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = 0.22;
+    for (let i = 0; i < 18; i++) {
+      const sx = hashSeed(i * 59 + 4) * size;
+      const sy = hashSeed(i * 71 + 9) * size;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + (hashSeed(i * 13) - 0.5) * 90, sy + (hashSeed(i * 29) - 0.5) * 90);
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
   } else if (terrain === "ore") {
-    // Basalt facets + gold/copper flecks
-    for (let i = 0; i < 48; i++) {
+    // Basalt angular facets + gleaming metallic gold/copper mineral veins
+    for (let i = 0; i < 72; i++) {
       const rx = hashSeed(i * 23 + 7) * size;
       const ry = hashSeed(i * 41 + 9) * size;
-      const r = 6 + hashSeed(i * 19) * 18;
+      const r = 12 + hashSeed(i * 19) * 32;
       ctx.fillStyle = i % 5 === 0 ? pal.accent : i % 2 === 0 ? pal.lo : pal.hi;
-      ctx.globalAlpha = i % 5 === 0 ? 0.5 : 0.25;
+      ctx.globalAlpha = i % 5 === 0 ? 0.58 : 0.3;
       ctx.beginPath();
       ctx.moveTo(rx, ry - r);
-      ctx.lineTo(rx + r * 0.9, ry);
-      ctx.lineTo(rx, ry + r * 0.8);
-      ctx.lineTo(rx - r * 0.8, ry + r * 0.2);
+      ctx.lineTo(rx + r * 0.92, ry);
+      ctx.lineTo(rx, ry + r * 0.85);
+      ctx.lineTo(rx - r * 0.82, ry + r * 0.2);
       ctx.closePath();
       ctx.fill();
     }
     ctx.globalAlpha = 1;
   } else if (terrain === "wool") {
-    // Spring pasture lush grass tufts + wildflowers
-    for (let i = 0; i < 75; i++) {
+    // Spring pasture lush grass tufts + bright wildflowers
+    for (let i = 0; i < 120; i++) {
       const rx = hashSeed(i * 13 + 5) * size;
       const ry = hashSeed(i * 29 + 11) * size;
-      const r = 4 + hashSeed(i * 37) * 14;
-      ctx.fillStyle = i % 6 === 0 ? "#fef08a" : i % 2 === 0 ? pal.hi : pal.lo;
-      ctx.globalAlpha = i % 6 === 0 ? 0.55 : 0.22;
+      const r = 8 + hashSeed(i * 37) * 24;
+      const isFlower = i % 7 === 0;
+      ctx.fillStyle = isFlower ? (i % 14 === 0 ? "#ffffff" : "#fef08a") : i % 2 === 0 ? pal.hi : pal.lo;
+      ctx.globalAlpha = isFlower ? 0.72 : 0.25;
       ctx.beginPath();
-      ctx.arc(rx, ry, i % 6 === 0 ? 2.5 : r, 0, Math.PI * 2);
+      ctx.arc(rx, ry, isFlower ? 4 : r, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
   } else if (terrain === "wood") {
-    // Atlas cedar forest moss & pine dappled floor
-    for (let i = 0; i < 65; i++) {
+    // Atlas cedar forest moss, dappled light & pine needles
+    for (let i = 0; i < 110; i++) {
       const rx = hashSeed(i * 19 + 3) * size;
       const ry = hashSeed(i * 43 + 8) * size;
-      const r = 6 + hashSeed(i * 53) * 18;
+      const r = 12 + hashSeed(i * 53) * 30;
       ctx.fillStyle = i % 3 === 0 ? pal.lo : pal.accent;
-      ctx.globalAlpha = 0.22;
+      ctx.globalAlpha = 0.26;
       ctx.beginPath();
       ctx.arc(rx, ry, r, 0, Math.PI * 2);
       ctx.fill();
@@ -613,6 +676,7 @@ function createBiomeTopTexture(
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(0.22, 0.22);
   tex.offset.set(0.5, 0.5);
+  tex.anisotropy = 4;
   bucket.textures.add(tex);
   return tex;
 }
@@ -645,6 +709,7 @@ function createSandstoneCliffTexture(bucket: DisposableBucket): THREE.CanvasText
 
 function createMedallionTexture(
   num: number,
+  terrain: QafilaTerrain,
   bucket: DisposableBucket
 ): THREE.CanvasTexture {
   const size = 256;
@@ -655,46 +720,51 @@ function createMedallionTexture(
 
   const isRed = num === 6 || num === 8;
   const pips = PIP_WEIGHTS[num] ?? 1;
+  const terrainMeta = TERRAIN_META[terrain];
 
-  // Ivory-parchment ceramic disc base
-  const bg = ctx.createRadialGradient(128, 112, 18, 128, 128, 126);
-  bg.addColorStop(0, "#fffdf6");
-  bg.addColorStop(0.75, "#f7ebd2");
-  bg.addColorStop(1, "#e2c794");
+  // Crisp ivory-parchment ceramic disc base
+  const bg = ctx.createRadialGradient(128, 112, 16, 128, 128, 126);
+  bg.addColorStop(0, "#ffffff");
+  bg.addColorStop(0.75, "#fbf2df");
+  bg.addColorStop(1, "#e5cc99");
   ctx.fillStyle = bg;
   ctx.beginPath();
-  ctx.arc(128, 128, 122, 0, Math.PI * 2);
+  ctx.arc(128, 128, 123, 0, Math.PI * 2);
   ctx.fill();
 
-  // Ornate gold outer ring
-  ctx.strokeStyle = isRed ? "#d97706" : "#b8893a";
-  ctx.lineWidth = 10;
+  // Terrain-tinted outer accent ring so resource type reads instantly from overview
+  ctx.strokeStyle = terrainMeta.color;
+  ctx.lineWidth = 14;
   ctx.beginPath();
-  ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.arc(128, 128, 116, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Subtle Moroccan inner geometric ring
-  ctx.strokeStyle = isRed ? "rgba(220,38,38,0.35)" : "rgba(120,86,38,0.28)";
-  ctx.lineWidth = 3;
+  // Inner gold trim ring
+  ctx.strokeStyle = isRed ? "#dc2626" : "#b8893a";
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(128, 128, 100, 0, Math.PI * 2);
+  ctx.arc(128, 128, 102, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Crisp bold number
-  ctx.fillStyle = isRed ? "#dc2626" : "#1e293b";
-  ctx.font = `900 ${num >= 10 ? 104 : 114}px system-ui, -apple-system, sans-serif`;
+  // Subtle resource icon crest at top of medallion
+  ctx.font = "36px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(String(num), 128, 114);
+  ctx.fillText(terrainMeta.emoji, 128, 52);
+
+  // Extra-bold high-contrast number readable on 390px mobile screens
+  ctx.fillStyle = isRed ? "#dc2626" : "#0f172a";
+  ctx.font = `900 ${num >= 10 ? 96 : 108}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(String(num), 128, 134);
 
   // Probability dots (••••• for 6/8)
   const dotRadius = 7.5;
   const spacing = 22;
   const startX = 128 - ((pips - 1) * spacing) / 2;
-  ctx.fillStyle = isRed ? "#dc2626" : "#475569";
+  ctx.fillStyle = isRed ? "#dc2626" : "#334155";
   for (let i = 0; i < pips; i++) {
     ctx.beginPath();
-    ctx.arc(startX + i * spacing, 192, dotRadius, 0, Math.PI * 2);
+    ctx.arc(startX + i * spacing, 202, dotRadius, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -861,8 +931,12 @@ export interface HexMedallionHandle {
   group: THREE.Group;
   ringMesh: THREE.Mesh;
   ringMat: THREE.MeshStandardMaterial;
+  hexGlowMesh: THREE.Mesh;
+  hexGlowMat: THREE.MeshBasicMaterial;
   baseY: number;
   highlightTimer: number;
+  highlightDuration: number;
+  isBlockedHighlight: boolean;
   terrain: QafilaTerrain;
   x: number;
   z: number;
@@ -892,6 +966,29 @@ export interface HexArchipelagoHandle {
     phase: number;
     baseRotY: number;
   }>;
+  grazingSheep: Array<{
+    obj: THREE.Object3D;
+    baseY: number;
+    phase: number;
+  }>;
+  driftingClouds: Array<{
+    obj: THREE.Object3D;
+    angle: number;
+    radius: number;
+    speed: number;
+    baseY: number;
+    phase: number;
+  }>;
+  circlingBirds: Array<{
+    obj: THREE.Object3D;
+    leftWing: THREE.Object3D;
+    rightWing: THREE.Object3D;
+    angle: number;
+    radius: number;
+    speed: number;
+    baseY: number;
+    phase: number;
+  }>;
   upgradeSockets: PropUpgradeSocket[];
   glowSpriteTex: THREE.CanvasTexture;
   upgradeWithAssets: (assets: QafilaAssetMap) => void;
@@ -913,6 +1010,9 @@ export function buildHexArchipelago(
   const rotatingWindmills: THREE.Object3D[] = [];
   const bobbingShips: HexArchipelagoHandle["bobbingShips"] = [];
   const wavingFlags: HexArchipelagoHandle["wavingFlags"] = [];
+  const grazingSheep: HexArchipelagoHandle["grazingSheep"] = [];
+  const driftingClouds: HexArchipelagoHandle["driftingClouds"] = [];
+  const circlingBirds: HexArchipelagoHandle["circlingBirds"] = [];
   const upgradeSockets: PropUpgradeSocket[] = [];
   const glowSpriteTex = createGlowSpriteTexture(bucket);
 
@@ -1004,10 +1104,13 @@ export function buildHexArchipelago(
   };
   Object.values(biomeTopMats).forEach((m) => bucket.materials.add(m));
 
-  // Shared medallion geometries & base materials
-  const discGeo = new THREE.CylinderGeometry(0.68, 0.72, 0.12, 28);
-  const rimGeo = new THREE.TorusGeometry(0.72, 0.055, 10, 32);
+  // Shared medallion geometries & base materials (larger & bolder for mobile portrait readability)
+  const discGeo = new THREE.CylinderGeometry(0.8, 0.85, 0.14, 28);
+  const rimGeo = new THREE.TorusGeometry(0.85, 0.065, 10, 32);
   rimGeo.rotateX(Math.PI / 2);
+  const hexGlowGeo = new THREE.TorusGeometry(2.38, 0.11, 8, 6);
+  hexGlowGeo.rotateX(Math.PI / 2);
+  hexGlowGeo.rotateY(Math.PI / 6);
   const discSideMat = new THREE.MeshStandardMaterial({
     color: "#d4a44d",
     roughness: 0.32,
@@ -1015,15 +1118,18 @@ export function buildHexArchipelago(
   });
   bucket.geometries.add(discGeo);
   bucket.geometries.add(rimGeo);
+  bucket.geometries.add(hexGlowGeo);
   bucket.materials.add(discSideMat);
 
   // Shared procedural prop materials
   const sharedProps = createSharedPropMaterials(bucket);
 
-  // Build all 19 hexes
+  // Build all 19 hexes with sculpted biome elevation tiers
   for (const hex of hexes) {
     const hexGroup = new THREE.Group();
     hexGroup.position.set(hex.x, 0, hex.z);
+    const elev = getTerrainElevation(hex.terrain);
+    const surfaceTopY = 0.44 + elev;
 
     // Submerged sandy shoal shelf
     const shoal = new THREE.Mesh(shoalGeo, shoalMat);
@@ -1033,46 +1139,61 @@ export function buildHexArchipelago(
 
     // Sandstone mortar bed bridging adjacent hex seams
     const mortar = new THREE.Mesh(mortarGeo, mortarMat);
-    mortar.position.y = 0.02;
+    mortar.position.y = 0.04;
     mortar.receiveShadow = true;
     hexGroup.add(mortar);
 
-    // Main sculpted biome hex tile (ExtrudeGeometry group 0 = top/bottom, group 1 = sides/bevel)
+    // Main sculpted biome hex tile with per-terrain relief height
     const tile = new THREE.Mesh(tileGeo, [biomeTopMats[hex.terrain], cliffSideMat]);
-    tile.position.y = 0.04;
+    tile.position.y = 0.04 + elev;
     tile.castShadow = true;
     tile.receiveShadow = true;
     hexGroup.add(tile);
 
-    // Biome 3D diorama props positioned cleanly outside the central medallion clearance (r > 1.05)
+    // Whole-hex golden / bandit-crimson glow ring (lights up on matching dice roll!)
+    const hexGlowMat = new THREE.MeshBasicMaterial({
+      color: "#fde047",
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    bucket.materials.add(hexGlowMat);
+    const hexGlowMesh = new THREE.Mesh(hexGlowGeo, hexGlowMat);
+    hexGlowMesh.position.y = surfaceTopY + 0.06;
+    hexGlowMesh.visible = false;
+    hexGroup.add(hexGlowMesh);
+
+    // Biome 3D diorama props positioned cleanly outside the central medallion clearance (r > 1.15)
     populateHexBiomeProps(
       hex,
+      surfaceTopY,
       hexGroup,
       assets,
       sharedProps,
       bucket,
       rotatingWindmills,
+      grazingSheep,
       upgradeSockets
     );
 
     // Crisp Floating 3D Number Medallion on non-desert hexes
     if (hex.numberToken !== null) {
       const medGroup = new THREE.Group();
-      const baseY = 0.52;
+      const baseY = surfaceTopY + 0.1;
       medGroup.position.set(0, baseY, 0);
 
-      const topTex = createMedallionTexture(hex.numberToken, bucket);
+      const topTex = createMedallionTexture(hex.numberToken, hex.terrain, bucket);
       const topMat = new THREE.MeshStandardMaterial({
         map: topTex,
-        roughness: 0.42,
-        metalness: 0.08,
+        roughness: 0.36,
+        metalness: 0.06,
       });
       bucket.materials.add(topMat);
 
       const disc = new THREE.Mesh(discGeo, [discSideMat, topMat, discSideMat]);
       disc.castShadow = true;
       disc.receiveShadow = true;
-      // Rotate so text reads cleanly upright from the default south camera
       disc.rotation.y = 0;
       medGroup.add(disc);
 
@@ -1080,14 +1201,14 @@ export function buildHexArchipelago(
       const ringMat = new THREE.MeshStandardMaterial({
         color: isHot ? "#f59e0b" : "#eab308",
         emissive: isHot ? "#b45309" : "#78350f",
-        emissiveIntensity: isHot ? 0.35 : 0.12,
+        emissiveIntensity: isHot ? 0.42 : 0.14,
         roughness: 0.25,
         metalness: 0.72,
       });
       bucket.materials.add(ringMat);
 
       const ringMesh = new THREE.Mesh(rimGeo, ringMat);
-      ringMesh.position.y = 0.02;
+      ringMesh.position.y = 0.03;
       medGroup.add(ringMesh);
 
       hexGroup.add(medGroup);
@@ -1097,8 +1218,12 @@ export function buildHexArchipelago(
         group: medGroup,
         ringMesh,
         ringMat,
+        hexGlowMesh,
+        hexGlowMat,
         baseY,
         highlightTimer: 0,
+        highlightDuration: 2.6,
+        isBlockedHighlight: false,
         terrain: hex.terrain,
         x: hex.x,
         z: hex.z,
@@ -1118,6 +1243,17 @@ export function buildHexArchipelago(
     bucket,
     bobbingShips,
     wavingFlags,
+    upgradeSockets
+  );
+
+  // Build Surrounding Living Moroccan Atlas World (distant peaks, palm islets, clouds & birds)
+  buildSurroundingAtlasWorld(
+    group,
+    assets,
+    sharedProps,
+    bucket,
+    driftingClouds,
+    circlingBirds,
     upgradeSockets
   );
 
@@ -1144,6 +1280,9 @@ export function buildHexArchipelago(
     rotatingWindmills,
     bobbingShips,
     wavingFlags,
+    grazingSheep,
+    driftingClouds,
+    circlingBirds,
     upgradeSockets,
     glowSpriteTex,
     upgradeWithAssets,
@@ -1272,24 +1411,26 @@ function addUpgradeableProp(
 
 function populateHexBiomeProps(
   hex: QafilaHex,
+  topY: number,
   hexGroup: THREE.Group,
   assets: QafilaAssetMap,
   mats: SharedPropMaterials,
   bucket: DisposableBucket,
   rotatingWindmills: THREE.Object3D[],
+  grazingSheep: HexArchipelagoHandle["grazingSheep"],
   sockets: PropUpgradeSocket[]
 ): void {
-  const topY = 0.44;
   const baseAngle = hashSeed(hex.id * 37 + 13) * Math.PI * 2;
 
   if (hex.terrain === "wood") {
-    // Rich Atlas Cedar forest + palm clusters around medallion
+    // Lush layered Atlas Cedar forest + palm clusters around medallion
     const spots = [
-      { a: baseAngle + 0.2, r: 1.52, key: "treeLarge" as QafilaModelKey, span: 1.02, h: 1.65 },
-      { a: baseAngle + 1.45, r: 1.42, key: "palmStraight" as QafilaModelKey, span: 0.92, h: 1.55 },
-      { a: baseAngle + 2.65, r: 1.56, key: "treeLarge" as QafilaModelKey, span: 0.95, h: 1.5 },
-      { a: baseAngle + 3.9, r: 1.46, key: "treeLarge" as QafilaModelKey, span: 0.88, h: 1.38 },
-      { a: baseAngle + 5.15, r: 1.48, key: "palmStraight" as QafilaModelKey, span: 0.86, h: 1.45 },
+      { a: baseAngle + 0.15, r: 1.54, key: "treeLarge" as QafilaModelKey, span: 1.15, h: 1.85 },
+      { a: baseAngle + 1.18, r: 1.46, key: "palmStraight" as QafilaModelKey, span: 0.96, h: 1.72 },
+      { a: baseAngle + 2.22, r: 1.58, key: "treeLarge" as QafilaModelKey, span: 1.06, h: 1.65 },
+      { a: baseAngle + 3.25, r: 1.48, key: "treeLarge" as QafilaModelKey, span: 0.98, h: 1.52 },
+      { a: baseAngle + 4.3, r: 1.54, key: "palmStraight" as QafilaModelKey, span: 0.92, h: 1.6 },
+      { a: baseAngle + 5.3, r: 1.44, key: "treeLarge" as QafilaModelKey, span: 0.9, h: 1.42 },
     ];
     for (let i = 0; i < spots.length; i++) {
       const s = spots[i];
@@ -1310,44 +1451,81 @@ function populateHexBiomeProps(
       );
     }
   } else if (hex.terrain === "clay") {
-    // Terracotta ochre cliffs, brick kiln & stacked adobe brick blocks
-    const kilnAngle = baseAngle + 0.5;
+    // Terracotta ochre cliffs, Moroccan brick archway, glowing kiln & adobe stacks
+    const kilnAngle = baseAngle + 0.45;
     const kiln = buildClayKiln(mats, bucket);
-    kiln.position.set(Math.cos(kilnAngle) * 1.44, topY, Math.sin(kilnAngle) * 1.44);
+    kiln.scale.setScalar(1.18);
+    kiln.position.set(Math.cos(kilnAngle) * 1.48, topY, Math.sin(kilnAngle) * 1.48);
     kiln.rotation.y = -kilnAngle;
     hexGroup.add(kiln);
 
+    // Sculpted Moroccan archway landmark on opposite flank
+    const archAngle = baseAngle + 3.45;
+    addUpgradeableProp(
+      hexGroup,
+      Math.cos(archAngle) * 1.5,
+      topY,
+      Math.sin(archAngle) * 1.5,
+      -archAngle + Math.PI * 0.5,
+      "archTop",
+      1.05,
+      1.35,
+      assets,
+      () => buildClayMoundAndBricks(mats, bucket, 0),
+      sockets
+    );
+
     // Sculpted terracotta mounds + brick stacks
     for (let i = 0; i < 3; i++) {
-      const a = baseAngle + 2.1 + i * 1.35;
-      const r = 1.36 + (i % 2) * 0.22;
+      const a = baseAngle + 1.65 + i * 1.1;
+      if (Math.abs(a - archAngle) < 0.55) continue;
+      const r = 1.42 + (i % 2) * 0.18;
       const mound = buildClayMoundAndBricks(mats, bucket, i);
+      mound.scale.setScalar(1.15);
       mound.position.set(Math.cos(a) * r, topY, Math.sin(a) * r);
       mound.rotation.y = a * 1.3;
       hexGroup.add(mound);
     }
   } else if (hex.terrain === "wool") {
-    // Vibrant spring pasture + 4 cute sculpted 3D fluffy white sheep + low wooden fence!
-    const fenceAngle = baseAngle + 0.4;
+    // Vibrant spring pasture + Berber nomad pavilion + wooden fence + animated fluffy sheep!
+    const tentAngle = baseAngle + 0.35;
+    addUpgradeableProp(
+      hexGroup,
+      Math.cos(tentAngle) * 1.52,
+      topY,
+      Math.sin(tentAngle) * 1.52,
+      -tentAngle + Math.PI * 0.5,
+      "stallGreen",
+      1.05,
+      1.2,
+      assets,
+      () => buildPastureFence(mats, bucket),
+      sockets
+    );
+
+    const fenceAngle = baseAngle + 2.3;
     const fence = buildPastureFence(mats, bucket);
-    fence.position.set(Math.cos(fenceAngle) * 1.42, topY, Math.sin(fenceAngle) * 1.42);
+    fence.scale.setScalar(1.12);
+    fence.position.set(Math.cos(fenceAngle) * 1.46, topY, Math.sin(fenceAngle) * 1.46);
     fence.rotation.y = -fenceAngle + Math.PI * 0.5;
     hexGroup.add(fence);
 
     const sheepCount = 4;
     for (let i = 0; i < sheepCount; i++) {
-      const a = baseAngle + 1.55 + i * 1.15;
-      const r = 1.28 + (i % 2) * 0.28;
+      const a = baseAngle + 3.15 + i * 0.82;
+      const r = 1.36 + (i % 2) * 0.24;
       const sheep = buildFluffySheep(mats, bucket);
+      sheep.scale.setScalar(1.22);
       sheep.position.set(Math.cos(a) * r, topY, Math.sin(a) * r);
       sheep.rotation.y = a + Math.PI * 0.65;
       hexGroup.add(sheep);
+      grazingSheep.push({ obj: sheep, baseY: topY, phase: hex.id * 1.3 + i * 1.7 });
     }
   } else if (hex.terrain === "wheat") {
-    // Golden terraced wheat rows + windmill with gently rotating blades + hay bales!
+    // Golden terraced wheat rows + spinning windmill + harvest cart + lush wheat sheaves!
     const millAngle = baseAngle + 0.35;
-    const mx = Math.cos(millAngle) * 1.48;
-    const mz = Math.sin(millAngle) * 1.48;
+    const mx = Math.cos(millAngle) * 1.52;
+    const mz = Math.sin(millAngle) * 1.52;
     const millGroup = new THREE.Group();
     millGroup.position.set(mx, topY, mz);
     millGroup.rotation.y = -millAngle + Math.PI * 0.5;
@@ -1359,68 +1537,78 @@ function populateHexBiomeProps(
       0,
       0,
       "windmill",
-      1.05,
-      1.75,
+      1.16,
+      1.92,
       assets,
       () => buildProceduralWindmillBody(mats, bucket),
       sockets
     );
 
-    // Dedicated rotating windmill sails mounted cleanly on the front hub so they always spin!
     const rotor = buildWindmillBlades(mats, bucket);
-    rotor.position.set(0, 1.18, 0.36);
+    rotor.position.set(0, 1.28, 0.4);
     millGroup.add(rotor);
     rotatingWindmills.push(rotor);
     hexGroup.add(millGroup);
 
-    // Golden terraced wheat sheaves & hay bales
-    for (let i = 0; i < 4; i++) {
-      const a = baseAngle + 1.85 + i * 1.12;
-      const r = 1.38 + (i % 2) * 0.22;
+    // Harvest cart on opposite side
+    const cartAngle = baseAngle + 3.2;
+    addUpgradeableProp(
+      hexGroup,
+      Math.cos(cartAngle) * 1.5,
+      topY,
+      Math.sin(cartAngle) * 1.5,
+      cartAngle,
+      "cartHigh",
+      0.86,
+      0.85,
+      assets,
+      () => buildWheatCluster(mats, bucket, 0),
+      sockets
+    );
+
+    // Lush golden wheat sheaves & hay bales ringing the tile
+    for (let i = 0; i < 5; i++) {
+      const a = baseAngle + 1.35 + i * 0.92;
+      if (Math.abs(a - cartAngle) < 0.45) continue;
+      const r = 1.4 + (i % 2) * 0.22;
       const bale = buildWheatCluster(mats, bucket, i);
       bale.position.set(Math.cos(a) * r, topY, Math.sin(a) * r);
       bale.rotation.y = a;
       hexGroup.add(bale);
     }
   } else if (hex.terrain === "ore") {
-    // Slate-indigo Tafraoute rocky mountain peaks + gleaming metallic gold/copper crystal veins!
-    const peakAngles = [baseAngle + 0.25, baseAngle + 2.15, baseAngle + 4.15];
+    // Dramatic Atlas rocky crags with snow-dusted tips + gleaming gold/copper crystal veins!
+    const peakAngles = [baseAngle + 0.25, baseAngle + 2.25, baseAngle + 4.25];
     peakAngles.forEach((a, idx) => {
-      const r = 1.44 + (idx % 2) * 0.14;
+      const r = 1.48 + (idx % 2) * 0.14;
       const px = Math.cos(a) * r;
       const pz = Math.sin(a) * r;
-      addUpgradeableProp(
-        hexGroup,
-        px,
-        topY,
-        pz,
-        a + idx,
-        idx % 2 === 0 ? "rocksA" : "rocksB",
-        1.22,
-        1.55,
-        assets,
-        () => buildProceduralMountainPeak(mats, bucket, idx),
-        sockets
-      );
+      // Procedural snow-capped peak always adds crisp Atlas mountain drama
+      const peak = buildProceduralMountainPeak(mats, bucket, idx);
+      peak.scale.setScalar(1.18);
+      peak.position.set(px, topY, pz);
+      peak.rotation.y = a + idx;
+      hexGroup.add(peak);
 
       // Gleaming metallic gold & copper crystal veins emerging beside each peak
       const crystals = buildOreCrystalCluster(mats, bucket, idx);
+      crystals.scale.setScalar(1.22);
       crystals.position.set(
-        Math.cos(a + 0.52) * 1.36,
+        Math.cos(a + 0.62) * 1.42,
         topY,
-        Math.sin(a + 0.52) * 1.36
+        Math.sin(a + 0.62) * 1.42
       );
       crystals.rotation.y = a * 2;
       hexGroup.add(crystals);
     });
   } else if (hex.terrain === "desert") {
-    // Sculpted Merzouga golden sand dunes + tiny oasis pool + desert palm!
-    const duneGeo = new THREE.SphereGeometry(0.95, 14, 10);
+    // Sculpted Merzouga golden sand dunes + shimmering turquoise oasis pool + palms!
+    const duneGeo = new THREE.SphereGeometry(1.02, 14, 10);
     bucket.geometries.add(duneGeo);
     const duneOffsets = [
-      { x: -0.95, z: -0.65, sx: 1.25, sy: 0.34, sz: 0.82, ry: 0.4 },
-      { x: 0.92, z: -0.45, sx: 1.05, sy: 0.28, sz: 0.72, ry: -0.6 },
-      { x: -0.25, z: 1.08, sx: 1.32, sy: 0.3, sz: 0.7, ry: 0.2 },
+      { x: -1.0, z: -0.7, sx: 1.32, sy: 0.4, sz: 0.86, ry: 0.4 },
+      { x: 0.96, z: -0.52, sx: 1.15, sy: 0.34, sz: 0.78, ry: -0.6 },
+      { x: -0.25, z: 1.15, sx: 1.38, sy: 0.36, sz: 0.76, ry: 0.2 },
     ];
     for (const d of duneOffsets) {
       const dune = new THREE.Mesh(duneGeo, mats.sandDune);
@@ -1432,23 +1620,40 @@ function populateHexBiomeProps(
       hexGroup.add(dune);
     }
 
-    // Tiny turquoise desert oasis pool
-    const poolGeo = new THREE.CylinderGeometry(0.54, 0.58, 0.05, 18);
+    // Turquoise desert oasis pool with wet sand rim
+    const rimGeo = new THREE.CylinderGeometry(0.76, 0.82, 0.04, 20);
+    const poolGeo = new THREE.CylinderGeometry(0.62, 0.66, 0.06, 20);
+    bucket.geometries.add(rimGeo);
     bucket.geometries.add(poolGeo);
+    const rim = new THREE.Mesh(rimGeo, mats.cedarMid);
+    rim.position.set(0.86, topY + 0.01, 0.8);
     const pool = new THREE.Mesh(poolGeo, mats.oasisWater);
-    pool.position.set(0.85, topY + 0.02, 0.78);
-    hexGroup.add(pool);
+    pool.position.set(0.86, topY + 0.03, 0.8);
+    hexGroup.add(rim, pool);
 
-    // Oasis palm leaning over the pool
+    // Leaning oasis palms
     addUpgradeableProp(
       hexGroup,
-      1.26,
+      1.34,
       topY,
-      0.56,
+      0.52,
       2.2,
       "palmBend",
-      0.95,
-      1.55,
+      1.08,
+      1.75,
+      assets,
+      () => buildProceduralCedar(mats, bucket, true),
+      sockets
+    );
+    addUpgradeableProp(
+      hexGroup,
+      0.56,
+      topY,
+      1.32,
+      -0.8,
+      "palmStraight",
+      0.88,
+      1.48,
       assets,
       () => buildProceduralCedar(mats, bucket, true),
       sockets
@@ -1684,21 +1889,32 @@ function buildWheatCluster(
   variant: number
 ): THREE.Group {
   const g = new THREE.Group();
+  const sheafGeo = new THREE.ConeGeometry(0.18, 0.48, 6);
   const baleGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.34, 10);
   baleGeo.rotateZ(Math.PI / 2);
+  bucket.geometries.add(sheafGeo);
   bucket.geometries.add(baleGeo);
 
-  const bale1 = new THREE.Mesh(baleGeo, mats.wheatGold);
-  bale1.position.y = 0.15;
-  bale1.castShadow = true;
-  g.add(bale1);
+  // Cluster of standing golden wheat sheaves
+  const tufts: Array<[number, number, number]> = [
+    [0, 0, 1.0],
+    [0.2, 0.14, 0.85],
+    [-0.18, 0.16, 0.9],
+  ];
+  for (const [tx, tz, sc] of tufts) {
+    const s = new THREE.Mesh(sheafGeo, mats.wheatGold);
+    s.position.set(tx, 0.22 * sc, tz);
+    s.scale.set(sc, sc, sc);
+    s.castShadow = true;
+    g.add(s);
+  }
 
   if (variant % 2 === 0) {
-    const bale2 = new THREE.Mesh(baleGeo, mats.wheatGold);
-    bale2.position.set(0.14, 0.15, 0.22);
-    bale2.rotation.y = 0.6;
-    bale2.castShadow = true;
-    g.add(bale2);
+    const bale = new THREE.Mesh(baleGeo, mats.wheatGold);
+    bale.position.set(0.14, 0.16, -0.2);
+    bale.rotation.y = 0.6;
+    bale.castShadow = true;
+    g.add(bale);
   }
   return g;
 }
@@ -1709,20 +1925,28 @@ function buildProceduralMountainPeak(
   variant: number
 ): THREE.Group {
   const g = new THREE.Group();
-  const p1Geo = new THREE.ConeGeometry(0.56, 1.18, 6);
-  const p2Geo = new THREE.ConeGeometry(0.38, 0.78, 5);
+  const p1Geo = new THREE.ConeGeometry(0.58, 1.32, 6);
+  const p2Geo = new THREE.ConeGeometry(0.4, 0.88, 5);
+  const snowGeo = new THREE.ConeGeometry(0.24, 0.42, 6);
   bucket.geometries.add(p1Geo);
   bucket.geometries.add(p2Geo);
+  bucket.geometries.add(snowGeo);
 
   const p1 = new THREE.Mesh(p1Geo, mats.basalt);
-  p1.position.y = 0.56;
+  p1.position.y = 0.64;
   p1.rotation.y = variant * 0.9;
   p1.castShadow = true;
   p1.receiveShadow = true;
   g.add(p1);
 
+  // Crisp snow-dusted High Atlas peak cap
+  const snow = new THREE.Mesh(snowGeo, mats.sheepWool);
+  snow.position.y = 1.12;
+  snow.rotation.y = variant * 0.9;
+  g.add(snow);
+
   const p2 = new THREE.Mesh(p2Geo, mats.basalt);
-  p2.position.set(0.34, 0.36, 0.18);
+  p2.position.set(0.36, 0.42, 0.18);
   p2.rotation.y = variant * 1.4;
   p2.castShadow = true;
   g.add(p2);
@@ -1954,7 +2178,7 @@ function buildCoastalHarbors(
       baseRotY: 0,
     });
 
-    // Crisp floating Harbor Badge Sprite above the pier
+    // Crisp floating Harbor Badge Sprite above the pier (larger for mobile portrait readability)
     const badgeTex = createHarborBadgeTexture(port, bucket);
     const badgeMat = new THREE.SpriteMaterial({
       map: badgeTex,
@@ -1964,78 +2188,300 @@ function buildCoastalHarbors(
     });
     bucket.materials.add(badgeMat);
     const badge = new THREE.Sprite(badgeMat);
-    badge.position.set(port.x + port.outX * 0.25, 1.55, port.z + port.outZ * 0.25);
-    badge.scale.set(1.85, 1.04, 1);
+    badge.position.set(port.x + port.outX * 0.25, 1.72, port.z + port.outZ * 0.25);
+    badge.scale.set(2.15, 1.2, 1);
     parent.add(badge);
   });
+}
+
+/* -------------------------------------------------------------------------- */
+/*       SURROUNDING MOROCCAN ATLAS WORLD (PEAKS, ISLETS, CLOUDS, BIRDS)      */
+/* -------------------------------------------------------------------------- */
+
+function buildProceduralCloud(bucket: DisposableBucket): THREE.Group {
+  const g = new THREE.Group();
+  const puffGeo = new THREE.SphereGeometry(0.95, 10, 8);
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: "#fff4e6",
+    emissive: "#f59e0b",
+    emissiveIntensity: 0.08,
+    roughness: 0.95,
+    transparent: true,
+    opacity: 0.88,
+  });
+  bucket.geometries.add(puffGeo);
+  bucket.materials.add(cloudMat);
+
+  const puffs: Array<[number, number, number, number]> = [
+    [0, 0.2, 0, 1.15],
+    [-1.05, 0.0, 0.15, 0.88],
+    [1.08, 0.05, -0.1, 0.92],
+    [0.35, 0.38, 0.45, 0.72],
+  ];
+  for (const [x, y, z, s] of puffs) {
+    const m = new THREE.Mesh(puffGeo, cloudMat);
+    m.position.set(x, y, z);
+    m.scale.set(s * 1.2, s * 0.65, s * 0.9);
+    g.add(m);
+  }
+  return g;
+}
+
+function buildSurroundingAtlasWorld(
+  parent: THREE.Group,
+  assets: QafilaAssetMap,
+  mats: SharedPropMaterials,
+  bucket: DisposableBucket,
+  driftingClouds: HexArchipelagoHandle["driftingClouds"],
+  circlingBirds: HexArchipelagoHandle["circlingBirds"],
+  sockets: PropUpgradeSocket[]
+): void {
+  // 1. Distant Atlas Mountain Silhouettes framing the sunset horizon (very cheap low-poly cones)
+  const mtnGeo = new THREE.ConeGeometry(6.2, 10.5, 6);
+  const mtnSnowGeo = new THREE.ConeGeometry(2.3, 3.4, 6);
+  const mtnMat = new THREE.MeshStandardMaterial({
+    color: "#6b4752",
+    roughness: 0.95,
+    metalness: 0.02,
+  });
+  const mtnMatFar = new THREE.MeshStandardMaterial({
+    color: "#523b56",
+    roughness: 0.96,
+    metalness: 0.02,
+  });
+  const mtnSnowMat = new THREE.MeshStandardMaterial({
+    color: "#fde8d7",
+    roughness: 0.88,
+  });
+  bucket.geometries.add(mtnGeo);
+  bucket.geometries.add(mtnSnowGeo);
+  bucket.materials.add(mtnMat);
+  bucket.materials.add(mtnMatFar);
+  bucket.materials.add(mtnSnowMat);
+
+  const mountainCount = 16;
+  for (let i = 0; i < mountainCount; i++) {
+    const angle = (i / mountainCount) * Math.PI * 2 + hashSeed(i * 19) * 0.24;
+    const dist = 37 + hashSeed(i * 41) * 12;
+    const scaleH = 0.75 + hashSeed(i * 29) * 1.15;
+    const scaleW = 0.9 + hashSeed(i * 53) * 0.85;
+
+    const peakGroup = new THREE.Group();
+    peakGroup.position.set(Math.cos(angle) * dist, -0.6, Math.sin(angle) * dist);
+    peakGroup.rotation.y = angle + i;
+
+    const peak = new THREE.Mesh(mtnGeo, i % 2 === 0 ? mtnMat : mtnMatFar);
+    peak.scale.set(scaleW, scaleH, scaleW);
+    peak.position.y = (10.5 * scaleH) * 0.44;
+    peakGroup.add(peak);
+
+    if (scaleH > 1.25) {
+      const cap = new THREE.Mesh(mtnSnowGeo, mtnSnowMat);
+      cap.scale.set(scaleW * 0.98, scaleH * 0.96, scaleW * 0.98);
+      cap.position.y = 10.5 * scaleH * 0.78;
+      peakGroup.add(cap);
+    }
+
+    parent.add(peakGroup);
+  }
+
+  // 2. Decorative coastal palm islets & sea rocks scattered around the turquoise lagoon
+  const isletSandGeo = new THREE.CylinderGeometry(1.15, 1.85, 0.52, 9);
+  const seaRockGeo = new THREE.DodecahedronGeometry(0.68, 0);
+  bucket.geometries.add(isletSandGeo);
+  bucket.geometries.add(seaRockGeo);
+
+  const isletSpecs = [
+    { angle: 0.42, dist: 18.2, scale: 1.15, palm: true },
+    { angle: 1.65, dist: 19.6, scale: 0.95, palm: true },
+    { angle: 2.78, dist: 17.8, scale: 1.25, palm: true },
+    { angle: 3.92, dist: 20.4, scale: 1.0, palm: false },
+    { angle: 5.05, dist: 18.8, scale: 1.12, palm: true },
+    { angle: 5.88, dist: 21.5, scale: 0.85, palm: false },
+  ];
+
+  isletSpecs.forEach((sp, idx) => {
+    const ix = Math.cos(sp.angle) * sp.dist;
+    const iz = Math.sin(sp.angle) * sp.dist;
+    const isl = new THREE.Group();
+    isl.position.set(ix, -0.28, iz);
+    isl.scale.setScalar(sp.scale);
+
+    const sand = new THREE.Mesh(isletSandGeo, mats.sandDune);
+    sand.position.y = 0.08;
+    sand.receiveShadow = true;
+    isl.add(sand);
+
+    const rock = new THREE.Mesh(seaRockGeo, mats.basalt);
+    rock.position.set(-0.55, 0.25, 0.35);
+    rock.scale.set(1.1, 0.72, 0.9);
+    rock.rotation.y = idx * 1.1;
+    isl.add(rock);
+
+    if (sp.palm) {
+      addUpgradeableProp(
+        isl,
+        0.25,
+        0.3,
+        -0.18,
+        sp.angle + idx,
+        idx % 2 === 0 ? "palmBend" : "palmStraight",
+        1.15,
+        1.9,
+        assets,
+        () => buildProceduralCedar(mats, bucket, true),
+        sockets
+      );
+    }
+
+    parent.add(isl);
+  });
+
+  // 3. Drifting fluffy 3D clouds high outside the archipelago perimeter (never block taps)
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 7) * Math.PI * 2 + 0.3;
+    const radius = 21 + (i % 3) * 5.2;
+    const baseY = 8.8 + (i % 3) * 1.8;
+    const cloudWrap = addUpgradeableProp(
+      parent,
+      Math.cos(angle) * radius,
+      baseY,
+      Math.sin(angle) * radius,
+      angle,
+      "cloud",
+      3.8 + (i % 2) * 1.2,
+      2.2,
+      assets,
+      () => buildProceduralCloud(bucket),
+      sockets
+    );
+    driftingClouds.push({
+      obj: cloudWrap,
+      angle,
+      radius,
+      speed: 0.018 + (i % 3) * 0.006,
+      baseY,
+      phase: i * 1.4,
+    });
+  }
+
+  // 4. Graceful circling seabirds gliding over the outer turquoise lagoon
+  const wingGeo = new THREE.BoxGeometry(0.46, 0.03, 0.14);
+  wingGeo.translate(0.23, 0, 0);
+  const birdMat = new THREE.MeshStandardMaterial({
+    color: "#fffbeb",
+    emissive: "#fde68a",
+    emissiveIntensity: 0.18,
+    roughness: 0.6,
+  });
+  bucket.geometries.add(wingGeo);
+  bucket.materials.add(birdMat);
+
+  for (let i = 0; i < 4; i++) {
+    const birdGroup = new THREE.Group();
+    const leftWing = new THREE.Mesh(wingGeo, birdMat);
+    const rightWing = new THREE.Mesh(wingGeo, birdMat);
+    rightWing.scale.x = -1;
+    birdGroup.add(leftWing, rightWing);
+
+    const angle = (i / 4) * Math.PI * 2 + 0.5;
+    const radius = 14.5 + (i % 2) * 3.8;
+    const baseY = 5.6 + (i % 3) * 0.9;
+    birdGroup.position.set(Math.cos(angle) * radius, baseY, Math.sin(angle) * radius);
+    parent.add(birdGroup);
+
+    circlingBirds.push({
+      obj: birdGroup,
+      leftWing,
+      rightWing,
+      angle,
+      radius,
+      speed: 0.22 + (i % 2) * 0.06,
+      baseY,
+      phase: i * 1.9,
+    });
+  }
 }
 
 /* -------------------------------------------------------------------------- */
 /*                     PLAYER 3D PIECES & DESERT BANDIT                       */
 /* -------------------------------------------------------------------------- */
 
+function isLightPlayerColor(colorHex: string): boolean {
+  const c = new THREE.Color(colorHex);
+  const luma = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  return luma > 0.72;
+}
+
 /**
- * Raised stone-paved Moroccan Caravan Road segment aligned cleanly between edge.v1 & edge.v2.
+ * High-contrast, solid player-colored Moroccan Caravan Road segment with crisp dark outline base
+ * so connected routes & Longest Road read effortlessly on mobile portrait screens.
  */
 export function buildCaravanRoadMesh(
   edge: QafilaEdge,
   colorHex: string
 ): THREE.Group {
   const g = new THREE.Group();
-  g.position.set(edge.x, 0.44, edge.z);
+  g.position.set(edge.x, 0.54, edge.z);
   g.rotation.y = -edge.angle;
 
-  const stoneMat = new THREE.MeshStandardMaterial({
-    color: "#e2d4bc",
-    roughness: 0.75,
-    metalness: 0.08,
+  const isLight = isLightPlayerColor(colorHex);
+
+  const outlineMat = new THREE.MeshStandardMaterial({
+    color: "#0f172a",
+    roughness: 0.78,
+    metalness: 0.18,
   });
-  const trimMat = new THREE.MeshStandardMaterial({
+  const playerMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.28,
-    roughness: 0.36,
-    metalness: 0.22,
+    emissiveIntensity: isLight ? 0.22 : 0.36,
+    roughness: 0.3,
+    metalness: 0.16,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: isLight ? "#1e293b" : "#fffbeb",
+    emissive: isLight ? "#0f172a" : "#fde68a",
+    emissiveIntensity: isLight ? 0.05 : 0.28,
+    roughness: 0.35,
   });
   const lanternMat = new THREE.MeshStandardMaterial({
     color: "#fef08a",
     emissive: "#f59e0b",
-    emissiveIntensity: 1.1,
+    emissiveIntensity: 1.2,
     roughness: 0.2,
   });
 
-  // Central stone-paved roadbed
-  const roadGeo = new THREE.BoxGeometry(1.64, 0.14, 0.34);
-  const road = new THREE.Mesh(roadGeo, stoneMat);
-  road.position.y = 0.07;
-  road.castShadow = true;
-  road.receiveShadow = true;
-  g.add(road);
+  // Grounded dark obsidian stone skirt (extends down so roads sit flush across any hex height)
+  const baseGeo = new THREE.BoxGeometry(1.78, 0.26, 0.52);
+  const base = new THREE.Mesh(baseGeo, outlineMat);
+  base.position.y = -0.02;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
 
-  // Vivid player-colored side curb rails
-  const curbGeo = new THREE.BoxGeometry(1.68, 0.18, 0.09);
-  const c1 = new THREE.Mesh(curbGeo, trimMat);
-  c1.position.set(0, 0.09, 0.18);
-  c1.castShadow = true;
-  const c2 = new THREE.Mesh(curbGeo, trimMat);
-  c2.position.set(0, 0.09, -0.18);
-  c2.castShadow = true;
-  g.add(c1, c2);
+  // Bold solid player-colored road beam — unmistakable even from full-island mobile overview!
+  const deckGeo = new THREE.BoxGeometry(1.66, 0.22, 0.38);
+  const deck = new THREE.Mesh(deckGeo, playerMat);
+  deck.position.y = 0.12;
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  g.add(deck);
 
-  // Colored center Moroccan runner stripe
-  const runnerGeo = new THREE.BoxGeometry(1.48, 0.03, 0.12);
-  const runner = new THREE.Mesh(runnerGeo, trimMat);
-  runner.position.y = 0.15;
-  g.add(runner);
+  // Crisp center runner stripe for extra readability
+  const stripeGeo = new THREE.BoxGeometry(1.42, 0.04, 0.1);
+  const stripe = new THREE.Mesh(stripeGeo, accentMat);
+  stripe.position.y = 0.24;
+  g.add(stripe);
 
   // Mini glowing trail lanterns at both ends
-  const postGeo = new THREE.CylinderGeometry(0.025, 0.03, 0.22, 6);
-  const bulbGeo = new THREE.SphereGeometry(0.055, 8, 8);
+  const postGeo = new THREE.CylinderGeometry(0.03, 0.035, 0.24, 6);
+  const bulbGeo = new THREE.SphereGeometry(0.065, 8, 8);
   for (const dir of [-0.66, 0.66]) {
-    const post = new THREE.Mesh(postGeo, trimMat);
-    post.position.set(dir, 0.2, 0.16);
+    const post = new THREE.Mesh(postGeo, outlineMat);
+    post.position.set(dir, 0.26, 0.18);
     const bulb = new THREE.Mesh(bulbGeo, lanternMat);
-    bulb.position.set(dir, 0.32, 0.16);
+    bulb.position.set(dir, 0.4, 0.18);
     g.add(post, bulb);
   }
 
@@ -2043,185 +2489,236 @@ export function buildCaravanRoadMesh(
 }
 
 /**
- * Player Village: Moroccan Kasbah courtyard house + player-colored roof dome & banner flag.
+ * Player Village (دوار): ~35% larger, unmistakable Moroccan Riad house with bold player-colored
+ * base collar, solid player-colored dome roof & parapet, whitewashed walls, and large waving flag!
  */
 export function buildPlayerVillageMesh(
   colorHex: string,
-  assets: QafilaAssetMap
+  _assets: QafilaAssetMap
 ): THREE.Group {
   const g = new THREE.Group();
+  const isLight = isLightPlayerColor(colorHex);
 
   const playerMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.25,
-    roughness: 0.36,
-    metalness: 0.22,
+    emissiveIntensity: isLight ? 0.24 : 0.38,
+    roughness: 0.28,
+    metalness: 0.18,
   });
-  const plasterMat = new THREE.MeshStandardMaterial({
-    color: "#f8ecd6",
-    roughness: 0.78,
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: isLight ? "#e2e8f0" : "#fffaf0",
+    roughness: 0.72,
     metalness: 0.04,
   });
-  const plinthMat = new THREE.MeshStandardMaterial({
-    color: "#cbb08a",
-    roughness: 0.82,
+  const outlineMat = new THREE.MeshStandardMaterial({
+    color: "#0f172a",
+    roughness: 0.72,
+    metalness: 0.2,
   });
   const goldMat = new THREE.MeshStandardMaterial({
-    color: "#f59e0b",
-    roughness: 0.28,
-    metalness: 0.82,
+    color: "#fbbf24",
+    emissive: "#b45309",
+    emissiveIntensity: 0.28,
+    roughness: 0.22,
+    metalness: 0.85,
+  });
+  const doorGlowMat = new THREE.MeshStandardMaterial({
+    color: "#fef08a",
+    emissive: "#f59e0b",
+    emissiveIntensity: 1.35,
+    roughness: 0.2,
   });
 
-  // Grounded stone plinth + vivid player-color ring base
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.56, 0.14, 16), plinthMat);
-  plinth.position.y = 0.07;
-  plinth.castShadow = true;
-  plinth.receiveShadow = true;
-  g.add(plinth);
+  // Grounded stone foundation skirt extending down so it never floats on sloped/elevated hexes
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.74, 0.34, 16), outlineMat);
+  skirt.position.y = -0.02;
+  skirt.castShadow = true;
+  skirt.receiveShadow = true;
+  g.add(skirt);
 
-  const colorRing = new THREE.Mesh(new THREE.TorusGeometry(0.49, 0.065, 8, 20), playerMat);
-  colorRing.rotation.x = Math.PI / 2;
-  colorRing.position.y = 0.14;
-  g.add(colorRing);
+  // Thick vivid player-colored token base collar (instantly visible from Top-Down & 3D!)
+  const colorPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.68, 0.14, 16), playerMat);
+  colorPlinth.position.y = 0.2;
+  colorPlinth.castShadow = true;
+  g.add(colorPlinth);
 
-  const villaModel = assets.villa ?? assets.towerSmall;
-  if (villaModel) {
-    const fitted = fitModelToFootprint(villaModel, 0.82, 0.88);
-    fitted.position.y = 0.14;
-    g.add(fitted);
-  } else {
-    // Sculpted Moroccan courtyard riad fallback
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.62), plasterMat);
-    body.position.y = 0.36;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    g.add(body);
+  // Dark contrast trim ring around the collar so even Pearl White pops sharply
+  const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.67, 0.055, 8, 22), outlineMat);
+  rimRing.rotation.x = Math.PI / 2;
+  rimRing.position.y = 0.24;
+  g.add(rimRing);
 
-    const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.66), playerMat);
-    parapet.position.y = 0.6;
-    parapet.castShadow = true;
-    g.add(parapet);
+  // Sculpted Moroccan Riad house body (crisp whitewashed plaster walls)
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.56, 0.8), wallMat);
+  body.position.y = 0.54;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
 
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      playerMat
-    );
-    dome.position.y = 0.62;
-    dome.castShadow = true;
-    g.add(dome);
+  // Warm glowing arched doorways on front & back
+  const doorGeo = new THREE.BoxGeometry(0.22, 0.32, 0.06);
+  for (const dz of [0.4, -0.4]) {
+    const door = new THREE.Mesh(doorGeo, doorGlowMat);
+    door.position.set(0, 0.44, dz);
+    g.add(door);
   }
 
-  // Player-colored rooftop cap & banner flag for instant team readability
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 0.72, 6), goldMat);
-  pole.position.set(0.26, 0.82, 0.22);
+  // Bold player-colored rooftop parapet + corner crenellations
+  const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.14, 0.9), playerMat);
+  parapet.position.y = 0.87;
+  parapet.castShadow = true;
+  g.add(parapet);
+
+  const merlonGeo = new THREE.BoxGeometry(0.16, 0.14, 0.16);
+  const corners: Array<[number, number]> = [
+    [-0.36, -0.36],
+    [0.36, -0.36],
+    [-0.36, 0.36],
+    [0.36, 0.36],
+  ];
+  for (const [cx, cz] of corners) {
+    const m = new THREE.Mesh(merlonGeo, isLight ? outlineMat : playerMat);
+    m.position.set(cx, 0.99, cz);
+    g.add(m);
+  }
+
+  // Prominent solid player-colored Moroccan Riad Dome covering the roof!
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.38, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    playerMat
+  );
+  dome.position.y = 0.92;
+  dome.castShadow = true;
+  g.add(dome);
+
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), goldMat);
+  finial.position.y = 1.32;
+  g.add(finial);
+
+  // Tall bold player-colored banner flag for instant ownership ID at any zoom
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.92, 6), goldMat);
+  pole.position.set(0.36, 1.08, 0.34);
   g.add(pole);
 
-  const flagGeo = new THREE.PlaneGeometry(0.38, 0.22);
-  flagGeo.translate(0.19, 0, 0);
+  const flagGeo = new THREE.PlaneGeometry(0.56, 0.32);
+  flagGeo.translate(0.28, 0, 0);
   const flagMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.35,
-    roughness: 0.4,
+    emissiveIntensity: isLight ? 0.25 : 0.48,
+    roughness: 0.32,
     side: THREE.DoubleSide,
   });
   const flag = new THREE.Mesh(flagGeo, flagMat);
-  flag.position.set(0.26, 1.04, 0.22);
+  flag.position.set(0.36, 1.36, 0.34);
   g.add(flag);
 
   return g;
 }
 
 /**
- * Upgraded Royal Kasbah: Grand fortified citadel with kasbah-tower.glb,
- * gleaming golden dome crown, glowing warm windows, and tall royal pennant!
+ * Upgraded Royal Kasbah (قصبة): Grand fortified Moroccan citadel (~40% larger & much taller than Village!)
+ * with 4 player-capped corner towers, a large PLAYER-COLORED glazed dome (crowned with gold crescent),
+ * glowing arch windows, dark contrast terrace, and tall royal pennant!
  */
 export function buildPlayerKasbahMesh(
   colorHex: string,
-  assets: QafilaAssetMap
+  _assets: QafilaAssetMap
 ): THREE.Group {
   const g = new THREE.Group();
+  const isLight = isLightPlayerColor(colorHex);
 
   const playerMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.32,
-    roughness: 0.32,
-    metalness: 0.28,
+    emissiveIntensity: isLight ? 0.26 : 0.42,
+    roughness: 0.26,
+    metalness: 0.22,
   });
   const stoneMat = new THREE.MeshStandardMaterial({
-    color: "#dfbe8c",
-    roughness: 0.76,
+    color: isLight ? "#e2e8f0" : "#f7e7cc",
+    roughness: 0.7,
     metalness: 0.06,
+  });
+  const outlineMat = new THREE.MeshStandardMaterial({
+    color: "#0f172a",
+    roughness: 0.72,
+    metalness: 0.22,
   });
   const goldMat = new THREE.MeshStandardMaterial({
     color: "#fbbf24",
     emissive: "#b45309",
-    emissiveIntensity: 0.3,
-    roughness: 0.2,
-    metalness: 0.88,
+    emissiveIntensity: 0.35,
+    roughness: 0.18,
+    metalness: 0.9,
   });
   const windowGlow = new THREE.MeshStandardMaterial({
     color: "#fef08a",
     emissive: "#f59e0b",
-    emissiveIntensity: 1.5,
+    emissiveIntensity: 1.6,
     roughness: 0.2,
   });
 
-  // Grand octagonal royal terrace plinth
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.74, 0.2, 8), stoneMat);
-  plinth.position.y = 0.1;
-  plinth.castShadow = true;
-  plinth.receiveShadow = true;
-  g.add(plinth);
+  // Grand grounded octagonal royal foundation skirt
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.92, 0.38, 8), outlineMat);
+  skirt.position.y = 0.0;
+  skirt.castShadow = true;
+  skirt.receiveShadow = true;
+  g.add(skirt);
 
-  const royalBand = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.085, 10, 24), playerMat);
-  royalBand.rotation.x = Math.PI / 2;
-  royalBand.position.y = 0.2;
-  g.add(royalBand);
+  // Wide vivid player-colored royal base collar
+  const royalPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.86, 0.18, 8), playerMat);
+  royalPlinth.position.y = 0.26;
+  royalPlinth.castShadow = true;
+  g.add(royalPlinth);
 
-  const towerModel = assets.kasbahTower;
-  if (towerModel) {
-    const fitted = fitModelToFootprint(towerModel, 0.96, 1.48);
-    fitted.position.y = 0.2;
-    g.add(fitted);
-  } else {
-    // Sculpted fortified Kasbah citadel fallback
-    const keep = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.05, 0.76), stoneMat);
-    keep.position.y = 0.72;
-    keep.castShadow = true;
-    keep.receiveShadow = true;
-    g.add(keep);
+  const rimBand = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.065, 10, 24), outlineMat);
+  rimBand.rotation.x = Math.PI / 2;
+  rimBand.position.y = 0.32;
+  g.add(rimBand);
 
-    // 4 corner bastion turrets
-    const turretGeo = new THREE.CylinderGeometry(0.14, 0.16, 1.18, 8);
-    const offsets: Array<[number, number]> = [
-      [-0.36, -0.36],
-      [0.36, -0.36],
-      [-0.36, 0.36],
-      [0.36, 0.36],
-    ];
-    for (const [tx, tz] of offsets) {
-      const t = new THREE.Mesh(turretGeo, stoneMat);
-      t.position.set(tx, 0.79, tz);
-      t.castShadow = true;
-      g.add(t);
+  // Main fortified Kasbah citadel keep (tall & commanding silhouette!)
+  const keep = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.32, 0.96), stoneMat);
+  keep.position.y = 1.0;
+  keep.castShadow = true;
+  keep.receiveShadow = true;
+  g.add(keep);
 
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.22, 8), playerMat);
-      cap.position.set(tx, 1.48, tz);
-      cap.castShadow = true;
-      g.add(cap);
-    }
+  // Mid-height player-colored royal sash band around the fortress
+  const sash = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.18, 1.04), playerMat);
+  sash.position.y = 1.62;
+  sash.castShadow = true;
+  g.add(sash);
+
+  // 4 tall corner bastion turrets capped with bright player-colored roofs
+  const turretGeo = new THREE.CylinderGeometry(0.18, 0.22, 1.48, 8);
+  const capGeo = new THREE.ConeGeometry(0.24, 0.34, 8);
+  const offsets: Array<[number, number]> = [
+    [-0.44, -0.44],
+    [0.44, -0.44],
+    [-0.44, 0.44],
+    [0.44, 0.44],
+  ];
+  for (const [tx, tz] of offsets) {
+    const t = new THREE.Mesh(turretGeo, stoneMat);
+    t.position.set(tx, 1.06, tz);
+    t.castShadow = true;
+    g.add(t);
+
+    const cap = new THREE.Mesh(capGeo, playerMat);
+    cap.position.set(tx, 1.96, tz);
+    cap.castShadow = true;
+    g.add(cap);
   }
 
-  // Warm glowing arch windows on all 4 sides
-  const winGeo = new THREE.BoxGeometry(0.16, 0.24, 0.06);
+  // Warm glowing Moroccan arch windows on all 4 sides
+  const winGeo = new THREE.BoxGeometry(0.22, 0.34, 0.06);
   const winPositions: Array<[number, number, number]> = [
-    [0, 0.85, 0.42],
-    [0, 0.85, -0.42],
-    [0.42, 0.85, 0],
-    [-0.42, 0.85, 0],
+    [0, 1.02, 0.5],
+    [0, 1.02, -0.5],
+    [0.5, 1.02, 0],
+    [-0.5, 1.02, 0],
   ];
   winPositions.forEach(([wx, wy, wz], idx) => {
     const w = new THREE.Mesh(winGeo, windowGlow);
@@ -2230,39 +2727,45 @@ export function buildPlayerKasbahMesh(
     g.add(w);
   });
 
-  // Gleaming Golden Dome Crown + crescent spire on top
-  const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.14, 14), playerMat);
-  crownBase.position.y = 1.56;
-  g.add(crownBase);
+  // Grand PLAYER-COLORED Glazed Moroccan Dome (NOT generic gold — so owner color is 100% instant!)
+  const crownDrum = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.46, 0.22, 16),
+    isLight ? outlineMat : goldMat
+  );
+  crownDrum.position.y = 1.78;
+  g.add(crownDrum);
 
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.32, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    goldMat
+    new THREE.SphereGeometry(0.46, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.64),
+    playerMat
   );
-  dome.position.y = 1.62;
+  dome.position.y = 1.88;
   dome.castShadow = true;
   g.add(dome);
 
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.28, 8), goldMat);
-  spire.position.y = 2.04;
-  g.add(spire);
+  // Gleaming golden royal spire crowning the player-colored dome
+  const spireBase = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), goldMat);
+  spireBase.position.y = 2.36;
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.34, 8), goldMat);
+  spire.position.y = 2.58;
+  g.add(spireBase, spire);
 
   // Tall waving royal pennant
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.92, 6), goldMat);
-  pole.position.set(0.36, 1.68, 0.32);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 1.05, 6), goldMat);
+  pole.position.set(0.46, 2.02, 0.42);
   g.add(pole);
 
-  const flagGeo = new THREE.PlaneGeometry(0.56, 0.3);
-  flagGeo.translate(0.28, 0, 0);
+  const flagGeo = new THREE.PlaneGeometry(0.72, 0.4);
+  flagGeo.translate(0.36, 0, 0);
   const flagMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.42,
-    roughness: 0.35,
+    emissiveIntensity: isLight ? 0.26 : 0.5,
+    roughness: 0.3,
     side: THREE.DoubleSide,
   });
   const pennant = new THREE.Mesh(flagGeo, flagMat);
-  pennant.position.set(0.36, 1.98, 0.32);
+  pennant.position.set(0.46, 2.36, 0.42);
   g.add(pennant);
 
   return g;
@@ -2402,8 +2905,8 @@ export interface QafilaDiceRig {
 }
 
 /**
- * Two crisp procedural 3D ivory-and-gold dice that tumble over the board center (~0.85s),
- * land face-up on exact [d1, d2] for ~1.8s, and fade neatly out.
+ * Two larger, mobile-readable 3D ivory-and-gold dice that tumble cleanly over the board center (~1.2s),
+ * land face-up on exact [d1, d2] above a golden halo tray for ~2.4s, and fade smoothly out.
  */
 export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
   const group = new THREE.Group();
@@ -2415,7 +2918,7 @@ export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
     faceValues.map((v) => {
       const mat = new THREE.MeshStandardMaterial({
         map: createDieFaceTexture(v, bucket),
-        roughness: 0.24,
+        roughness: 0.22,
         metalness: 0.1,
         transparent: true,
         opacity: 1,
@@ -2424,7 +2927,7 @@ export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
       return mat;
     });
 
-  const dieGeo = new THREE.BoxGeometry(1.18, 1.18, 1.18);
+  const dieGeo = new THREE.BoxGeometry(1.56, 1.56, 1.56);
   bucket.geometries.add(dieGeo);
 
   const mats1 = makeDieMaterials();
@@ -2435,28 +2938,43 @@ export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
   die1.castShadow = true;
   die2.castShadow = true;
 
-  // Soft glowing golden shadow halo underneath landed dice so they pop over any terrain
-  const auraGeo = new THREE.RingGeometry(0.65, 1.12, 24);
+  // Crisp dark shadow backdrop + golden aura ring beneath each die so faces pop on mobile portrait
+  const discGeo = new THREE.CircleGeometry(1.18, 28);
+  discGeo.rotateX(-Math.PI / 2);
+  const discMat = new THREE.MeshBasicMaterial({
+    color: "#090f1d",
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
+  const auraGeo = new THREE.RingGeometry(1.05, 1.38, 28);
   auraGeo.rotateX(-Math.PI / 2);
   const auraMat = new THREE.MeshBasicMaterial({
     color: "#fbbf24",
     transparent: true,
-    opacity: 0.4,
+    opacity: 0.65,
     depthWrite: false,
   });
+  bucket.geometries.add(discGeo);
   bucket.geometries.add(auraGeo);
+  bucket.materials.add(discMat);
   bucket.materials.add(auraMat);
+
+  const shadow1 = new THREE.Mesh(discGeo, discMat);
+  const shadow2 = new THREE.Mesh(discGeo, discMat);
   const aura1 = new THREE.Mesh(auraGeo, auraMat);
   const aura2 = new THREE.Mesh(auraGeo, auraMat);
-  aura1.position.y = 2.02;
-  aura2.position.y = 2.02;
+  shadow1.position.y = 2.32;
+  shadow2.position.y = 2.32;
+  aura1.position.y = 2.34;
+  aura2.position.y = 2.34;
 
-  group.add(die1, die2, aura1, aura2);
+  group.add(die1, die2, shadow1, shadow2, aura1, aura2);
 
   let active = false;
   let elapsed = 0;
-  const TUMBLE_DUR = 0.85;
-  const HOLD_DUR = 1.8;
+  const TUMBLE_DUR = 1.22;
+  const HOLD_DUR = 2.4;
   const FADE_DUR = 0.45;
   const TOTAL_DUR = TUMBLE_DUR + HOLD_DUR + FADE_DUR;
 
@@ -2469,7 +2987,8 @@ export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
   function setDiceOpacity(alpha: number) {
     for (const m of mats1) m.opacity = alpha;
     for (const m of mats2) m.opacity = alpha;
-    auraMat.opacity = alpha * 0.42;
+    discMat.opacity = alpha * 0.55;
+    auraMat.opacity = alpha * 0.65;
   }
 
   function toss(d1: number, d2: number) {
@@ -2480,8 +2999,8 @@ export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
     group.visible = true;
     setDiceOpacity(1);
 
-    const yaw1 = (Math.random() - 0.5) * 0.65;
-    const yaw2 = (Math.random() - 0.5) * 0.65;
+    const yaw1 = (Math.random() - 0.5) * 0.5;
+    const yaw2 = (Math.random() - 0.5) * 0.5;
     targetQuat1
       .setFromAxisAngle(UP_AXIS, yaw1)
       .multiply(DIE_FACE_UP_QUATERNIONS[v1]);
@@ -2499,51 +3018,63 @@ export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
       return;
     }
 
-    const landY = 2.65;
+    const landY = 3.2;
 
     if (elapsed < TUMBLE_DUR) {
       const t = elapsed / TUMBLE_DUR;
       const easeOut = 1 - Math.pow(1 - t, 3);
-      // Bouncy arc over board center
-      const arc1 = Math.abs(Math.sin(t * Math.PI * 1.5)) * (1 - t * 0.72) * 3.8;
-      const arc2 = Math.abs(Math.sin(t * Math.PI * 1.5 + 0.35)) * (1 - t * 0.72) * 4.0;
+      // Satisfying 2-bounce physical arc over board center
+      const arc1 = Math.abs(Math.sin(t * Math.PI * 2.0)) * Math.pow(1 - t, 1.35) * 5.2;
+      const arc2 = Math.abs(Math.sin(t * Math.PI * 2.0 + 0.38)) * Math.pow(1 - t, 1.35) * 5.5;
 
-      die1.position.set(-2.6 + easeOut * 1.65, landY + arc1, 1.4 - easeOut * 1.35);
-      die2.position.set(2.6 - easeOut * 1.65, landY + arc2, -1.2 + easeOut * 1.25);
+      die1.position.set(-3.4 + easeOut * 2.1, landY + arc1, 1.6 - easeOut * 1.55);
+      die2.position.set(3.4 - easeOut * 2.1, landY + arc2, -1.4 + easeOut * 1.45);
 
-      const spinAngle = (1 - easeOut) * Math.PI * 5.2;
+      const spinAngle = (1 - easeOut) * Math.PI * 6.0;
       spinQuat.setFromAxisAngle(spinAxis1, spinAngle);
       die1.quaternion.copy(targetQuat1).multiply(spinQuat);
 
       spinQuat.setFromAxisAngle(spinAxis2, spinAngle * 1.12);
       die2.quaternion.copy(targetQuat2).multiply(spinQuat);
 
-      const scale = 0.75 + easeOut * 0.3;
+      const scale = 0.78 + easeOut * 0.28;
       die1.scale.setScalar(scale);
       die2.scale.setScalar(scale);
-      aura1.position.set(die1.position.x, 2.02, die1.position.z);
-      aura2.position.set(die2.position.x, 2.02, die2.position.z);
-      aura1.scale.setScalar(0.5 + easeOut * 0.5);
-      aura2.scale.setScalar(0.5 + easeOut * 0.5);
+
+      shadow1.position.set(die1.position.x, 2.32, die1.position.z);
+      shadow2.position.set(die2.position.x, 2.32, die2.position.z);
+      aura1.position.set(die1.position.x, 2.34, die1.position.z);
+      aura2.position.set(die2.position.x, 2.34, die2.position.z);
+      const auraSc = 0.45 + easeOut * 0.55;
+      shadow1.scale.setScalar(auraSc);
+      shadow2.scale.setScalar(auraSc);
+      aura1.scale.setScalar(auraSc);
+      aura2.scale.setScalar(auraSc);
     } else if (elapsed < TUMBLE_DUR + HOLD_DUR) {
       const holdT = (elapsed - TUMBLE_DUR) / HOLD_DUR;
-      const gentleFloat = Math.sin(holdT * Math.PI * 3) * 0.06;
-      die1.position.set(-0.95, landY + gentleFloat, 0.05);
-      die2.position.set(0.95, landY - gentleFloat * 0.8, 0.05);
+      const gentleFloat = Math.sin(holdT * Math.PI * 3.5) * 0.07;
+      die1.position.set(-1.3, landY + gentleFloat, 0.05);
+      die2.position.set(1.3, landY - gentleFloat * 0.8, 0.05);
       die1.quaternion.copy(targetQuat1);
       die2.quaternion.copy(targetQuat2);
-      die1.scale.setScalar(1.05);
-      die2.scale.setScalar(1.05);
-      aura1.position.set(-0.95, 2.02, 0.05);
-      aura2.position.set(0.95, 2.02, 0.05);
+      die1.scale.setScalar(1.06);
+      die2.scale.setScalar(1.06);
+      shadow1.position.set(-1.3, 2.32, 0.05);
+      shadow2.position.set(1.3, 2.32, 0.05);
+      aura1.position.set(-1.3, 2.34, 0.05);
+      aura2.position.set(1.3, 2.34, 0.05);
+      shadow1.scale.setScalar(1);
+      shadow2.scale.setScalar(1);
+      aura1.scale.setScalar(1 + Math.sin(holdT * Math.PI * 4) * 0.05);
+      aura2.scale.setScalar(1 + Math.sin(holdT * Math.PI * 4) * 0.05);
       setDiceOpacity(1);
     } else {
       const fadeT = (elapsed - TUMBLE_DUR - HOLD_DUR) / FADE_DUR;
       const alpha = Math.max(0, 1 - fadeT);
-      die1.position.y = landY + fadeT * 0.85;
-      die2.position.y = landY + fadeT * 0.85;
-      die1.scale.setScalar(1.05 * (1 - fadeT * 0.35));
-      die2.scale.setScalar(1.05 * (1 - fadeT * 0.35));
+      die1.position.y = landY + fadeT * 0.9;
+      die2.position.y = landY + fadeT * 0.9;
+      die1.scale.setScalar(1.06 * (1 - fadeT * 0.3));
+      die2.scale.setScalar(1.06 * (1 - fadeT * 0.3));
       setDiceOpacity(alpha);
     }
   }
@@ -2552,7 +3083,7 @@ export function createQafilaDiceRig(bucket: DisposableBucket): QafilaDiceRig {
 }
 
 /* -------------------------------------------------------------------------- */
-/*                     RISING RESOURCE ORBS & TAP RIPPLES                     */
+/*          SOURCE->BUILDING HARVEST POPUPS, ORBS & TAP RIPPLES               */
 /* -------------------------------------------------------------------------- */
 
 interface RisingOrb {
@@ -2569,6 +3100,19 @@ interface RisingOrb {
   phase: number;
 }
 
+interface FloatingHarvestPopup {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  age: number;
+  duration: number;
+  baseScaleX: number;
+  baseScaleY: number;
+}
+
 interface TapRipple {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
@@ -2579,16 +3123,129 @@ interface TapRipple {
 export interface QafilaFxSystem {
   group: THREE.Group;
   spawnHarvestOrbs: (x: number, z: number, terrain: QafilaTerrain, count?: number) => void;
+  spawnHarvestPopup: (
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number,
+    resource: QafilaResource,
+    amount: number,
+    playerColorHex: string,
+    delaySec?: number
+  ) => void;
+  spawnBlockedPopup: (x: number, z: number) => void;
   spawnTapRipple: (x: number, z: number, colorHex?: string) => void;
   update: (dt: number) => void;
+}
+
+function createHarvestBadgeTexture(
+  resource: QafilaResource,
+  amount: number,
+  playerColorHex: string,
+  bucket: DisposableBucket
+): THREE.CanvasTexture {
+  const w = 256;
+  const h = 112;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+
+  const meta = RESOURCE_META[resource];
+
+  // Rounded high-contrast badge pill
+  const r = 46;
+  ctx.beginPath();
+  ctx.moveTo(10 + r, 10);
+  ctx.lineTo(w - 10 - r, 10);
+  ctx.quadraticCurveTo(w - 10, 10, w - 10, 10 + r);
+  ctx.lineTo(w - 10, h - 10 - r);
+  ctx.quadraticCurveTo(w - 10, h - 10, w - 10 - r, h - 10);
+  ctx.lineTo(10 + r, h - 10);
+  ctx.quadraticCurveTo(10, h - 10, 10, h - 10 - r);
+  ctx.lineTo(10, 10 + r);
+  ctx.quadraticCurveTo(10, 10, 10 + r, 10);
+  ctx.closePath();
+
+  ctx.fillStyle = "rgba(9, 15, 29, 0.94)";
+  ctx.fill();
+
+  // Thick player-colored outer border so ownership reads immediately
+  ctx.strokeStyle = playerColorHex;
+  ctx.lineWidth = 10;
+  ctx.stroke();
+
+  // Solid player color dot on the left
+  ctx.fillStyle = playerColorHex;
+  ctx.beginPath();
+  ctx.arc(54, h / 2, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Bold "+1" / "+2" amount + resource emoji
+  ctx.fillStyle = "#fef08a";
+  ctx.font = "900 50px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`+${amount} ${meta.emoji}`, 152, h / 2 + 2);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  bucket.textures.add(tex);
+  return tex;
+}
+
+function createBlockedBadgeTexture(bucket: DisposableBucket): THREE.CanvasTexture {
+  const w = 256;
+  const h = 96;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+
+  const r = 38;
+  ctx.beginPath();
+  ctx.moveTo(10 + r, 10);
+  ctx.lineTo(w - 10 - r, 10);
+  ctx.quadraticCurveTo(w - 10, 10, w - 10, 10 + r);
+  ctx.lineTo(w - 10, h - 10 - r);
+  ctx.quadraticCurveTo(w - 10, h - 10, w - 10 - r, h - 10);
+  ctx.lineTo(10 + r, h - 10);
+  ctx.quadraticCurveTo(10, h - 10, 10, h - 10 - r);
+  ctx.lineTo(10, 10 + r);
+  ctx.quadraticCurveTo(10, 10, 10 + r, 10);
+  ctx.closePath();
+
+  ctx.fillStyle = "rgba(127, 29, 29, 0.94)";
+  ctx.fill();
+  ctx.strokeStyle = "#fca5a5";
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 40px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("🚫 محاصر", w / 2, h / 2 + 2);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  bucket.textures.add(tex);
+  return tex;
 }
 
 export function createQafilaFxSystem(
   bucket: DisposableBucket
 ): QafilaFxSystem {
   const glowSpriteTex = createGlowSpriteTexture(bucket);
+  const blockedTex = createBlockedBadgeTexture(bucket);
+  const badgeTexCache = new Map<string, THREE.CanvasTexture>();
+
   const group = new THREE.Group();
   const orbs: RisingOrb[] = [];
+  const popups: FloatingHarvestPopup[] = [];
   const ripples: TapRipple[] = [];
 
   const orbGeo = new THREE.OctahedronGeometry(0.22, 1);
@@ -2612,7 +3269,7 @@ export function createQafilaFxSystem(
         opacity: 1,
       });
       const mesh = new THREE.Mesh(orbGeo, mat);
-      mesh.position.set(x + Math.cos(a) * spread * 0.45, 0.72, z + Math.sin(a) * spread * 0.45);
+      mesh.position.set(x + Math.cos(a) * spread * 0.45, 0.82, z + Math.sin(a) * spread * 0.45);
       group.add(mesh);
 
       const spriteMat = new THREE.SpriteMaterial({
@@ -2638,10 +3295,83 @@ export function createQafilaFxSystem(
         driftX: Math.cos(a) * spread,
         driftZ: Math.sin(a) * spread,
         age: -i * 0.06,
-        duration: 1.35 + Math.random() * 0.35,
+        duration: 1.5 + Math.random() * 0.35,
         phase: Math.random() * Math.PI * 2,
       });
     }
+  }
+
+  function spawnHarvestPopup(
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number,
+    resource: QafilaResource,
+    amount: number,
+    playerColorHex: string,
+    delaySec = 0
+  ) {
+    const key = `${resource}:${amount}:${playerColorHex}`;
+    let tex = badgeTexCache.get(key);
+    if (!tex) {
+      tex = createHarvestBadgeTexture(resource, amount, playerColorHex, bucket);
+      badgeTexCache.set(key, tex);
+    }
+
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 1,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 25;
+    sprite.position.set(fromX, 1.15, fromZ);
+    sprite.scale.set(0.01, 0.01, 1);
+    sprite.visible = delaySec <= 0;
+    group.add(sprite);
+
+    popups.push({
+      sprite,
+      mat,
+      fromX,
+      fromZ,
+      toX,
+      toZ,
+      age: -delaySec,
+      duration: 2.55,
+      baseScaleX: 2.55,
+      baseScaleY: 1.12,
+    });
+  }
+
+  function spawnBlockedPopup(x: number, z: number) {
+    const mat = new THREE.SpriteMaterial({
+      map: blockedTex,
+      transparent: true,
+      opacity: 1,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 26;
+    sprite.position.set(x, 1.75, z);
+    sprite.scale.set(0.01, 0.01, 1);
+    group.add(sprite);
+
+    popups.push({
+      sprite,
+      mat,
+      fromX: x,
+      fromZ: z,
+      toX: x,
+      toZ: z,
+      age: -0.15,
+      duration: 2.4,
+      baseScaleX: 2.75,
+      baseScaleY: 1.04,
+    });
   }
 
   function spawnTapRipple(x: number, z: number, colorHex = "#fbbf24") {
@@ -2653,9 +3383,9 @@ export function createQafilaFxSystem(
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(rippleGeo, mat);
-    mesh.position.set(x, 0.58, z);
+    mesh.position.set(x, 0.68, z);
     group.add(mesh);
-    ripples.push({ mesh, mat, age: 0, duration: 0.48 });
+    ripples.push({ mesh, mat, age: 0, duration: 0.52 });
   }
 
   function update(dt: number) {
@@ -2680,7 +3410,7 @@ export function createQafilaFxSystem(
       }
 
       const easeOut = 1 - Math.pow(1 - t, 2.2);
-      const y = 0.75 + easeOut * 3.15;
+      const y = 0.85 + easeOut * 3.15;
       const spiral = Math.sin(o.age * 6.5 + o.phase) * 0.16 * (1 - t);
       o.mesh.position.set(
         o.startX + o.driftX * easeOut + spiral,
@@ -2700,6 +3430,41 @@ export function createQafilaFxSystem(
       o.spriteMat.opacity = alpha * 0.85;
     }
 
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const p = popups[i];
+      p.age += dt;
+      if (p.age < 0) {
+        p.sprite.visible = false;
+        continue;
+      }
+      p.sprite.visible = true;
+
+      const t = p.age / p.duration;
+      if (t >= 1) {
+        group.remove(p.sprite);
+        p.mat.dispose();
+        popups.splice(i, 1);
+        continue;
+      }
+
+      // Phase 1 (0..0.38): Arc cleanly from producing hex -> earning building!
+      // Phase 2 (0.38..1.0): Hover & gently rise above the building so player clearly reads it!
+      const travelT = Math.min(1, t / 0.38);
+      const easeTravel = 1 - Math.pow(1 - travelT, 3);
+      const x = THREE.MathUtils.lerp(p.fromX, p.toX, easeTravel);
+      const z = THREE.MathUtils.lerp(p.fromZ, p.toZ, easeTravel);
+      const arcBoost = Math.sin(travelT * Math.PI) * 1.15;
+      const hoverRise = t > 0.38 ? ((t - 0.38) / 0.62) * 1.35 : 0;
+      const y = 1.45 + easeTravel * 1.05 + arcBoost + hoverRise;
+
+      p.sprite.position.set(x, y, z);
+
+      const popScale = t < 0.14 ? easeOutBackOvershoot(t / 0.14) : 1;
+      const fadeAlpha = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28);
+      p.sprite.scale.set(p.baseScaleX * popScale, p.baseScaleY * popScale, 1);
+      p.mat.opacity = fadeAlpha;
+    }
+
     for (let i = ripples.length - 1; i >= 0; i--) {
       const r = ripples[i];
       r.age += dt;
@@ -2711,10 +3476,10 @@ export function createQafilaFxSystem(
         continue;
       }
       const ease = 1 - Math.pow(1 - t, 3);
-      r.mesh.scale.setScalar(0.85 + ease * 2.4);
+      r.mesh.scale.setScalar(0.85 + ease * 2.5);
       r.mat.opacity = (1 - t) * 0.92;
     }
   }
 
-  return { group, spawnHarvestOrbs, spawnTapRipple, update };
+  return { group, spawnHarvestOrbs, spawnHarvestPopup, spawnBlockedPopup, spawnTapRipple, update };
 }

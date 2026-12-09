@@ -38,7 +38,12 @@ export type QafilaBoardInteractMode =
   | "BUILD_ROAD"
   | "MOVE_BANDIT";
 
-export type QafilaCameraPreset = "3d" | "top";
+export type QafilaCameraPreset = "overview" | "3d" | "top";
+
+export interface QafilaCameraCommand {
+  seq: number;
+  kind: "fit" | "zoomIn" | "zoomOut";
+}
 
 export interface QafilaBoardCanvasProps {
   publicData: QafilaPublicViewData;
@@ -47,6 +52,7 @@ export interface QafilaBoardCanvasProps {
   legalEdgeIds: number[];
   legalHexIds: number[];
   cameraPreset: QafilaCameraPreset;
+  cameraCommand?: QafilaCameraCommand | null;
   onSelectVertex: (vertexId: number) => void;
   onSelectEdge: (edgeId: number) => void;
   onSelectHex: (hexId: number) => void;
@@ -84,11 +90,59 @@ function getBoardFingerprint(data: QafilaPublicViewData): string {
   return `${hexSig}#${portSig}`;
 }
 
-function computePortraitFitDistance(aspect: number, preset: QafilaCameraPreset): number {
-  const base = preset === "top" ? 26.5 : 27.5;
-  if (aspect >= 0.92) return base;
-  const portraitScale = Math.min(1.56, 0.94 / Math.max(0.44, aspect));
-  return Math.min(42, base * portraitScale);
+interface BoardFitMetrics {
+  fov: number;
+  phi: number;
+  dist: number;
+  maxDist: number;
+  targetZ: number;
+}
+
+/**
+ * Exact viewport + HUD-safe auto-fit framing so the entire 19-hex archipelago + 6 harbors
+ * fits cleanly edge-to-edge on 390x844 mobile portrait, 844x390 landscape, and desktop!
+ */
+function computeBoardFitMetrics(
+  width: number,
+  height: number,
+  preset: QafilaCameraPreset
+): BoardFitMetrics {
+  const aspect = Math.max(0.38, width / Math.max(1, height));
+  const isPortrait = aspect < 0.88;
+  const isCompactLandscape = height < 500 && aspect >= 1.2;
+
+  const fov = isPortrait ? 52 : aspect < 1.25 ? 46 : 42;
+  const phi = preset === "top" ? 0.14 : preset === "overview" ? 0.56 : 0.84;
+
+  const tanHalfV = Math.tan(((fov * Math.PI) / 180) * 0.5);
+  const tanHalfH = tanHalfV * aspect;
+
+  // Full island + coastal harbor piers radius
+  const radiusX = preset === "3d" ? 11.8 : 12.6;
+  const radiusZ = preset === "3d" ? 11.6 : 12.4;
+
+  // Usable vertical fraction between top Empire Ribbon and bottom One-Hand Thumb Dock
+  const usableV = isPortrait ? 0.68 : isCompactLandscape ? 0.72 : 0.76;
+
+  const distX = radiusX / (tanHalfH * 0.94);
+  const projectedZ = radiusZ * Math.cos(phi) + 2.2 * Math.sin(phi);
+  const distY = projectedZ / (tanHalfV * usableV);
+
+  const rawDist = Math.max(distX, distY);
+  const presetFactor = preset === "3d" ? 0.88 : 1.0;
+  const dist = THREE.MathUtils.clamp(rawDist * presetFactor, 22, 68);
+  const maxDist = Math.max(50, dist * 1.25);
+
+  // Subtle Z offset shifts the island vertically into the open gap between top HUD & bottom dock
+  const targetZ = isPortrait
+    ? preset === "top"
+      ? 0.55
+      : 1.05
+    : preset === "top"
+    ? 0.15
+    : 0.45;
+
+  return { fov, phi, dist, maxDist, targetZ };
 }
 
 export function QafilaBoardCanvas({
@@ -98,6 +152,7 @@ export function QafilaBoardCanvas({
   legalEdgeIds,
   legalHexIds,
   cameraPreset,
+  cameraCommand,
   onSelectVertex,
   onSelectEdge,
   onSelectHex,
@@ -152,7 +207,9 @@ export function QafilaBoardCanvas({
     fxSystem: QafilaFxSystem;
     assets: QafilaAssetMap;
     lastDiceEventSeq: number;
+    lastSetupHarvestSeq: number;
     hoveredHitMesh: THREE.Mesh | null;
+    maxDist: number;
     // Camera orbit + preset easing state
     camState: {
       theta: number;
@@ -169,10 +226,12 @@ export function QafilaBoardCanvas({
         active: boolean;
         elapsed: number;
         duration: number;
+        fromTheta: number;
         fromPhi: number;
         fromDist: number;
         fromTargetX: number;
         fromTargetZ: number;
+        toTheta: number;
         toPhi: number;
         toDist: number;
       };
@@ -180,7 +239,8 @@ export function QafilaBoardCanvas({
     syncDynamicPieces: (data: QafilaPublicViewData, animateNew: boolean) => void;
     rebuildBeacons: () => void;
     rebuildArchipelagoIfNeeded: (data: QafilaPublicViewData) => void;
-    applyCameraPreset: (preset: QafilaCameraPreset, immediate?: boolean) => void;
+    applyCameraPreset: (preset: QafilaCameraPreset, immediate?: boolean, resetTheta?: boolean) => void;
+    stepZoom: (factor: number) => void;
   } | null>(null);
 
   /* ------------------------------------------------------------------------ */
@@ -197,17 +257,19 @@ export function QafilaBoardCanvas({
     const aspect = width / height;
     const isMobile = Math.min(width, height) < 768;
 
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2("#e49d6b", 0.0052);
+    const initFit = computeBoardFitMetrics(width, height, propsRef.current.cameraPreset);
 
-    const camera = new THREE.PerspectiveCamera(42, aspect, 0.4, 240);
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2("#e49d6b", 0.0036);
+
+    const camera = new THREE.PerspectiveCamera(initFit.fov, aspect, 0.4, 260);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
       alpha: false,
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 1.75));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     // IMPORTANT: Three.js r186 uses PCFShadowMap (avoid deprecated PCFSoftShadowMap warning!)
@@ -320,17 +382,18 @@ export function QafilaBoardCanvas({
     const fxSystem = createQafilaFxSystem(worldBucket);
     scene.add(fxSystem.group);
 
-    const initDist = computePortraitFitDistance(aspect, propsRef.current.cameraPreset);
-    const initPhi = propsRef.current.cameraPreset === "top" ? 0.24 : 0.84;
+    const initDist = initFit.dist;
+    const initPhi = initFit.phi;
+    const initTargetZ = initFit.targetZ;
 
     const buildings = new Map<number, BuildingEntry>();
     const roads = new Map<number, RoadEntry>();
 
-    const banditPos = new THREE.Vector3(0, 0.56, 0);
-    const banditTarget = new THREE.Vector3(0, 0.56, 0);
+    const banditPos = new THREE.Vector3(0, 0.62, 0);
+    const banditTarget = new THREE.Vector3(0, 0.62, 0);
     const startBanditHex = initialData.hexes[initialData.banditHexId];
     if (startBanditHex) {
-      banditPos.set(startBanditHex.x, 0.56, startBanditHex.z);
+      banditPos.set(startBanditHex.x, 0.62, startBanditHex.z);
       banditTarget.copy(banditPos);
       bandit.group.position.copy(banditPos);
     }
@@ -358,26 +421,30 @@ export function QafilaBoardCanvas({
       fxSystem,
       assets: initialAssets,
       lastDiceEventSeq: initialData.lastEvent?.seq ?? -1,
+      lastSetupHarvestSeq: initialData.lastEvent?.seq ?? -1,
       hoveredHitMesh: null as THREE.Mesh | null,
+      maxDist: initFit.maxDist,
       camState: {
-        theta: 0.14,
+        theta: 0.08,
         phi: initPhi,
         dist: initDist,
         targetX: 0,
-        targetZ: 0.35,
-        goalTheta: 0.14,
+        targetZ: initTargetZ,
+        goalTheta: 0.08,
         goalPhi: initPhi,
         goalDist: initDist,
         goalTargetX: 0,
-        goalTargetZ: 0.35,
+        goalTargetZ: initTargetZ,
         presetTween: {
           active: false,
           elapsed: 0,
           duration: 0.45,
+          fromTheta: 0.08,
           fromPhi: initPhi,
           fromDist: initDist,
           fromTargetX: 0,
-          fromTargetZ: 0.35,
+          fromTargetZ: initTargetZ,
+          toTheta: 0.08,
           toPhi: initPhi,
           toDist: initDist,
         },
@@ -425,7 +492,7 @@ export function QafilaBoardCanvas({
               v.building.kind === "KASBAH"
                 ? buildPlayerKasbahMesh(colorHex, ctrl.assets)
                 : buildPlayerVillageMesh(colorHex, ctrl.assets);
-            piece.position.set(v.x, 0.42, v.z);
+            piece.position.set(v.x, 0.54, v.z);
             if (animateNew) {
               piece.scale.setScalar(0.01);
               ctrl.fxSystem.spawnTapRipple(v.x, v.z, colorHex);
@@ -487,9 +554,9 @@ export function QafilaBoardCanvas({
         const bHex = data.hexes[data.banditHexId];
         if (bHex) {
           // Offset slightly so if bandit sits on a numbered hex, the number medallion remains legible!
-          const offX = bHex.numberToken !== null ? 0.68 : 0;
-          const offZ = bHex.numberToken !== null ? -0.62 : 0;
-          ctrl.banditTarget.set(bHex.x + offX, 0.5, bHex.z + offZ);
+          const offX = bHex.numberToken !== null ? 0.74 : 0;
+          const offZ = bHex.numberToken !== null ? -0.68 : 0;
+          ctrl.banditTarget.set(bHex.x + offX, 0.62, bHex.z + offZ);
           if (!ctrl.banditInitialized) {
             ctrl.banditPos.copy(ctrl.banditTarget);
             ctrl.bandit.group.position.copy(ctrl.banditPos);
@@ -577,7 +644,7 @@ export function QafilaBoardCanvas({
             if (!v) continue;
 
             const vis = new THREE.Group();
-            const baseY = 0.52;
+            const baseY = 0.68;
             vis.position.set(v.x, baseY, v.z);
 
             const ring = new THREE.Mesh(ringGeo, ringMat);
@@ -628,7 +695,7 @@ export function QafilaBoardCanvas({
             if (!e) continue;
 
             const vis = new THREE.Group();
-            const baseY = 0.56;
+            const baseY = 0.68;
             vis.position.set(e.x, baseY, e.z);
             vis.rotation.y = -e.angle;
 
@@ -682,7 +749,7 @@ export function QafilaBoardCanvas({
             if (!h) continue;
 
             const vis = new THREE.Group();
-            const baseY = 0.62;
+            const baseY = 0.74;
             vis.position.set(h.x, baseY, h.z);
 
             const outer = new THREE.Mesh(outerRingGeo, outerMat);
@@ -701,40 +768,68 @@ export function QafilaBoardCanvas({
           }
         }
       },
-      applyCameraPreset(preset: QafilaCameraPreset, immediate = false) {
+      applyCameraPreset(
+        preset: QafilaCameraPreset,
+        immediate = false,
+        resetTheta = false
+      ) {
         const w = Math.max(1, container.clientWidth);
         const h = Math.max(1, container.clientHeight);
-        const nextAspect = w / h;
-        const targetPhi = preset === "top" ? 0.24 : 0.84;
-        const targetDist = computePortraitFitDistance(nextAspect, preset);
+        const fit = computeBoardFitMetrics(w, h, preset);
+
+        camera.fov = fit.fov;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        ctrl.maxDist = fit.maxDist;
+
+        const targetTheta = resetTheta
+          ? preset === "top"
+            ? 0
+            : 0.08
+          : preset === "top"
+          ? 0
+          : ctrl.camState.theta;
 
         if (immediate) {
-          ctrl.camState.phi = targetPhi;
-          ctrl.camState.goalPhi = targetPhi;
-          ctrl.camState.dist = targetDist;
-          ctrl.camState.goalDist = targetDist;
+          ctrl.camState.theta = targetTheta;
+          ctrl.camState.goalTheta = targetTheta;
+          ctrl.camState.phi = fit.phi;
+          ctrl.camState.goalPhi = fit.phi;
+          ctrl.camState.dist = fit.dist;
+          ctrl.camState.goalDist = fit.dist;
           ctrl.camState.targetX = 0;
           ctrl.camState.goalTargetX = 0;
-          ctrl.camState.targetZ = preset === "top" ? 0 : 0.35;
-          ctrl.camState.goalTargetZ = ctrl.camState.targetZ;
+          ctrl.camState.targetZ = fit.targetZ;
+          ctrl.camState.goalTargetZ = fit.targetZ;
           ctrl.camState.presetTween.active = false;
         } else {
           ctrl.camState.presetTween = {
             active: true,
             elapsed: 0,
-            duration: 0.45,
+            duration: 0.48,
+            fromTheta: ctrl.camState.theta,
             fromPhi: ctrl.camState.phi,
             fromDist: ctrl.camState.dist,
             fromTargetX: ctrl.camState.targetX,
             fromTargetZ: ctrl.camState.targetZ,
-            toPhi: targetPhi,
-            toDist: targetDist,
+            toTheta: targetTheta,
+            toPhi: fit.phi,
+            toDist: fit.dist,
           };
-          ctrl.camState.goalPhi = targetPhi;
-          ctrl.camState.goalDist = targetDist;
+          ctrl.camState.goalTheta = targetTheta;
+          ctrl.camState.goalPhi = fit.phi;
+          ctrl.camState.goalDist = fit.dist;
           ctrl.camState.goalTargetX = 0;
-          ctrl.camState.goalTargetZ = preset === "top" ? 0 : 0.35;
+          ctrl.camState.goalTargetZ = fit.targetZ;
         }
+      },
+      stepZoom(factor: number) {
+        ctrl.camState.presetTween.active = false;
+        ctrl.camState.goalDist = THREE.MathUtils.clamp(
+          ctrl.camState.goalDist * factor,
+          14,
+          ctrl.maxDist
+        );
       },
     };
 
@@ -875,7 +970,7 @@ export function QafilaBoardCanvas({
           ctrl.camState.goalTheta -= dx * 0.0068;
           ctrl.camState.goalPhi = THREE.MathUtils.clamp(
             ctrl.camState.goalPhi - dy * 0.0058,
-            0.22,
+            0.12,
             1.15
           );
         }
@@ -885,11 +980,10 @@ export function QafilaBoardCanvas({
         if (pm && lastPinchDist > 4) {
           // 2-finger pinch zoom
           const scale = lastPinchDist / Math.max(10, pm.dist);
-          const maxDist = camera.aspect < 0.85 ? 44 : 42;
           ctrl.camState.goalDist = THREE.MathUtils.clamp(
             ctrl.camState.goalDist * scale,
             14,
-            maxDist
+            ctrl.maxDist
           );
 
           // Gentle 2-finger pan
@@ -974,11 +1068,10 @@ export function QafilaBoardCanvas({
     const handleWheel = (ev: WheelEvent) => {
       ev.preventDefault();
       ctrl.camState.presetTween.active = false;
-      const maxDist = camera.aspect < 0.85 ? 44 : 42;
       ctrl.camState.goalDist = THREE.MathUtils.clamp(
-        ctrl.camState.goalDist + ev.deltaY * 0.018,
+        ctrl.camState.goalDist + ev.deltaY * 0.022,
         14,
-        maxDist
+        ctrl.maxDist
       );
     };
 
@@ -999,13 +1092,28 @@ export function QafilaBoardCanvas({
     /* ---------------------------------------------------------------------- */
     /*         RESPONSIVE RESIZE (ResizeObserver + visualViewport)            */
     /* ---------------------------------------------------------------------- */
+    let lastAspectBucket = aspect < 0.88 ? "portrait" : "landscape";
     const updateSize = () => {
       if (disposed) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
-      camera.aspect = w / h;
+      const nextAspect = w / h;
+      const fit = computeBoardFitMetrics(w, h, propsRef.current.cameraPreset);
+      camera.fov = fit.fov;
+      camera.aspect = nextAspect;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+      ctrl.maxDist = fit.maxDist;
+
+      const nextBucket = nextAspect < 0.88 ? "portrait" : "landscape";
+      if (nextBucket !== lastAspectBucket) {
+        lastAspectBucket = nextBucket;
+        ctrl.applyCameraPreset(propsRef.current.cameraPreset, false, false);
+      } else {
+        ctrl.camState.goalDist = THREE.MathUtils.clamp(ctrl.camState.goalDist, 14, fit.maxDist);
+      }
+
+      const mobileNow = Math.min(w, h) < 768;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileNow ? 1.5 : 1.75));
       renderer.setSize(w, h);
     };
 
@@ -1055,24 +1163,57 @@ export function QafilaBoardCanvas({
           fl.obj.rotation.y =
             fl.baseRotY + Math.sin(elapsedTotal * 4.4 + fl.phase) * 0.24;
         }
+        for (const sh of arch.grazingSheep) {
+          sh.obj.position.y =
+            sh.baseY + Math.max(0, Math.sin(elapsedTotal * 2.2 + sh.phase)) * 0.055;
+        }
+        for (const cl of arch.driftingClouds) {
+          cl.angle += dt * cl.speed;
+          cl.obj.position.set(
+            Math.cos(cl.angle) * cl.radius,
+            cl.baseY + Math.sin(elapsedTotal * 0.55 + cl.phase) * 0.35,
+            Math.sin(cl.angle) * cl.radius
+          );
+          cl.obj.rotation.y = -cl.angle;
+        }
+        for (const bd of arch.circlingBirds) {
+          bd.angle += dt * bd.speed;
+          bd.obj.position.set(
+            Math.cos(bd.angle) * bd.radius,
+            bd.baseY + Math.sin(elapsedTotal * 1.1 + bd.phase) * 0.35,
+            Math.sin(bd.angle) * bd.radius
+          );
+          bd.obj.rotation.y = -bd.angle;
+          const flap = Math.sin(elapsedTotal * 6.8 + bd.phase) * 0.45;
+          bd.leftWing.rotation.z = flap;
+          bd.rightWing.rotation.z = -flap;
+        }
 
-        // Highlighted number medallions bounce & glow golden on matching roll
+        // Highlighted number medallions + whole-hex golden/crimson glow rings on matching roll
         arch.medallions.forEach((med) => {
           if (med.highlightTimer > 0) {
             med.highlightTimer = Math.max(0, med.highlightTimer - dt);
-            const p = med.highlightTimer / 1.65;
-            const bounce = Math.abs(Math.sin(p * Math.PI * 3.5)) * 0.45 * p;
+            const p = med.highlightTimer / Math.max(0.01, med.highlightDuration);
+            const bounce = Math.abs(Math.sin(p * Math.PI * 4.0)) * 0.48 * p;
             med.group.position.y = med.baseY + bounce;
-            const sc = 1 + Math.sin(p * Math.PI) * 0.24;
+            const sc = 1 + Math.sin(p * Math.PI) * 0.28;
             med.group.scale.setScalar(sc);
-            med.ringMat.emissiveIntensity = 0.4 + p * 1.8;
+            med.ringMat.emissiveIntensity = 0.45 + p * 2.1;
+
+            // Whole-hex glowing border ring so players instantly spot producing / blocked tiles
+            med.hexGlowMesh.visible = true;
+            med.hexGlowMat.color.set(med.isBlockedHighlight ? "#ef4444" : "#fde047");
+            med.hexGlowMat.opacity = Math.min(0.95, p * 1.15) * (0.65 + 0.35 * Math.sin(elapsedTotal * 12));
+            med.hexGlowMesh.scale.setScalar(1 + Math.sin(elapsedTotal * 8) * 0.025);
           } else {
             med.group.position.y = med.baseY;
             med.group.scale.setScalar(1);
+            med.hexGlowMesh.visible = false;
+            med.hexGlowMat.opacity = 0;
             const isHot =
               propsRef.current.publicData.hexes[med.hexId]?.numberToken === 6 ||
               propsRef.current.publicData.hexes[med.hexId]?.numberToken === 8;
-            med.ringMat.emissiveIntensity = isHot ? 0.35 : 0.12;
+            med.ringMat.emissiveIntensity = isHot ? 0.42 : 0.14;
           }
         });
       }
@@ -1149,10 +1290,12 @@ export function QafilaBoardCanvas({
         cs.presetTween.elapsed += dt;
         const t = Math.min(1, cs.presetTween.elapsed / cs.presetTween.duration);
         const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        cs.theta = THREE.MathUtils.lerp(cs.presetTween.fromTheta, cs.presetTween.toTheta, ease);
         cs.phi = THREE.MathUtils.lerp(cs.presetTween.fromPhi, cs.presetTween.toPhi, ease);
         cs.dist = THREE.MathUtils.lerp(cs.presetTween.fromDist, cs.presetTween.toDist, ease);
         cs.targetX = THREE.MathUtils.lerp(cs.presetTween.fromTargetX, cs.goalTargetX, ease);
         cs.targetZ = THREE.MathUtils.lerp(cs.presetTween.fromTargetZ, cs.goalTargetZ, ease);
+        cs.goalTheta = cs.theta;
         cs.goalPhi = cs.phi;
         cs.goalDist = cs.dist;
         if (t >= 1) {
@@ -1254,25 +1397,49 @@ export function QafilaBoardCanvas({
       const sum = d1 + d2;
       ctrl.diceRig.toss(d1, d2);
 
-      // Highlight matching non-bandit hex medallions & spawn rising glowing 3D resource orbs!
+      // Highlight matching hexes & launch crisp Source -> Building harvest popups!
       if (sum !== 7 && ctrl.archipelago) {
         const harvestedHexIds = new Set<number>(
           publicData.lastHarvestEvents.map((h) => h.hexId)
         );
         for (const hex of publicData.hexes) {
-          if (
-            hex.numberToken === sum &&
-            hex.id !== publicData.banditHexId &&
-            hex.terrain !== "desert"
-          ) {
-            const med = ctrl.archipelago.medallions.get(hex.id);
-            if (med) {
-              med.highlightTimer = 1.65;
-            }
-            const orbCount = harvestedHexIds.has(hex.id) ? 6 : 3;
-            ctrl.fxSystem.spawnHarvestOrbs(hex.x, hex.z, hex.terrain, orbCount);
+          if (hex.numberToken !== sum || hex.terrain === "desert") continue;
+          const med = ctrl.archipelago.medallions.get(hex.id);
+          const isBlocked = hex.id === publicData.banditHexId;
+
+          if (med) {
+            med.highlightDuration = 2.8;
+            med.highlightTimer = 2.8;
+            med.isBlockedHighlight = isBlocked;
+          }
+
+          if (isBlocked) {
+            ctrl.fxSystem.spawnTapRipple(hex.x, hex.z, "#ef4444");
+            ctrl.fxSystem.spawnBlockedPopup(hex.x, hex.z);
+          } else if (harvestedHexIds.has(hex.id)) {
+            ctrl.fxSystem.spawnHarvestOrbs(hex.x, hex.z, hex.terrain, 5);
           }
         }
+
+        // Launch arcing Source Hex -> Earning Building "+1 🌾" / "+2 🪵" player-colored popups!
+        publicData.lastHarvestEvents.forEach((h, idx) => {
+          const hex = publicData.hexes[h.hexId];
+          if (!hex) return;
+          const v = h.vertexId !== undefined ? publicData.vertices[h.vertexId] : undefined;
+          const ownerColor = publicData.players[h.playerId]?.colorHex ?? "#fbbf24";
+          const toX = v ? v.x : hex.x;
+          const toZ = v ? v.z : hex.z;
+          ctrl.fxSystem.spawnHarvestPopup(
+            hex.x,
+            hex.z,
+            toX,
+            toZ,
+            h.resource,
+            h.amount,
+            ownerColor,
+            0.35 + idx * 0.12
+          );
+        });
       } else if (sum === 7) {
         // Dramatic crimson ripple pulse on the Bandit when a 7 hits!
         const bHex = publicData.hexes[publicData.banditHexId];
@@ -1280,6 +1447,32 @@ export function QafilaBoardCanvas({
           ctrl.fxSystem.spawnTapRipple(bHex.x, bHex.z, "#ef4444");
         }
       }
+    }
+
+    // Also show crisp Source -> Building popups when 2nd setup village grants starting resources!
+    if (
+      ev &&
+      ev.kind === "SETUP_VILLAGE" &&
+      publicData.lastHarvestEvents.length > 0 &&
+      ev.seq !== ctrl.lastSetupHarvestSeq
+    ) {
+      ctrl.lastSetupHarvestSeq = ev.seq;
+      publicData.lastHarvestEvents.forEach((h, idx) => {
+        const hex = publicData.hexes[h.hexId];
+        if (!hex) return;
+        const v = h.vertexId !== undefined ? publicData.vertices[h.vertexId] : undefined;
+        const ownerColor = publicData.players[h.playerId]?.colorHex ?? "#fbbf24";
+        ctrl.fxSystem.spawnHarvestPopup(
+          hex.x,
+          hex.z,
+          v ? v.x : hex.x,
+          v ? v.z : hex.z,
+          h.resource,
+          h.amount,
+          ownerColor,
+          0.12 + idx * 0.14
+        );
+      });
     }
   }, [publicData]);
 
@@ -1300,7 +1493,7 @@ export function QafilaBoardCanvas({
   ]);
 
   /* ------------------------------------------------------------------------ */
-  /*                    SMOOTH CAMERA PRESET TRANSITIONS                      */
+  /*            SMOOTH CAMERA PRESET TRANSITIONS & QUICK COMMANDS             */
   /* ------------------------------------------------------------------------ */
   const prevPresetRef = useRef<QafilaCameraPreset>(cameraPreset);
   useEffect(() => {
@@ -1308,8 +1501,22 @@ export function QafilaBoardCanvas({
     if (!ctrl) return;
     if (prevPresetRef.current === cameraPreset) return;
     prevPresetRef.current = cameraPreset;
-    ctrl.applyCameraPreset(cameraPreset, false);
+    ctrl.applyCameraPreset(cameraPreset, false, cameraPreset === "top");
   }, [cameraPreset]);
+
+  const prevCmdSeqRef = useRef<number>(0);
+  useEffect(() => {
+    const ctrl = engineRef.current;
+    if (!ctrl || !cameraCommand || cameraCommand.seq === prevCmdSeqRef.current) return;
+    prevCmdSeqRef.current = cameraCommand.seq;
+    if (cameraCommand.kind === "fit") {
+      ctrl.applyCameraPreset(propsRef.current.cameraPreset, false, true);
+    } else if (cameraCommand.kind === "zoomIn") {
+      ctrl.stepZoom(0.8);
+    } else if (cameraCommand.kind === "zoomOut") {
+      ctrl.stepZoom(1.25);
+    }
+  }, [cameraCommand]);
 
   return (
     <div

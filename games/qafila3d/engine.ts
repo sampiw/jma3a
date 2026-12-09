@@ -463,6 +463,8 @@ function applySingleAction(
             actor.resources[h.terrain] += 1;
             harvestEvents.push({
               hexId: h.id,
+              vertexId: v.id,
+              buildingKind: "VILLAGE",
               playerId: actorPlayerId,
               resource: h.terrain,
               amount: 1,
@@ -602,6 +604,8 @@ function applySingleAction(
           state.players[b.ownerId].resources[hex.terrain] += amount;
           harvests.push({
             hexId: hex.id,
+            vertexId: vid,
+            buildingKind: b.kind,
             playerId: b.ownerId,
             resource: hex.terrain,
             amount,

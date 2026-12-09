@@ -8,8 +8,8 @@ import {
   Compass,
   Crown,
   Dices,
+  Focus,
   Hammer,
-  Handshake,
   HelpCircle,
   LogOut,
   Maximize2,
@@ -21,6 +21,8 @@ import {
   Volume2,
   VolumeX,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { DevicePlayerInfo } from "@/lib/types";
 import {
@@ -39,6 +41,7 @@ import { qafilaSound } from "./soundFx";
 import {
   QafilaBoardCanvas,
   type QafilaBoardInteractMode,
+  type QafilaCameraCommand,
   type QafilaCameraPreset,
 } from "./QafilaBoardCanvas";
 import "./qafilaHud.css";
@@ -92,6 +95,31 @@ function shortName(name: string, maxLen = 10): string {
   return name.length > maxLen ? `${name.slice(0, maxLen - 1)}…` : name;
 }
 
+const DIE_UNICODE: Record<number, string> = {
+  1: "⚀",
+  2: "⚁",
+  3: "⚂",
+  4: "⚃",
+  5: "⚄",
+  6: "⚅",
+};
+
+interface RollBannerState {
+  seq: number;
+  rollerName: string;
+  rollerColor: string;
+  dice: [number, number];
+  sum: number;
+  blockedByBandit: boolean;
+  gainsByPlayer: Array<{
+    playerId: string;
+    name: string;
+    colorHex: string;
+    isMe: boolean;
+    bundle: Partial<Record<QafilaResource, number>>;
+  }>;
+}
+
 export function Qafila3DGameView({
   publicData,
   privateData,
@@ -106,7 +134,8 @@ export function Qafila3DGameView({
 
   const [mounted, setMounted] = useState(false);
   const [isImmersive, setIsImmersive] = useState(true);
-  const [cameraPreset, setCameraPreset] = useState<QafilaCameraPreset>("3d");
+  const [cameraPreset, setCameraPreset] = useState<QafilaCameraPreset>("overview");
+  const [cameraCommand, setCameraCommand] = useState<QafilaCameraCommand | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
 
@@ -135,12 +164,14 @@ export function Qafila3DGameView({
     ...EMPTY_BUNDLE,
   });
 
-  // Action busy guard + Toast + Harvest pop animations
+  // Action busy guard + Toast + Roll Harvest Breakdown + Harvest pop animations
   const [actionBusy, setActionBusy] = useState(false);
   const [eventToast, setEventToast] = useState<{ seq: number; text: string } | null>(null);
+  const [rollBanner, setRollBanner] = useState<RollBannerState | null>(null);
   const [harvestFlash, setHarvestFlash] = useState<Partial<Record<QafilaResource, boolean>>>({});
 
   const lastEventSeqRef = useRef<number>(0);
+  const lastEventKindRef = useRef<string>("");
   const prevActivePlayerRef = useRef<string | null>(null);
   const prevResourcesRef = useRef<Record<QafilaResource, number> | null>(null);
   const botInFlightRef = useRef(false);
@@ -246,9 +277,53 @@ export function Qafila3DGameView({
     }
     if (ev.seq <= lastEventSeqRef.current) return;
     lastEventSeqRef.current = ev.seq;
+    lastEventKindRef.current = ev.kind;
 
-    // Show subtle toast
-    if (ev.textAr) {
+    const isRollEv =
+      ev.kind === "ROLL_HARVEST" ||
+      ev.kind === "ROLL_SEVEN_DISCARD" ||
+      ev.kind === "ROLL_SEVEN_BANDIT";
+
+    // Build rich mobile-first Roll & Harvest Breakdown Banner on every dice roll
+    if (isRollEv && pub.lastDice) {
+      const [d1, d2] = pub.lastDice;
+      const sum = d1 + d2;
+      const roller = ev.actorId ? pub.players[ev.actorId] : pub.players[pub.activePlayerId];
+      const byPlayer = new Map<string, Partial<Record<QafilaResource, number>>>();
+      for (const h of pub.lastHarvestEvents) {
+        const cur = byPlayer.get(h.playerId) ?? {};
+        cur[h.resource] = (cur[h.resource] ?? 0) + h.amount;
+        byPlayer.set(h.playerId, cur);
+      }
+
+      const gainsByPlayer = pub.turnOrder
+        .filter((pid) => byPlayer.has(pid))
+        .map((pid) => {
+          const p = pub.players[pid];
+          return {
+            playerId: pid,
+            name: p?.name ?? "قائد",
+            colorHex: p?.colorHex ?? "#ef4444",
+            isMe: pid === localPlayerId,
+            bundle: byPlayer.get(pid)!,
+          };
+        });
+
+      const banditHex = pub.hexes[pub.banditHexId];
+      const blockedByBandit = sum !== 7 && Boolean(banditHex && banditHex.numberToken === sum);
+
+      setRollBanner({
+        seq: ev.seq,
+        rollerName: roller?.name ?? "القائد",
+        rollerColor: roller?.colorHex ?? "#fbbf24",
+        dice: [d1, d2],
+        sum,
+        blockedByBandit,
+        gainsByPlayer,
+      });
+      // Suppress redundant text toast for rolls since Roll Banner displays everything cleanly
+      setEventToast(null);
+    } else if (ev.textAr) {
       setEventToast({ seq: ev.seq, text: ev.textAr });
     }
 
@@ -318,7 +393,7 @@ export function Qafila3DGameView({
               particleCount: iWon ? 110 : 45,
               spread: 80,
               origin: { y: 0.62 },
-              colors: ["#f59e0b", "#fde047", "#10b981", "#06b6d4", "#f43f5e"],
+              colors: ["#ef4444", "#2563eb", "#a855f7", "#f8fafc", "#fbbf24"],
             });
           } catch {}
         }
@@ -343,16 +418,25 @@ export function Qafila3DGameView({
       window.setTimeout(() => qafilaSound.playTurnStart(), 220);
     }
     prevActivePlayerRef.current = pub.activePlayerId;
-  }, [pub?.lastEvent, pub?.activePlayerId, pub?.lastHarvestEvents, pub?.winnerId, pub?.phase, localPlayerId]);
+  }, [pub?.lastEvent, pub?.activePlayerId, pub?.lastHarvestEvents, pub?.lastDice, pub?.banditHexId, pub?.hexes, pub?.players, pub?.turnOrder, pub?.winnerId, pub?.phase, localPlayerId]);
 
-  // Auto-hide toast after 3.8s
+  // Auto-hide toast after 3.4s
   useEffect(() => {
     if (!eventToast) return;
     const t = window.setTimeout(() => {
       setEventToast((cur) => (cur?.seq === eventToast.seq ? null : cur));
-    }, 3800);
+    }, 3400);
     return () => window.clearTimeout(t);
   }, [eventToast]);
+
+  // Auto-hide Roll & Harvest Breakdown banner after 4.6s
+  useEffect(() => {
+    if (!rollBanner) return;
+    const t = window.setTimeout(() => {
+      setRollBanner((cur) => (cur?.seq === rollBanner.seq ? null : cur));
+    }, 4600);
+    return () => window.clearTimeout(t);
+  }, [rollBanner]);
 
   // Pop-glow animation on local resource pills when harvest increases count
   useEffect(() => {
@@ -410,11 +494,27 @@ export function Qafila3DGameView({
 
   const canTickBots = isHost || humanCount <= 1;
 
+  // Host / Solo AI Bot Ticker with smart readable pacing (pauses ~2.1s after dice rolls!)
   useEffect(() => {
     if (!canTickBots || !needsBotStep) return;
 
     let cancelled = false;
     let timerId: number | null = null;
+
+    const getBotDelayMs = (): number => {
+      const k = lastEventKindRef.current;
+      if (
+        k === "ROLL_HARVEST" ||
+        k === "ROLL_SEVEN_DISCARD" ||
+        k === "ROLL_SEVEN_BANDIT"
+      ) {
+        return 2150;
+      }
+      if (k === "SETUP_VILLAGE" || k === "SETUP_ROAD") {
+        return 620;
+      }
+      return 850;
+    };
 
     const runLoop = async () => {
       if (cancelled) return;
@@ -432,16 +532,16 @@ export function Qafila3DGameView({
         }
       }
       if (!cancelled) {
-        timerId = window.setTimeout(runLoop, 300);
+        timerId = window.setTimeout(runLoop, getBotDelayMs());
       }
     };
 
-    timerId = window.setTimeout(runLoop, 280);
+    timerId = window.setTimeout(runLoop, getBotDelayMs());
     return () => {
       cancelled = true;
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [canTickBots, needsBotStep]);
+  }, [canTickBots, needsBotStep, pub?.lastEvent?.seq]);
 
   // Effective 3D board interactMode & legal targets
   const interactMode: QafilaBoardInteractMode = useMemo(() => {
@@ -529,7 +629,15 @@ export function Qafila3DGameView({
   const toggleCamera = () => {
     qafilaSound.unlock();
     qafilaSound.playTileTap();
-    setCameraPreset((prev) => (prev === "3d" ? "top" : "3d"));
+    setCameraPreset((prev) =>
+      prev === "overview" ? "top" : prev === "top" ? "3d" : "overview"
+    );
+  };
+
+  const triggerCameraCommand = (kind: QafilaCameraCommand["kind"]) => {
+    qafilaSound.unlock();
+    qafilaSound.playTileTap();
+    setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind }));
   };
 
   // Context guidance text (crisp Moroccan Darija)
@@ -718,6 +826,7 @@ export function Qafila3DGameView({
           legalEdgeIds={legalEdgeIds}
           legalHexIds={legalHexIds}
           cameraPreset={cameraPreset}
+          cameraCommand={cameraCommand}
           onSelectVertex={handleSelectVertex}
           onSelectEdge={handleSelectEdge}
           onSelectHex={handleSelectHex}
@@ -738,15 +847,20 @@ export function Qafila3DGameView({
               const isActive = pub.activePlayerId === pid;
               const isMe = pid === localPlayerId;
               const shownVp = isMe && priv ? priv.secretVp : p.publicVp;
+              const recentGain = rollBanner?.gainsByPlayer.find((g) => g.playerId === pid);
 
               return (
                 <div
                   key={pid}
                   className={`qafila-player-pill ${isActive ? "is-active" : ""} ${isMe ? "is-me" : ""}`}
+                  style={{
+                    borderTopColor: p.colorHex,
+                    borderTopWidth: "3.5px",
+                  }}
                 >
                   <div className="qafila-player-head">
                     <span
-                      className="w-2 h-2 rounded-full shrink-0 border border-white/75 shadow-sm"
+                      className="w-3 h-3 rounded-full shrink-0 border-2 border-slate-950/90 shadow-[0_0_0_1px_rgba(255,255,255,0.65)]"
                       style={{ backgroundColor: p.colorHex }}
                     />
                     <span className="qafila-player-name" title={p.name}>
@@ -785,6 +899,20 @@ export function Qafila3DGameView({
                       ⚔️{p.playedKnights}
                     </span>
                   </div>
+
+                  {recentGain && (
+                    <div
+                      key={`gain_${rollBanner?.seq}_${pid}`}
+                      className="qafila-pill-gain-row"
+                    >
+                      {RESOURCES.filter((r) => (recentGain.bundle[r] ?? 0) > 0).map((r) => (
+                        <span key={r} className="qafila-pill-gain-chip">
+                          +{recentGain.bundle[r]}
+                          {RESOURCE_META[r].emoji}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -813,10 +941,16 @@ export function Qafila3DGameView({
                 type="button"
                 onClick={toggleCamera}
                 className="qafila-util-btn"
-                title="تبديل الكاميرا 3D / علوي"
+                title="تبديل زاوية الكاميرا (شامل / علوي / 3D)"
               >
                 <Compass className="w-3.5 h-3.5 text-cyan-300" />
-                <span>{cameraPreset === "3d" ? "3D" : "علوي"}</span>
+                <span>
+                  {cameraPreset === "overview"
+                    ? "شامل"
+                    : cameraPreset === "top"
+                    ? "علوي"
+                    : "3D"}
+                </span>
               </button>
             </div>
 
@@ -888,8 +1022,80 @@ export function Qafila3DGameView({
             </div>
           )}
 
-          {/* 3. Subtle Fading Event Toast */}
-          {eventToast && (
+          {/* 3. Mobile-First Roll & Harvest Breakdown Banner (non-blocking!) */}
+          {rollBanner && (
+            <div
+              key={`roll_${rollBanner.seq}`}
+              className={`qafila-roll-banner ${rollBanner.sum === 7 ? "is-seven" : ""}`}
+            >
+              <div className="qafila-roll-banner-top">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-950/90 shadow-[0_0_0_1px_rgba(255,255,255,0.6)]"
+                    style={{ backgroundColor: rollBanner.rollerColor }}
+                  />
+                  <span className="text-[11px] font-black text-slate-100 truncate">
+                    {shortName(rollBanner.rollerName, 11)}
+                  </span>
+                </div>
+
+                <div dir="ltr" className="flex items-center gap-1 shrink-0">
+                  <span className="qafila-die-pip">{DIE_UNICODE[rollBanner.dice[0]] ?? rollBanner.dice[0]}</span>
+                  <span className="text-[10px] font-black text-amber-300/80">+</span>
+                  <span className="qafila-die-pip">{DIE_UNICODE[rollBanner.dice[1]] ?? rollBanner.dice[1]}</span>
+                  <span className="text-[10px] font-black text-amber-300/80">=</span>
+                  <span
+                    className={`qafila-roll-sum-pill ${
+                      rollBanner.sum === 7 ? "is-seven" : rollBanner.sum === 6 || rollBanner.sum === 8 ? "is-hot" : ""
+                    }`}
+                  >
+                    {rollBanner.sum === 7 ? "7 🏴‍☠️" : rollBanner.sum}
+                  </span>
+                </div>
+              </div>
+
+              {rollBanner.sum === 7 ? (
+                <div className="text-[10.5px] font-extrabold text-rose-200 text-center">
+                  قاطع الطريق ينطلق! حاصر أرضاً واسرق مورداً 🏜️
+                </div>
+              ) : rollBanner.gainsByPlayer.length > 0 ? (
+                <div className="qafila-roll-gains-list">
+                  {rollBanner.gainsByPlayer.map((g) => (
+                    <div
+                      key={g.playerId}
+                      className={`qafila-roll-gain-card ${g.isMe ? "is-me" : ""}`}
+                      style={{ borderColor: `${g.colorHex}aa` }}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-950/80"
+                        style={{ backgroundColor: g.colorHex }}
+                      />
+                      <span className="text-[10.5px] font-black text-white">
+                        {g.isMe ? "أنت" : shortName(g.name, 8)}:
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        {RESOURCES.filter((r) => (g.bundle[r] ?? 0) > 0).map((r) => (
+                          <span key={r} className="text-[11px] font-black text-amber-200">
+                            +{g.bundle[r]}
+                            {RESOURCE_META[r].emoji}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-[10.5px] font-bold text-slate-300 text-center">
+                  {rollBanner.blockedByBandit
+                    ? "🚫 الأرض المطابقة محاصرة بقاطع الطريق!"
+                    : "لا توجد دواوير على الرقم المطلوب هذه الرمية."}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3b. Subtle Fading Event Toast */}
+          {eventToast && !rollBanner && (
             <div key={eventToast.seq} className="qafila-event-toast">
               {eventToast.text}
             </div>
@@ -977,6 +1183,41 @@ export function Qafila3DGameView({
             </div>
           )}
         </div>
+
+        {/* ================================================================= */}
+        {/* FLOATING MOBILE-FIRST CAMERA RAIL (Fit Whole Map + Zoom +/-)      */}
+        {/* ================================================================= */}
+        {pub.phase !== "FINISHED" && (
+          <div className="qafila-cam-rail qafila-interactive" aria-label="أدوات الكاميرا">
+            <button
+              type="button"
+              onClick={() => triggerCameraCommand("fit")}
+              className="qafila-cam-rail-btn"
+              title="إظهار الخريطة كاملة"
+              aria-label="إظهار الخريطة كاملة"
+            >
+              <Focus className="w-4 h-4 text-amber-300" />
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerCameraCommand("zoomIn")}
+              className="qafila-cam-rail-btn"
+              title="تقريب"
+              aria-label="تقريب"
+            >
+              <ZoomIn className="w-4 h-4 text-slate-100" />
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerCameraCommand("zoomOut")}
+              className="qafila-cam-rail-btn"
+              title="تبعيد"
+              aria-label="تبعيد"
+            >
+              <ZoomOut className="w-4 h-4 text-slate-100" />
+            </button>
+          </div>
+        )}
 
         {/* ================================================================= */}
         {/* BOTTOM ZONE: Slide-Up Drawers + One-Hand Strategic Thumb Dock     */}

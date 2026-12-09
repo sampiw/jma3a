@@ -142,10 +142,10 @@ export interface QafilaPlayerPalette {
 }
 
 export const PLAYER_PALETTES: readonly QafilaPlayerPalette[] = [
-  { index: 0, hex: "#f59e0b", nameAr: "الذهب الملكي", nameEn: "Royal Gold" },
-  { index: 1, hex: "#10b981", nameAr: "زمرد الأطلس", nameEn: "Atlas Emerald" },
-  { index: 2, hex: "#f43f5e", nameAr: "قرمزي مراكش", nameEn: "Marrakech Crimson" },
-  { index: 3, hex: "#06b6d4", nameAr: "أزرق شفشاون", nameEn: "Chefchaouen Cyan" },
+  { index: 0, hex: "#ef4444", nameAr: "قرمزي مراكش", nameEn: "Marrakech Red" },
+  { index: 1, hex: "#2563eb", nameAr: "أزرق ماجوريل", nameEn: "Majorelle Blue" },
+  { index: 2, hex: "#a855f7", nameAr: "بنفسجي سلطاني", nameEn: "Sultan Purple" },
+  { index: 3, hex: "#f8fafc", nameAr: "لؤلؤي أطلسي", nameEn: "Atlas Pearl" },
 ] as const;
 
 export interface QafilaHex {
@@ -251,6 +251,8 @@ export interface QafilaSettings {
 
 export interface QafilaHarvestEvent {
   hexId: number;
+  vertexId?: number;
+  buildingKind?: "VILLAGE" | "KASBAH";
   playerId: string;
   resource: QafilaResource;
   amount: number;
