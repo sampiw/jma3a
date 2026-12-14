@@ -52,6 +52,7 @@ import {
 } from "lucide-react";
 
 const MoulGame = dynamic(() => import("@/components/games/simsar3d/MoulGame"), { ssr: false });
+const DerbRoom = dynamic(() => import("@/app/derb-kick/DerbRoom"), { ssr: false });
 
 // Active flagship games: RONDA ROYALE 3D, RAMI 71 3D, HEZ 2 3D, QASR 3D, QAFILA 3D, TAXI FARE 3D, SIMSAR ROYALE 3D, KSIDA ROYAL 3D, DIIB CARDS, PROTOCOL CARBON 3D, DIB 3D, Ghammada 3D & Classic DIB
 const ACTIVE_GAMES: GameId[] = [
@@ -71,6 +72,7 @@ const ACTIVE_GAMES: GameId[] = [
 ];
 
 const GAME_NAMES: Record<GameId, string> = {
+  "derb-kick": "Derb Kick • كورة الدرب",
   rami3d: "رامي 71 المغربي 3D: تهبيطة القهوة 🃏🔥👑",
   hez23d: "هز 2 الملكية 3D: كارطة الحومة 🃏🔥👑",
   ronda3d: "روندا رويال 3D: كارطة القهوة 🃏🫖👑",
@@ -422,6 +424,7 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
       action.type === "SYNC_CHECKPOINT";
     if (
       !isSilentAutoTick &&
+      gameState?.room.selectedGameId !== "derb-kick" &&
       gameState?.room.selectedGameId !== "qafila3d" &&
       gameState?.room.selectedGameId !== "qasr3d" &&
       gameState?.room.selectedGameId !== "ronda3d" &&
@@ -547,6 +550,10 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
   const activeLocalPlayer =
     myDevicePlayers.find((p) => p.id === currentActivePlayerId) || myDevicePlayers[0];
   const activePlayerView = activeLocalPlayer?.privateView || gameState.privateView;
+
+  if (room.selectedGameId === "derb-kick") {
+    return <DerbRoom game={gameState} start={handleStartGame} send={handleGameAction} error={actionError} />;
+  }
 
   return (
     <div className="flex flex-col min-h-screen">

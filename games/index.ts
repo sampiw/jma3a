@@ -1,4 +1,5 @@
 import { registerGame, getGameDefinition, getAllGameDefinitions } from "./registry";
+import { DerbKick } from "./derb-kick/engine";
 import { Rami3DEngine } from "./rami3d/engine";
 import { Hez23DEngine } from "./hez23d/engine";
 import { Qasr3DEngine } from "./qasr3d/engine";
@@ -19,6 +20,7 @@ import { Mamnou3Engine } from "./mamnou3/engine";
 import { MissionSirriyaEngine } from "./mission-sirriya/engine";
 
 // Register all production games
+registerGame(DerbKick);
 registerGame(Rami3DEngine);
 registerGame(Hez23DEngine);
 registerGame(Qasr3DEngine);

@@ -189,7 +189,7 @@ export class RoomStore {
       updatedAt: Date.now(),
       expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24 hours
       settings: {
-        maxPlayers: 18,
+        maxPlayers: gameId === "derb-kick" ? 2 : 18,
         interactionMode: mode,
         locale,
         gameSettings: {},
@@ -285,6 +285,10 @@ export class RoomStore {
       this.recordDeviceSession(sessionToken, normCode, "PERSONAL");
       realtimeHub.publish(normCode, "PLAYER_RECONNECTED", 1);
       return { success: true, player: existingPlayer };
+    }
+
+    if (room.selectedGameId === "derb-kick" && room.players.length >= 2) {
+      return { success: false, error: "التيران عامر، فيه جوج لاعبين." };
     }
 
     const canHotJoinCarbon =
@@ -513,6 +517,9 @@ export class RoomStore {
     if (!room) return { success: false, error: "الغرفة ما كايناش" };
 
     const callerHasPlayer = room.players.some((p) => p.deviceSessionId === callerSessionToken);
+    if (room.selectedGameId === "derb-kick") {
+      return { success: false, error: "كل لاعب خاصو يدخل بتليفونو." };
+    }
     const host = room.players.find((p) => p.id === room.hostPlayerId);
     const isCallerHost = host?.deviceSessionId === callerSessionToken;
 
@@ -704,7 +711,7 @@ export class RoomStore {
     if (!gameDef) return { success: false, error: "Game engine not found" };
 
     const isDiibCards = room.selectedGameId === "diib-cards";
-    if (isDiibCards && room.status !== "LOBBY" && room.status !== "FINISHED") {
+    if ((isDiibCards || room.selectedGameId === "derb-kick") && room.status !== "LOBBY" && room.status !== "FINISHED") {
       return { success: false, error: "اللعبة بدات ديجا." };
     }
     const savedDiibCharacters = isDiibCards ? await this.getSavedDiibCharacters(room.code) : undefined;
@@ -802,6 +809,9 @@ export class RoomStore {
     let actor = room.players.find((p) => p.deviceSessionId === sessionToken);
     if (targetPlayerId) {
       const targetP = room.players.find((p) => p.id === targetPlayerId);
+      if (firstSession.gameId === "derb-kick" && targetP?.deviceSessionId !== sessionToken) {
+        return { success: false, error: "كل واحد كيلعب من تليفونو." };
+      }
       if (
         firstSession.gameId === "simsar3d" &&
         ["OFFER_PROPERTY_DEAL", "ANSWER_PROPERTY_DEAL", "CANCEL_PROPERTY_DEAL"].includes(action.type) &&

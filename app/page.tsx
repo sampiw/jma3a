@@ -420,6 +420,20 @@ export default function HomePage() {
       </section>
 
       <a
+        href="/derb-kick"
+        className="group relative mx-auto mb-4 flex min-h-[186px] w-[calc(100%-2rem)] max-w-4xl items-center overflow-hidden rounded-3xl border border-amber-300/60 bg-[#071d31] shadow-2xl transition hover:border-amber-300"
+      >
+        <span aria-hidden className="absolute inset-y-0 left-0 w-[64%] bg-cover bg-[center_40%] transition-transform duration-500 group-hover:scale-105" style={{ backgroundImage: "url(/derb-kick/volley.webp)" }} />
+        <span aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,transparent_16%,#071d3122_32%,#071d31_63%)]" />
+        <span className="relative flex w-[59%] flex-col items-start gap-1 px-4 py-4 sm:px-8">
+          <span className="text-xs font-black text-amber-300">جديد • كورة الدرب</span>
+          <strong dir="ltr" className="whitespace-nowrap text-[clamp(1.5rem,7.2vw,2.8rem)] font-black italic leading-tight tracking-tighter text-white">DERB <span className="text-[#ffdc43]">KICK</span></strong>
+          <span className="text-xs font-semibold leading-relaxed text-slate-100 sm:text-sm">جرّ، صوّب وشوط! بوحدك ولا مع صاحبك، واللي سبق لـ 3 يربح.</span>
+          <span className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[#ffdc43] px-5 py-2.5 text-sm font-black text-slate-950 shadow-[0_3px_0_#d98213] group-hover:brightness-110"><Play size={15} fill="currentColor"/>العب دابا</span>
+        </span>
+      </a>
+
+      <a
         href="/paintball"
         className="group relative mx-auto mb-2 flex w-[calc(100%-2rem)] max-w-4xl items-center justify-between gap-4 overflow-hidden rounded-3xl border border-cyan-400/55 bg-gradient-to-l from-[#141033] via-[#1c1338] to-[#261229] px-5 py-5 shadow-2xl transition-all hover:border-amber-300/80 hover:shadow-cyan-500/20 sm:px-7"
       >

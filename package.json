@@ -12,6 +12,8 @@
     "test:content": "tsx scripts/validate-content.ts"
   },
   "dependencies": {
+    "@fontsource-variable/cairo": "^5.3.1",
+    "@fontsource/anton": "^5.3.1",
     "@supabase/supabase-js": "^2.118.0",
     "@types/three": "^0.186.0",
     "@upstash/redis": "^1.38.4",
