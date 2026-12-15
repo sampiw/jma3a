@@ -370,6 +370,20 @@ export default function HomePage() {
       </section>
 
       <a
+        href="/midnight"
+        className="group relative mx-auto mb-4 flex min-h-[190px] w-[calc(100%-2rem)] max-w-4xl items-center overflow-hidden rounded-3xl border border-cyan-300/60 bg-[#121032] shadow-2xl transition hover:border-cyan-200"
+      >
+        <span aria-hidden className="absolute inset-y-0 left-0 w-[54%] bg-cover bg-center transition-transform duration-500 group-hover:scale-105" style={{ backgroundImage: "url(/midnight/rooftop.webp)" }} />
+        <span aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,transparent_30%,#12103222_37%,#121032_54%)]" />
+        <span className="relative flex w-[56%] flex-col items-start gap-1 px-4 py-4 sm:px-8">
+          <span className="text-xs font-black text-cyan-300">جديد • صباغة السطح</span>
+          <strong dir="ltr" className="whitespace-nowrap text-[clamp(1.03rem,4.75vw,2.5rem)] font-black italic leading-tight tracking-tighter text-white">SPLAT <span className="text-[#ffdf4c]">MIDNIGHT</span></strong>
+          <span className="text-xs font-semibold leading-relaxed text-slate-100 sm:text-sm">نتا وواحد البوت ضد جوج بوتات. شكون غادي يصبغ السطح كتر فدقيقة؟</span>
+          <span className="mt-2 inline-flex items-center gap-2 rounded-xl bg-cyan-300 px-5 py-2.5 text-sm font-black text-slate-950 shadow-[0_3px_0_#0686af] group-hover:brightness-110"><Play size={15} fill="currentColor"/>يلا نلعبو</span>
+        </span>
+      </a>
+
+      <a
         href="/derb-kick"
         className="group relative mx-auto mb-4 flex min-h-[186px] w-[calc(100%-2rem)] max-w-4xl items-center overflow-hidden rounded-3xl border border-amber-300/60 bg-[#071d31] shadow-2xl transition hover:border-amber-300"
       >
