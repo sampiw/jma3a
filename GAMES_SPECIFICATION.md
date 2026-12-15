@@ -6,6 +6,10 @@
 
 ---
 
+## Visual quality for new games
+
+The player-approved **[Splat Midnight gameplay reference](docs/midnight/README.md)** sets the minimum visual quality for future Jma3a games. Match or exceed it in the playable mobile scene, including motion, lighting, material detail, responsive touch controls and character reactions. Other settings and art styles are welcome.
+
 ## 📑 Table of Contents
 1. [Platform Architecture & Engine Contracts](#1-platform-architecture--engine-contracts)
 2. [Game 1: الذيب (DIB) — Werewolf / Loup-Garou](#game-1-الذيب-dib--werewolf--loup-garou)
