@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { RoomStore } from "@/lib/rooms/store";
+import { TaxiFare3DEngine, DEFAULT_TAXI_SETTINGS } from "@/games/taxifare3d/engine";
 import {
   CAR_RADIUS,
   CITY_BOX_COLLIDERS,
@@ -136,26 +136,19 @@ describe("TAXI FARE 3D (طاكسي مهبول 3D: حرب الكليان) — Pro
     expect(col.impactSpeed).toBeGreaterThan(15);
   });
 
-  it("runs Solo -> Multiplayer hot-join, intersection AI bots, Cash Van, Police Cruiser, and Roast Awards via RoomStore", async () => {
-    const store = new RoomStore();
-    const { room, hostPlayer } = await store.createRoom(
-      "كبور الطاكسي",
-      "taxifare3d",
-      "MULTI_PHONE",
-      "darija",
-      "tok_host_taxi"
-    );
-
-    const startRes = await store.startGame(room.code, "tok_host_taxi");
-    expect(startRes.success).toBe(true);
-
-    const updatedRoom = await store.getRoom(room.code);
-    const session = await store.getSession(updatedRoom!.activeSessionId!);
-    expect(session).toBeDefined();
+  it("runs archived taxi AI, Cash Van, Police Cruiser and awards without publishing a room", () => {
+    const hostPlayer = {
+      id: "driver", nickname: "Kabor", normalizedNickname: "kabor", roomId: "archived",
+      deviceSessionId: "a", isHost: true, isOnline: true, avatarSeed: "1",
+      status: "ACTIVE" as const, joinedAt: 0,
+    };
+    const players = [hostPlayer];
+    const settings = DEFAULT_TAXI_SETTINGS;
+    const state = TaxiFare3DEngine.createInitialState(players, settings);
 
     // Solo match starts with 1 human + 5 Moroccan bots = 6 drivers + 6 active beacons
-    expect(Object.keys(session!.state.drivers).length).toBe(6);
-    expect(session!.state.beacons.length).toBe(6);
+    expect(Object.keys(state.drivers).length).toBe(6);
+    expect(state.beacons.length).toBe(6);
 
     // Step AI bots + Cash Van + Police Cruiser cleanly across intersections
     const wp = computeNextRoadWaypoint(-120, -120, 120, 120);
@@ -165,41 +158,29 @@ describe("TAXI FARE 3D (طاكسي مهبول 3D: حرب الكليان) — Pro
     const now = Date.now() + 5000;
     for (let step = 0; step < 30; step++) {
       stepTaxiBots(
-        session!.state.drivers,
+        state.drivers,
         botMem,
-        session!.state.beacons,
-        session!.state.coins,
-        session!.state.cashVan,
+        state.beacons,
+        state.coins,
+        state.cashVan,
         "FARE_WARS",
         0.05,
         now + step * 50,
         true
       );
-      stepCashVan(session!.state.cashVan, 0.05, now + step * 50);
+      stepCashVan(state.cashVan, 0.05, now + step * 50);
       stepPoliceCruiser(
-        session!.state.police,
-        session!.state.drivers,
+        state.police,
+        state.drivers,
         "FARE_WARS",
         0.05,
         now + step * 50
       );
     }
 
-    // Hot-join a 2nd real friend mid-match -> solo bots prune cleanly so 2 friends battle 1v1!
-    const joinRes = await store.joinRoom(room.code, "الشعيبية", "tok_friend_2");
-    expect(joinRes.success).toBe(true);
-    const sessAfterJoin = await store.getSession(updatedRoom!.activeSessionId!);
-    const remainingDrivers = Object.values(sessAfterJoin!.state.drivers) as any[];
-    expect(remainingDrivers.length).toBe(2);
-    expect(remainingDrivers.every((d) => !d.isBot)).toBe(true);
-
-    // Switch vehicle & finish match with roast awards
-    await store.dispatchAction(room.code, "tok_host_taxi", {
-      type: "SELECT_VEHICLE",
-      vehicle: "GRAND_240",
-    });
-
-    const finRes = await store.dispatchAction(room.code, "tok_host_taxi", {
+    const other = Object.values(state.drivers).find(d => d.isBot)!;
+    const ctx = { roomId: "archived", state, players, settings, phase: state.phase, round: 1, stateVersion: 1 };
+    const finRes = TaxiFare3DEngine.handleAction(ctx, hostPlayer.id, {
       type: "FINISH_MATCH",
       finalDrivers: [
         {
@@ -213,7 +194,7 @@ describe("TAXI FARE 3D (طاكسي مهبول 3D: حرب الكليان) — Pro
           cashVanHits: 2,
         },
         {
-          id: joinRes.player!.id,
+          id: other.id,
           cashDh: 920,
           faresDelivered: 3,
           faresHijacked: 1,
@@ -226,9 +207,8 @@ describe("TAXI FARE 3D (طاكسي مهبول 3D: حرب الكليان) — Pro
     });
     expect(finRes.success).toBe(true);
 
-    const finalSess = await store.getSession(updatedRoom!.activeSessionId!);
-    expect(finalSess!.state.phase).toBe("GAME_OVER");
-    expect(finalSess!.state.winnerId).toBe(hostPlayer.id);
-    expect(finalSess!.state.awards.length).toBeGreaterThanOrEqual(3);
+    expect(finRes.newState.phase).toBe("GAME_OVER");
+    expect(finRes.newState.winnerId).toBe(hostPlayer.id);
+    expect(finRes.newState.awards.length).toBeGreaterThanOrEqual(3);
   });
 });

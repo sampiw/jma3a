@@ -29,7 +29,6 @@ import {
   KsidaState,
 } from "@/games/ksida3d/types";
 import { GameContext } from "@/games/registry";
-import { roomStore } from "@/lib/rooms/store";
 import { Player } from "@/lib/types";
 
 function makePlayers(count: number): Player[] {
@@ -421,36 +420,9 @@ describe("KSIDA ROYAL 3D v2 — Production Grand Circuit, GLB Assets, Controls &
     expect(permisAward?.winnerId).toBe(firstBotId);
   });
 
-  it("supports mid-race QR Hot-Join in RoomStore and relays ksida3d live packets", async () => {
-    const { room, hostPlayer } = await roomStore.createRoom(
-      "Kabor",
-      "ksida3d",
-      "MULTI_PHONE",
-      "darija",
-      "tok_ksida_host"
-    );
-    expect(hostPlayer.nickname).toBe("Kabor");
-
-    const started = await roomStore.startGame(room.code, "tok_ksida_host");
-    expect(started.success).toBe(true);
-
-    // Friend scans QR code mid-race -> hot-joins directly onto the track and prunes solo bots!
-    const hotJoin = await roomStore.joinRoom(room.code, "Chaibia", "tok_ksida_friend");
-    expect(hotJoin.success).toBe(true);
-
-    const updatedRoom = await roomStore.getRoom(room.code);
-    const activeSession = await roomStore.getSession(updatedRoom!.activeSessionId!);
-    const humanRacers = Object.values(activeSession!.state.racers).filter(
-      (r: any) => !r.isBot
-    );
-    const botRacers = Object.values(activeSession!.state.racers).filter(
-      (r: any) => r.isBot
-    );
-    expect(humanRacers.length).toBe(2);
-    expect(botRacers.length).toBe(0);
-
-    // Verify Live Relay endpoint handles ksida3d:<CODE> state + taunt broadcast
-    const topic = `ksida3d:${room.code}`;
+  it("relays room state and taunt broadcasts independently of the retired racer", async () => {
+    const room = { code: crypto.randomUUID() };
+    const topic = `test:${room.code}`;
     const req1 = new NextRequest(`http://localhost:3000/api/rooms/${room.code}/live`, {
       method: "POST",
       body: JSON.stringify({
@@ -458,7 +430,7 @@ describe("KSIDA ROYAL 3D v2 — Production Grand Circuit, GLB Assets, Controls &
         senderId: "c_driver1",
         sinceSeq: 0,
         states: {
-          "pos:c_driver1": { event: "pos", payload: { i: hostPlayer.id, x: 12, z: 14 } },
+          "pos:c_driver1": { event: "pos", payload: { i: "c_driver1", x: 12, z: 14 } },
         },
         events: [{ id: "ev1", event: "taunt", payload: { tauntId: "CONSTAT" } }],
       }),

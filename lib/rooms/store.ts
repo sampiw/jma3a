@@ -12,8 +12,6 @@ import { generateRoomCode, normalizeRoomCode } from "./code";
 import { getGameDefinition } from "@/games";
 import { DEFAULT_DIIB_CARD_CHARACTERS, parseDiibCardsCharacters, type DiibCardsCharacters } from "@/games/diib-cards/characters";
 import { buildHumanCombatant, DEFAULT_CARBON_SETTINGS } from "@/games/carbon3d/engine";
-import { buildHumanRacer, DEFAULT_KSIDA_SETTINGS } from "@/games/ksida3d/engine";
-import { buildHumanTaxiDriver, DEFAULT_TAXI_SETTINGS } from "@/games/taxifare3d/engine";
 import { DEFAULT_SIMSAR_SETTINGS } from "@/games/simsar3d/engine";
 import { SIMSAR_TOKEN_ORDER, SIMSAR_TOKENS } from "@/games/simsar3d/types";
 import { realtimeHub } from "@/lib/realtime/pubsub";
@@ -159,6 +157,7 @@ export class RoomStore {
     hostSessionToken: string,
     avatarSeed: string = "avatar_1"
   ): Promise<{ room: GameRoom; hostPlayer: Player }> {
+    if (!getGameDefinition(gameId)) throw new Error("Game unavailable");
     let code = generateRoomCode();
     while (this.rooms.has(code)) {
       code = generateRoomCode();
@@ -230,11 +229,7 @@ export class RoomStore {
       try {
         const fromRedis = await redis.get<GameRoom>(`jma3a:room:${norm}`);
         if (fromRedis) {
-          if (!getGameDefinition(fromRedis.selectedGameId)) {
-            fromRedis.selectedGameId = "dib3d";
-            fromRedis.status = "LOBBY";
-            fromRedis.activeSessionId = undefined;
-          }
+          if (!getGameDefinition(fromRedis.selectedGameId)) return undefined;
           this.rooms.set(norm, fromRedis);
           return fromRedis;
         }
@@ -296,27 +291,15 @@ export class RoomStore {
       room.status === "ACTIVE" &&
       room.players.filter((p) => p.status !== "LEFT").length < 8;
 
-    const canHotJoinKsida =
-      room.selectedGameId === "ksida3d" &&
-      room.status === "ACTIVE" &&
-      room.players.filter((p) => p.status !== "LEFT").length < 8;
-
     const canHotJoinSimsar =
       room.selectedGameId === "simsar3d" && room.settings.gameSettings?.mode !== "MOUL" &&
       room.status === "ACTIVE" &&
       room.players.filter((p) => p.status !== "LEFT").length < 6;
 
-    const canHotJoinTaxi =
-      room.selectedGameId === "taxifare3d" &&
-      room.status === "ACTIVE" &&
-      room.players.filter((p) => p.status !== "LEFT").length < 8;
-
     if (
       room.status !== "LOBBY" &&
       !canHotJoinCarbon &&
-      !canHotJoinKsida &&
-      !canHotJoinSimsar &&
-      !canHotJoinTaxi
+      !canHotJoinSimsar
     ) {
       return { success: false, error: "اللعبة بدات ديجا فهاد الغرفة!" };
     }
@@ -370,35 +353,6 @@ export class RoomStore {
           for (const [cid, unit] of Object.entries(session.state.combatants)) {
             if ((unit as any)?.isBot) {
               delete session.state.combatants[cid];
-            }
-          }
-        }
-        session.stateVersion = (session.stateVersion || 1) + 1;
-        await this.persistSession(session);
-      }
-    }
-
-    // Inject late-joining racer directly into an active Ksida Royal 3D match!
-    if (canHotJoinKsida && room.activeSessionId) {
-      const session = await this.getSession(room.activeSessionId);
-      if (session && session.state && session.state.racers) {
-        const settings = {
-          ...DEFAULT_KSIDA_SETTINGS,
-          ...(session.state.settings || {}),
-        };
-        const activeIdx = room.players.filter((p) => p.status !== "LEFT").length - 1;
-        session.state.racers[newPlayer.id] = buildHumanRacer(
-          newPlayer,
-          Math.max(0, activeIdx),
-          settings
-        );
-        const humanTotal = Object.values(session.state.racers).filter(
-          (u: any) => u && !u.isBot
-        ).length;
-        if (humanTotal >= 2 && !settings.botFill) {
-          for (const [rid, unit] of Object.entries(session.state.racers)) {
-            if ((unit as any)?.isBot) {
-              delete session.state.racers[rid];
             }
           }
         }
@@ -467,34 +421,6 @@ export class RoomStore {
           session.state.turnOrder.push(newPlayer.id);
         }
 
-        session.stateVersion = (session.stateVersion || 1) + 1;
-        await this.persistSession(session);
-      }
-    }
-
-    // Inject late-joining driver directly into an active Taxi Fare 3D Open-City match!
-    if (canHotJoinTaxi && room.activeSessionId) {
-      const session = await this.getSession(room.activeSessionId);
-      if (session && session.state && session.state.drivers) {
-        const settings = {
-          ...DEFAULT_TAXI_SETTINGS,
-          ...(session.state.settings || {}),
-        };
-        const activeIdx = room.players.filter((p) => p.status !== "LEFT").length - 1;
-        session.state.drivers[newPlayer.id] = buildHumanTaxiDriver(
-          newPlayer,
-          Math.max(0, activeIdx)
-        );
-        const humanTotal = Object.values(session.state.drivers).filter(
-          (u: any) => u && !u.isBot
-        ).length;
-        if (humanTotal >= 2 && !settings.botFill) {
-          for (const [did, unit] of Object.entries(session.state.drivers)) {
-            if ((unit as any)?.isBot) {
-              delete session.state.drivers[did];
-            }
-          }
-        }
         session.stateVersion = (session.stateVersion || 1) + 1;
         await this.persistSession(session);
       }

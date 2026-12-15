@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getGameDefinition } from "@/games";
 import { roomStore } from "@/lib/rooms/store";
 import { generateSessionToken, SESSION_COOKIE_NAME } from "@/lib/sessions/auth";
 
@@ -6,6 +7,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { hostNickname, gameId, mode, locale, avatarSeed } = body;
+    if (gameId && !getGameDefinition(gameId)) {
+      return NextResponse.json({ success: false, error: "هاد اللعبة ما بقاتش متوفرة." }, { status: 410 });
+    }
 
     let sessionToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     const isNewToken = !sessionToken;

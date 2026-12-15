@@ -1,13 +1,10 @@
 import { registerGame, getGameDefinition, getAllGameDefinitions } from "./registry";
 import { DerbKick } from "./derb-kick/engine";
-import { Rami3DEngine } from "./rami3d/engine";
 import { Hez23DEngine } from "./hez23d/engine";
 import { Qasr3DEngine } from "./qasr3d/engine";
 import { Ronda3DEngine } from "./ronda3d/engine";
 import { Qafila3DEngine } from "./qafila3d/engine";
-import { TaxiFare3DEngine } from "./taxifare3d/engine";
 import { Simsar3DEngine } from "./simsar3d/engine";
-import { Ksida3DEngine } from "./ksida3d/engine";
 import { DiibCardsEngine } from "./diib-cards/engine";
 import { Carbon3DEngine } from "./carbon3d/engine";
 import { Dib3DEngine } from "./dib3d/engine";
@@ -21,14 +18,11 @@ import { MissionSirriyaEngine } from "./mission-sirriya/engine";
 
 // Register all production games
 registerGame(DerbKick);
-registerGame(Rami3DEngine);
 registerGame(Hez23DEngine);
 registerGame(Qasr3DEngine);
 registerGame(Ronda3DEngine);
 registerGame(Qafila3DEngine);
-registerGame(TaxiFare3DEngine);
 registerGame(Simsar3DEngine);
-registerGame(Ksida3DEngine);
 registerGame(DiibCardsEngine);
 registerGame(Carbon3DEngine);
 registerGame(Dib3DEngine);
@@ -43,14 +37,11 @@ registerGame(MissionSirriyaEngine);
 export {
   getGameDefinition,
   getAllGameDefinitions,
-  Rami3DEngine,
   Hez23DEngine,
   Qasr3DEngine,
   Ronda3DEngine,
   Qafila3DEngine,
-  TaxiFare3DEngine,
   Simsar3DEngine,
-  Ksida3DEngine,
   DiibCardsEngine,
   Carbon3DEngine,
   Dib3DEngine,

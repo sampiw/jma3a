@@ -8,15 +8,12 @@ import { PassThePhoneCurtain } from "@/components/PassThePhoneCurtain";
 import { DiibCardsGameView } from "@/components/games/DiibCardsGameView";
 import { DiibCardsCharacters } from "@/components/games/diib-cards/DiibCardsCharacters";
 import { DEFAULT_DIIB_CARD_CHARACTERS, DIIB_CARD_CHARACTERS, parseDiibCardsCharacters, requiredDiibCardsPlayers, type DiibCardsCharacters as Characters } from "@/games/diib-cards/characters";
-import { TaxiFare3DGameView } from "@/components/games/TaxiFare3DGameView";
-import { Rami3DGameView } from "@/components/games/rami3d/Rami3DGameView";
 import { Hez23DGameView } from "@/components/games/hez23d/Hez23DGameView";
 import { Qasr3DGameView } from "@/components/games/qasr3d/Qasr3DGameView";
 import { Ronda3DGameView } from "@/components/games/ronda3d/Ronda3DGameView";
 import { Qafila3DGameView } from "@/components/games/qafila3d/Qafila3DGameView";
 import dynamic from "next/dynamic";
 import { Simsar3DGameView } from "@/components/games/Simsar3DGameView";
-import { Ksida3DGameView } from "@/components/games/Ksida3DGameView";
 import { DibGameView } from "@/components/games/DibGameView";
 import { DibNightTimer } from "@/components/games/DibNightTimer";
 import { SplatGameView } from "@/components/games/splat3d/SplatGameView";
@@ -54,16 +51,12 @@ import {
 const MoulGame = dynamic(() => import("@/components/games/simsar3d/MoulGame"), { ssr: false });
 const DerbRoom = dynamic(() => import("@/app/derb-kick/DerbRoom"), { ssr: false });
 
-// Active flagship games: RONDA ROYALE 3D, RAMI 71 3D, HEZ 2 3D, QASR 3D, QAFILA 3D, TAXI FARE 3D, SIMSAR ROYALE 3D, KSIDA ROYAL 3D, DIIB CARDS, PROTOCOL CARBON 3D, DIB 3D, Ghammada 3D & Classic DIB
 const ACTIVE_GAMES: GameId[] = [
   "ronda3d",
-  "rami3d",
   "hez23d",
   "qasr3d",
   "qafila3d",
-  "taxifare3d",
   "simsar3d",
-  "ksida3d",
   "diib-cards",
   "carbon3d",
   "dib3d",
@@ -71,16 +64,13 @@ const ACTIVE_GAMES: GameId[] = [
   "dib",
 ];
 
-const GAME_NAMES: Record<GameId, string> = {
+const GAME_NAMES: Partial<Record<GameId, string>> = {
   "derb-kick": "Derb Kick • كورة الدرب",
-  rami3d: "رامي 71 المغربي 3D: تهبيطة القهوة 🃏🔥👑",
   hez23d: "هز 2 الملكية 3D: كارطة الحومة 🃏🔥👑",
   ronda3d: "روندا رويال 3D: كارطة القهوة 🃏🫖👑",
   qasr3d: "قصر المتاهة 3D: تحدي الجدران 🏰🧱👑",
   qafila3d: "قافلة الأطلس 3D: إمبراطورية القوافل 🐪🏰👑",
-  taxifare3d: "طاكسي مهبول 3D: حرب الكليان 🚕🙋‍♂️💸",
   simsar3d: "سمسار رويال 3D: إمبراطورية الهمزة 🎲🏨💸",
-  ksida3d: "كسيدة رويال 3D: حرب الطاكسيات 🚕💥🩴",
   "diib-cards": "DIIB CARDS: كوارط الذيب 🃏👑",
   carbon3d: "سبلات 3D: صباغة المدينة 🎨🔥",
   dib3d: "الذيب 3D: الدرب المظلم 🐺🔪",
@@ -428,7 +418,6 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
       gameState?.room.selectedGameId !== "qafila3d" &&
       gameState?.room.selectedGameId !== "qasr3d" &&
       gameState?.room.selectedGameId !== "ronda3d" &&
-      gameState?.room.selectedGameId !== "rami3d" &&
       gameState?.room.selectedGameId !== "hez23d"
     )
       sound.playCardFlip();
@@ -462,6 +451,15 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
       fetchState();
     } catch {}
   };
+
+  if (!loading && !gameState) {
+    return (
+      <div className="flex-1 grid place-content-center gap-4 p-6 text-center">
+        <p>الغرفة ما متوفراش دابا.</p>
+        <a href="/" className="font-bold text-jma3a-gold">رجع للألعاب</a>
+      </div>
+    );
+  }
 
   if (loading || !gameState) {
     return (
@@ -866,258 +864,6 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                       [
                         { botDifficulty: "SMART", label: "🧠 بوت ذكي" },
                         { botDifficulty: "GRANDMASTER", label: "🔥 بوت معلم الكارطة" },
-                      ] as const
-                    ).map((opt) => {
-                      const curDiff =
-                        ((room.settings.gameSettings as any)?.botDifficulty as string) || "SMART";
-                      const active = curDiff === opt.botDifficulty;
-                      return (
-                        <button
-                          key={opt.botDifficulty}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  botDifficulty: opt.botDifficulty,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
-                            active
-                              ? "bg-rose-950/90 border-rose-400 text-rose-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { botFill: true, label: "🤖 تعبئة المقاعد بالبوتات الذكية" },
-                        { botFill: false, label: "👥 اللاعبين البشر فقط (2–4)" },
-                      ] as const
-                    ).map((opt) => {
-                      const curBotFill =
-                        typeof (room.settings.gameSettings as any)?.botFill === "boolean"
-                          ? Boolean((room.settings.gameSettings as any).botFill)
-                          : true;
-                      const active = curBotFill === opt.botFill;
-                      return (
-                        <button
-                          key={String(opt.botFill)}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  botFill: opt.botFill,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
-                            active
-                              ? "bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Rami 71 3D Quick Settings in Lobby */}
-              {room.selectedGameId === "rami3d" && (
-                <div className="mt-4 pt-3.5 border-t border-jma3a-border/50 space-y-2.5">
-                  <span className="text-[11px] text-amber-300 font-bold block">
-                    إعدادات رامي 71 المغربي 3D (108 أوراق + 4 جوكر × تهبيطة القهوة 🃏):
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { openingThreshold: 71, label: "🔥 تهبيطة 71 الأصيلة" },
-                        { openingThreshold: 51, label: "⚡ تهبيطة 51 سريعة" },
-                      ] as const
-                    ).map((opt) => {
-                      const curThreshold =
-                        Number((room.settings.gameSettings as any)?.openingThreshold) || 71;
-                      const active = curThreshold === opt.openingThreshold;
-                      return (
-                        <button
-                          key={opt.openingThreshold}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  openingThreshold: opt.openingThreshold,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
-                            active
-                              ? "bg-rose-950/90 border-rose-400 text-rose-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { escalatingThreshold: false, label: "🔒 عتبة التهبيطة ثابتة" },
-                        { escalatingThreshold: true, label: "📈 تصاعدية (كتطلع مع كل لاعب)" },
-                      ] as const
-                    ).map((opt) => {
-                      const curEsc = Boolean(
-                        (room.settings.gameSettings as any)?.escalatingThreshold
-                      );
-                      const active = curEsc === opt.escalatingThreshold;
-                      return (
-                        <button
-                          key={String(opt.escalatingThreshold)}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  escalatingThreshold: opt.escalatingThreshold,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
-                            active
-                              ? "bg-amber-950/90 border-amber-400 text-amber-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { targetPlayers: 2, label: "⚔️ ثنائي (2)" },
-                        { targetPlayers: 3, label: "🔱 ثلاثي (3)" },
-                        { targetPlayers: 4, label: "👑 رباعي (4)" },
-                      ] as const
-                    ).map((opt) => {
-                      const curTarget =
-                        Number((room.settings.gameSettings as any)?.targetPlayers) || 2;
-                      const active = curTarget === opt.targetPlayers;
-                      return (
-                        <button
-                          key={opt.targetPlayers}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  targetPlayers: opt.targetPlayers,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
-                            active
-                              ? "bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { targetRounds: 1, label: "⚡ جولة وحدة سريعة" },
-                        { targetRounds: 3, label: "👑 سهرة 3 جولات" },
-                      ] as const
-                    ).map((opt) => {
-                      const curRounds =
-                        Number((room.settings.gameSettings as any)?.targetRounds) || 1;
-                      const active = curRounds === opt.targetRounds;
-                      return (
-                        <button
-                          key={opt.targetRounds}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  targetRounds: opt.targetRounds,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
-                            active
-                              ? "bg-indigo-950/90 border-indigo-400 text-indigo-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { botDifficulty: "SMART", label: "🧠 بوت ذكي" },
-                        { botDifficulty: "GRANDMASTER", label: "🔥 بوت معلم رامي" },
                       ] as const
                     ).map((opt) => {
                       const curDiff =
@@ -1680,95 +1426,6 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                 </div>
               )}
 
-              {/* Taxi Fare 3D Open-City Quick Mode & Duration Selector in Lobby */}
-              {room.selectedGameId === "taxifare3d" && (
-                <div className="mt-4 pt-3.5 border-t border-jma3a-border/50 space-y-2.5">
-                  <span className="text-[11px] text-amber-300 font-bold block">
-                    طور مدينة طاكسي مهبول 3D (1 حتى 8 شيفورات بعالم مفتوح أو سولو):
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: "FARE_WARS", label: "حرب الكليان 🚕" },
-                        { id: "GOLD_RUSH", label: "ساعة الذروة 👑" },
-                        { id: "FREE_ROAM_DERBY", label: "شوارع الفوضى 🚓" },
-                      ] as const
-                    ).map((m) => {
-                      const curMode =
-                        ((room.settings.gameSettings as any)?.mode as string) || "FARE_WARS";
-                      const active = curMode === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  mode: m.id,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
-                            active
-                              ? "bg-amber-950/90 border-amber-400 text-amber-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { sec: 120, label: "⚡ دقيقتين (2:00)" },
-                        { sec: 180, label: "🔥 3 دقائق (3:00)" },
-                        { sec: 270, label: "👑 4:30 دقائق" },
-                      ] as const
-                    ).map((d) => {
-                      const curSec =
-                        Number((room.settings.gameSettings as any)?.matchDurationSec) || 180;
-                      const active = curSec === d.sec;
-                      return (
-                        <button
-                          key={d.sec}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: {
-                                  ...(room.settings.gameSettings || {}),
-                                  matchDurationSec: d.sec,
-                                },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black border transition-all ${
-                            active
-                              ? "bg-emerald-950/90 border-emerald-400 text-emerald-200"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {d.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {/* Simsar Royale 3D Quick Mode Selector in Lobby */}
               {room.selectedGameId === "simsar3d" && (
                 <div className="mt-4 pt-3.5 border-t border-jma3a-border/50">
@@ -1804,52 +1461,6 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                           className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
                             active
                               ? "bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-md"
-                              : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Ksida Royal 3D Quick Mode Selector in Lobby */}
-              {room.selectedGameId === "ksida3d" && (
-                <div className="mt-4 pt-3.5 border-t border-jma3a-border/50">
-                  <span className="text-[11px] text-amber-300 font-bold block mb-2">
-                    طور كسيدة رويال 3D (1 حتى 8 شيفورات بالويفي أو سولو مع البوتات):
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: "RACE", label: "سباق الكسيدة 🏁" },
-                        { id: "DERBY", label: "حرب الروندا 👑" },
-                        { id: "HOT_BOMB", label: "قنبلة البوطا 💣" },
-                      ] as const
-                    ).map((m) => {
-                      const curMode =
-                        ((room.settings.gameSettings as any)?.mode as string) || "RACE";
-                      const active = curMode === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          disabled={!isHost}
-                          onClick={async () => {
-                            sound.playCardFlip();
-                            await fetch(`/api/rooms/${roomCode}/settings`, {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                gameSettings: { mode: m.id },
-                              }),
-                            });
-                            fetchState();
-                          }}
-                          className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
-                            active
-                              ? "bg-amber-950/90 border-amber-400 text-amber-200 shadow-md"
                               : "bg-jma3a-dark/80 border-jma3a-border text-jma3a-muted hover:text-white"
                           }`}
                         >
@@ -2357,21 +1968,6 @@ function renderActiveGameView(
           onRefresh={onRefresh}
         />
       );
-    case "rami3d":
-      return (
-        <Rami3DGameView
-          publicData={publicData}
-          privateData={privateData}
-          isHost={isHost}
-          onAction={onAction}
-          players={players}
-          activePlayerId={activePlayerId}
-          devicePlayers={devicePlayers}
-          onSelectPlayer={onSelectPlayer}
-          roomCode={roomCode}
-          onRefresh={onRefresh}
-        />
-      );
     case "hez23d":
       return (
         <Hez23DGameView
@@ -2417,19 +2013,6 @@ function renderActiveGameView(
           onRefresh={onRefresh}
         />
       );
-    case "taxifare3d":
-      return (
-        <TaxiFare3DGameView
-          publicData={publicData}
-          privateData={privateData}
-          isHost={isHost}
-          onAction={onAction}
-          players={players}
-          activePlayerId={activePlayerId}
-          roomCode={roomCode}
-          onRefresh={onRefresh}
-        />
-      );
     case "simsar3d":
       if (publicData?.mode === "MOUL") return <MoulGame {...{publicData, privateData, isHost, onAction, players, activePlayerId, devicePlayers, roomCode}} />;
       return (
@@ -2442,19 +2025,6 @@ function renderActiveGameView(
           activePlayerId={activePlayerId}
           devicePlayers={devicePlayers}
           onSelectPlayer={onSelectPlayer}
-          roomCode={roomCode}
-          onRefresh={onRefresh}
-        />
-      );
-    case "ksida3d":
-      return (
-        <Ksida3DGameView
-          publicData={publicData}
-          privateData={privateData}
-          isHost={isHost}
-          onAction={onAction}
-          players={players}
-          activePlayerId={activePlayerId}
           roomCode={roomCode}
           onRefresh={onRefresh}
         />

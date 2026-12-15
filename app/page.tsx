@@ -3,14 +3,11 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sound } from "@/lib/sound";
-import { Rami3DIcon } from "@/components/icons/Rami3DIcon";
 import { Hez23DIcon } from "@/components/icons/Hez23DIcon";
 import { Qasr3DIcon } from "@/components/icons/Qasr3DIcon";
 import { Ronda3DIcon } from "@/components/icons/Ronda3DIcon";
 import { Qafila3DIcon } from "@/components/icons/Qafila3DIcon";
-import { TaxiFare3DIcon } from "@/components/icons/TaxiFare3DIcon";
 import { Simsar3DIcon } from "@/components/icons/Simsar3DIcon";
-import { Ksida3DIcon } from "@/components/icons/Ksida3DIcon";
 import { Carbon3DIcon } from "@/components/icons/Carbon3DIcon";
 import { DiibCardsIcon } from "@/components/icons/DiibCardsIcon";
 import { DibWolfIcon } from "@/components/icons/DibWolfIcon";
@@ -56,18 +53,6 @@ const GAMES: GameInfo[] = [
     badgeColor: "from-emerald-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
   },
   {
-    id: "rami3d",
-    title: "رامي 71 المغربي 3D: تهبيطة القهوة 🃏🔥👑",
-    tagline: "تحديث خارق! منظور القهوة POV × 6 شخصيات 3D متفاعلة، شوف فـ عينيه 👀 وتهبيطة 71! ✨",
-    description:
-      "عيش سهرة رامي 71 المغربية بـ 108 أوراق + 4 جوكر بالمنظور الأول POV قدام 6 شخصيات مغربية 3D! شوف فـ عينيهم 👀، هبّط بـ 71 أو 51 نقطة بضغطة وحدة مع المساعد الذكي، طرطق الطابلة وخلي كيسان الأتاي يقفزو ملي تجيب رامي سيك ×2!",
-    players: "1-4 معلمين",
-    duration: "8-15 دقيقة",
-    modes: ["منظور POV + 6 شخصيات 3D 👀", "مساعد التهبيطة الذكي ⚡", "71 / 51 + رامي سيك 🔥"],
-    icon: <Rami3DIcon className="w-14 h-14" />,
-    badgeColor: "from-rose-600/45 to-amber-950/80 border-amber-300/85 text-amber-200",
-  },
-  {
     id: "hez23d",
     title: "هز 2 الملكية 3D: كارطة الحومة 🃏⚡👑",
     tagline: "تحديث خارق! منظور POV فالقهوة × 6 شخصيات 3D، طربق +2/+4/+6 وطير الطربوش! 🔥🫖",
@@ -104,18 +89,6 @@ const GAMES: GameInfo[] = [
     badgeColor: "from-amber-500/45 to-cyan-950/80 border-amber-300/80 text-amber-200",
   },
   {
-    id: "taxifare3d",
-    title: "طاكسي مهبول 3D: حرب الكليان 🚕🙋‍♂️💸",
-    tagline: "جديد! مدينة كازا المفتوحة 3D × خطف الزبناء بالكسيدة والدريفت! 🔥🏙️",
-    description:
-      "تجول بحرية فـ شوارع كازا المفتوحة 3D (توين سنتر، كورنيش عين الذئاب، المدينة القديمة، والروندا)! تبع السهم الفوقاني، هز زبناء VIP، طير فوق المنصات، ضرب فورگون البانكة، وفرشخ طاكسيات صحابك باش تخطف ليهم الكليان وسط الطريق!",
-    players: "1-8 شيفورات",
-    duration: "3-5 دقائق",
-    modes: ["عالم مفتوح للهاتف 📱", "لعب فردي Solo ⚡", "خطف الكليان + الجدارمية 🚓"],
-    icon: <TaxiFare3DIcon className="w-14 h-14" />,
-    badgeColor: "from-amber-500/50 to-emerald-950/75 border-yellow-300/85 text-yellow-200",
-  },
-  {
     id: "simsar3d",
     title: "سمسار رويال 3D: إمبراطورية الهمزة 🎲🏨💸",
     tagline: "جديد! مونوبولي المغرب 3D × تحديات جماعية بيد وحدة فالهاتف! 👑💰",
@@ -126,18 +99,6 @@ const GAMES: GameInfo[] = [
     modes: ["مصممة للهاتف بيد وحدة 📱", "لعب فردي Solo ⚡", "مزاد وسطو وتحديات 🔥"],
     icon: <Simsar3DIcon className="w-14 h-14" />,
     badgeColor: "from-emerald-500/45 to-amber-950/75 border-amber-400/80 text-amber-200",
-  },
-  {
-    id: "ksida3d",
-    title: "كسيدة رويال 3D: حرب الطاكسيات 🚕💥🩴",
-    tagline: "جديد! سباق وتفركيع الطوموبيلات + صندالة الواليدة الموجهة! 🔥🛞",
-    description:
-      "سوق طاكسي صغير حمر، مرسيدس 240 الكبيرة، C15 الخطّاف أو التريبورتور فـ مدار الكورنيش والروندا 3D! دير دريفت مشحر، صيفط صندالة الواليدة وبوطاغاز طائر، ووجد الكونسطا لصحابك بالهاتف والـ PC!",
-    players: "1-8 شيفورات",
-    duration: "3-8 دقائق",
-    modes: ["هاتف + PC بالويفي 📱💻", "لعب فردي Solo ⚡", "سباق + حرب الروندا 💥"],
-    icon: <Ksida3DIcon className="w-14 h-14" />,
-    badgeColor: "from-orange-500/45 to-rose-950/70 border-amber-400/75 text-amber-200",
   },
   {
     id: "diib-cards",
@@ -208,7 +169,7 @@ export default function HomePage() {
 
   // Create room modal state
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [selectedGame, setSelectedGame] = useState<GameId>("taxifare3d");
+  const [selectedGame, setSelectedGame] = useState<GameId>("ronda3d");
   const [hostNickname, setHostNickname] = useState("");
   const [interactionMode, setInteractionMode] = useState<InteractionMode>("MULTI_PHONE");
   const [isCreating, setIsCreating] = useState(false);
@@ -233,8 +194,6 @@ export default function HomePage() {
     sound.playCardFlip();
     setSelectedGame(gameId);
     if (
-      gameId === "taxifare3d" ||
-      gameId === "ksida3d" ||
       gameId === "carbon3d" ||
       gameId === "dib3d" ||
       gameId === "ghammada"
@@ -246,14 +205,11 @@ export default function HomePage() {
 
   const handleInstantSoloLaunch = async (
     gameId:
-      | "rami3d"
       | "hez23d"
       | "qasr3d"
       | "ronda3d"
       | "qafila3d"
-      | "taxifare3d"
       | "simsar3d"
-      | "ksida3d"
       | "carbon3d"
   ) => {
     if (launchingSoloGame) return;
@@ -271,20 +227,14 @@ export default function HomePage() {
           hostNickname:
             gameId === "ronda3d"
               ? "معلم الروندا 🃏"
-              : gameId === "rami3d"
-              ? "معلم رامي 71 🃏"
               : gameId === "hez23d"
               ? "سلطان هز 2 🔥"
               : gameId === "qasr3d"
               ? "أمير القصر 🏰"
               : gameId === "qafila3d"
               ? "سلطان القافلة 🐪"
-              : gameId === "taxifare3d"
-              ? "مول الطاكسي المجهد 🚕"
               : gameId === "simsar3d"
               ? "الحاج السمسار 👑"
-              : gameId === "ksida3d"
-              ? "مول الطاكسي 🚕"
               : "STRIKER-1",
           gameId,
           mode: "MULTI_PHONE",
@@ -508,13 +458,10 @@ export default function HomePage() {
 
                 {/* Play CTA Button */}
                 {game.id === "ronda3d" ||
-                game.id === "rami3d" ||
                 game.id === "hez23d" ||
                 game.id === "qasr3d" ||
                 game.id === "qafila3d" ||
-                game.id === "taxifare3d" ||
                 game.id === "simsar3d" ||
-                game.id === "ksida3d" ||
                 game.id === "carbon3d" ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
@@ -524,7 +471,6 @@ export default function HomePage() {
                       <Play className="w-4 h-4 fill-white shrink-0" />
                       <span>
                         {game.id === "ronda3d" ||
-                        game.id === "rami3d" ||
                         game.id === "hez23d" ||
                         game.id === "qasr3d" ||
                         game.id === "qafila3d"
@@ -538,14 +484,11 @@ export default function HomePage() {
                       onClick={() =>
                         handleInstantSoloLaunch(
                           game.id as
-                            | "rami3d"
                             | "hez23d"
                             | "qasr3d"
                             | "ronda3d"
                             | "qafila3d"
-                            | "taxifare3d"
                             | "simsar3d"
-                            | "ksida3d"
                             | "carbon3d"
                         )
                       }
@@ -553,20 +496,14 @@ export default function HomePage() {
                       className={`py-3.5 px-3 rounded-2xl border text-white font-bold text-xs sm:text-sm shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 ${
                         game.id === "ronda3d"
                           ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-amber-600 border-amber-300/85 shadow-emerald-500/30"
-                          : game.id === "rami3d"
-                          ? "bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 border-amber-300/85 shadow-rose-500/30"
                           : game.id === "hez23d"
                           ? "bg-gradient-to-r from-amber-600 via-orange-600 to-emerald-600 border-amber-300/85 shadow-amber-500/30"
                           : game.id === "qasr3d"
                           ? "bg-gradient-to-r from-indigo-600 via-violet-600 to-amber-600 border-amber-300/85 shadow-indigo-500/30"
                           : game.id === "qafila3d"
                           ? "bg-gradient-to-r from-amber-500 via-orange-600 to-cyan-700 border-amber-300/80 shadow-amber-500/30"
-                          : game.id === "taxifare3d"
-                          ? "bg-gradient-to-r from-amber-500 via-orange-500 to-emerald-600 border-yellow-300/80 shadow-amber-500/30"
                           : game.id === "simsar3d"
                           ? "bg-gradient-to-r from-emerald-500 to-amber-600 border-amber-300/70 shadow-emerald-500/25"
-                          : game.id === "ksida3d"
-                          ? "bg-gradient-to-r from-amber-500 to-rose-600 border-amber-300/60 shadow-amber-500/20"
                           : "bg-gradient-to-r from-cyan-600 to-blue-700 border-cyan-400/50 shadow-cyan-500/20"
                       }`}
                     >
