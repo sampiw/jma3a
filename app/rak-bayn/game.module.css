@@ -1,0 +1,474 @@
+.stage {
+  --l: max(15px, env(safe-area-inset-left));
+  --r: max(15px, env(safe-area-inset-right));
+  --t: max(12px, env(safe-area-inset-top));
+  --b: max(20px, env(safe-area-inset-bottom));
+  --u: 1px;
+  --mint: #65ffe7;
+  --gold: #ffdc62;
+  --glass: #080b20ba;
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  isolation: isolate;
+  background: #080c20;
+  overflow: hidden;
+  touch-action: none;
+  color: white;
+  user-select: none;
+  -webkit-user-select: none;
+  font:
+    600 14px/1.45 system-ui,
+    sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+.stage button,
+.stage a {
+  cursor: pointer;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #ffffff56;
+  border-radius: 16px;
+  background: var(--glass);
+  font-weight: 800;
+  min-height: 45px;
+  min-width: 45px;
+  backdrop-filter: blur(10px);
+}
+.stage button:active {
+  scale: 0.95;
+}
+.stage button:disabled {
+  opacity: 0.72;
+}
+.stage .cta {
+  color: #191222;
+  background: var(--gold);
+  border: 0;
+  font-size: 18px;
+  min-height: 54px;
+  box-shadow: 0 4px 0 #cb7139;
+  width: 100%;
+  margin: 12px 0;
+  letter-spacing: -0.5px;
+}
+.stage .alt {
+  width: 100%;
+  background: #1b1a34ae;
+}
+.large {
+  --u: 1.16px;
+}
+.scene,
+.look,
+.cover,
+.overlay {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.cover {
+  display: flex;
+  align-items: center;
+  background:
+    linear-gradient(90deg, #080b21f7, #0b0821b3 30%, transparent 73%),
+    linear-gradient(transparent 66%, #070921bd),
+    url("/rak-bayn/cover.webp") center/cover;
+}
+.title {
+  width: min(340px, 80vw);
+  margin-left: max(8vw, var(--l));
+  padding: var(--t) 0 var(--b);
+}
+.title h1,
+.card h3,
+.count {
+  font:
+    400 clamp(65px, 10vw, 90px) / 1.1 Anton,
+    sans-serif;
+  letter-spacing: -0.02em;
+  transform: skewX(-6deg);
+  margin: 8px 0;
+  text-shadow: 0 4px 0 #19132e;
+}
+.title h1 {
+  white-space: nowrap;
+}
+.title em,
+.hud em {
+  font-style: normal;
+  color: #ff5b91;
+}
+.title h2,
+.card h2 {
+  font:
+    950 32px/1.4 "Cairo Variable",
+    sans-serif;
+  text-align: left;
+  color: var(--gold);
+}
+.title p {
+  margin: 15px 0;
+  color: #f8ebff;
+}
+.title input {
+  width: 100%;
+  color: white;
+  background: #080818af;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 17px;
+  letter-spacing: 0.15em;
+  height: 46px;
+  border: 1px solid #fffa;
+}
+.kicker,
+.tips,
+.status {
+  font: bold 12px/1.5 system-ui;
+  letter-spacing: 0.09em;
+  color: var(--mint);
+}
+.kicker i {
+  display: inline-block;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 12px currentColor;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+}
+.look {
+  cursor: grab;
+}
+.invite,
+.gear,
+.hud,
+.tips,
+.toast,
+.status,
+.count,
+.reticle {
+  position: absolute;
+}
+.invite,
+.gear,
+.hud {
+  top: var(--t);
+}
+.invite {
+  left: var(--l);
+  padding: 0 12px;
+}
+.gear {
+  right: var(--r);
+}
+.hud,
+.toast,
+.tips,
+.status,
+.count,
+.reticle {
+  pointer-events: none;
+  left: 50%;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+.hud,
+.tips,
+.toast,
+.status {
+  background: var(--glass);
+  border: 1px solid #fff4;
+  backdrop-filter: blur(12px);
+  border-radius: 16px;
+  padding: 5px 12px;
+}
+.hud {
+  display: flex;
+  align-items: center;
+  height: 45px;
+  gap: 13px;
+  font-size: 15px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.hud b,
+.hud em {
+  font-size: 21px;
+}
+.hud b {
+  color: var(--mint);
+}
+.status {
+  top: calc(var(--t) + 51px);
+}
+.status:empty {
+  display: none;
+}
+.toast {
+  top: 26%;
+  font-size: 16px;
+  color: var(--gold);
+}
+.count {
+  top: 23%;
+}
+.tips {
+  bottom: var(--b);
+  letter-spacing: 0.015em;
+  color: white;
+}
+.reticle {
+  width: 17px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow:
+    0 1px 6px #0008,
+    inset 0 0 4px #1117;
+  top: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+}
+.reticle:after {
+  content: "";
+  width: 3px;
+  height: 3px;
+  background: white;
+  border-radius: 50%;
+}
+.pad {
+  position: absolute;
+  bottom: var(--b);
+  left: var(--l);
+  width: calc(125 * var(--u));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #11173255;
+  border: 2px solid #ffffff92;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 20px #0b0b2577;
+}
+.pad:after {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border: 1px dashed #fff8;
+  border-radius: 50%;
+}
+.pad svg {
+  position: absolute;
+  top: -5px;
+}
+.pad span {
+  width: 44%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: radial-gradient(circle at 30% 25%, #fff, #acbcff94);
+  box-shadow: 0 5px 12px #0005;
+}
+.pad:active {
+  border-color: var(--mint);
+}
+.actions {
+  position: absolute;
+  right: var(--r);
+  bottom: var(--b);
+  width: calc(154 * var(--u));
+  height: calc(148 * var(--u));
+  pointer-events: none;
+}
+.actions button {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  width: calc(55 * var(--u));
+  border: 2px solid #fffa;
+}
+.cup {
+  left: 0;
+  bottom: calc(59 * var(--u));
+}
+.jump {
+  top: 0;
+  right: calc(9 * var(--u));
+}
+.actions .paint {
+  right: 0;
+  bottom: 0;
+  width: calc(81 * var(--u));
+  background: linear-gradient(145deg, #ffa6c0, #ff467f);
+  border-color: #ffe5f2;
+  color: #300e24;
+  box-shadow:
+    0 4px #a62e5d,
+    0 0 22px #fd488180;
+}
+.actions .paint:active {
+  background: var(--gold);
+}
+.left .pad {
+  left: auto;
+  right: var(--r);
+}
+.left .actions {
+  right: auto;
+  left: var(--l);
+  transform: scaleX(-1);
+}
+.left .actions button {
+  transform: scaleX(-1);
+}
+.overlay {
+  background: #08092391;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(7px);
+  padding: var(--t) var(--r) var(--b) var(--l);
+}
+.card {
+  position: relative;
+  width: min(370px, 100%);
+  padding: 21px;
+  border-radius: 26px;
+  background: #15152bf5;
+  border: 1px solid #ffffff46;
+  max-height: calc(100dvh - var(--b) - var(--t));
+  overflow: auto;
+  touch-action: pan-y;
+}
+.card h3 {
+  font-size: 34px;
+  margin: 0 0 14px;
+}
+.card h2 {
+  text-align: center;
+}
+.card p {
+  font-size: 13px;
+  color: #d3d5ed;
+  margin-bottom: 12px;
+}
+.close {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+}
+.card label,
+.share {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.share {
+  justify-content: center;
+  gap: 24px;
+}
+.share img {
+  border-radius: 12px;
+}
+.share strong {
+  letter-spacing: 0.09em;
+  color: var(--mint);
+  user-select: text;
+}
+.share button,
+.card a {
+  margin-top: 7px;
+  width: 100%;
+  min-height: 39px;
+  border-radius: 12px;
+}
+.card label {
+  height: 40px;
+  border-top: 1px solid #ffffff25;
+}
+.card input {
+  accent-color: var(--mint);
+  height: 21px;
+  min-width: 21px;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 660px) {
+  .tips {
+    display: none;
+  }
+  .invite {
+    font-size: 12px;
+    padding: 0 9px;
+  }
+  .hud {
+    gap: 8px;
+    padding: 5px 10px;
+  }
+  .pad {
+    width: min(32vw, calc(121 * var(--u)));
+  }
+}
+@media (orientation: portrait) {
+  .cover {
+    align-items: flex-end;
+    justify-content: center;
+    background:
+      linear-gradient(transparent 15%, #0b09225e 37%, #090923 94%),
+      url("/rak-bayn/cover.webp") 27% 20% / auto 80% no-repeat;
+  }
+  .title {
+    margin: 0;
+    padding-bottom: calc(4vh + var(--b));
+  }
+  .title h1 {
+    font-size: min(19vw, 88px);
+  }
+}
+@media (max-height: 510px) {
+  .title {
+    width: 276px;
+  }
+  .title h1 {
+    font-size: 59px;
+    margin: 5px 0;
+  }
+  .title h2 {
+    font-size: 22px;
+  }
+  .title p {
+    margin: 7px 0;
+    font-size: 13px;
+  }
+  .title .cta {
+    margin: 8px 0;
+    min-height: 43px;
+  }
+  .title input,
+  .title .alt {
+    height: 38px;
+    min-height: 38px;
+  }
+}
+@media (max-height: 350px) {
+  .title h2,
+  .title .kicker {
+    display: none;
+  }
+  .title h1 {
+    font-size: 48px;
+  }
+}
