@@ -223,6 +223,8 @@
   text-align: left;
 }
 .menu h2 {
+  width: fit-content;
+  pointer-events: none;
   font-size: 32px;
   letter-spacing: 0.015em;
 }
@@ -233,6 +235,7 @@
 }
 .close {
   position: absolute;
+  z-index: 2;
   right: 12px;
   top: 12px;
 }
