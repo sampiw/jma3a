@@ -33,7 +33,6 @@ export default function Night() {
     game = useRef<Awaited<ReturnType<typeof prepare>>>(undefined),
     stick = useRef(-1);
   useEffect(() => {
-    document.title = "دار الغولة · الليلة اللولة | Jma3a";
     const controller = new AbortController();
     prepare(ref.current!, show, controller.signal)
       .then((g) => {
