@@ -227,12 +227,11 @@ export default function Night() {
         <section className={s.title}>
           <small dir="ltr">DAR LGHOULA　 /　 3D</small>
           <h1>دار الغولة</h1>
+          <a href="/dar-night/wedding" className={s.wedding}>
+            <span>الليلة الثانية • لعب بجوج</span>
+            <strong>عرس الجنون</strong>
+          </a>
           <h2>الليلة اللّولة　·　العهد المسكون</h2>
-          <p>
-            جدّاتك وصّاتك ما تحلّيش الباب…
-            <br />
-            ودابا كتنادي عليك من موراه.
-          </p>
           <button className={s.start} onClick={() => act("begin")}>
             <Flame size={18} /> دخل للدار <ArrowLeft size={18} />
           </button>
@@ -498,6 +497,11 @@ export default function Night() {
             {v.paused ? <Play size={18} /> : <RotateCcw size={18} />}
             {v.paused ? "كمّل" : "عاود الليلة"}
           </button>
+          {win && (
+            <a href="/dar-night/wedding" className={s.start}>
+              كمّل لعرس الجنون <ArrowLeft size={16} />
+            </a>
+          )}
           <a href="/">رجع للألعاب</a>
         </div>
       )}

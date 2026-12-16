@@ -13,7 +13,8 @@ const token = (
 const db = url && token ? new Redis({ url, token }) : null;
 const count = z.number().int().min(0).max(1e8),
   axis = z.number().min(-1).max(1);
-const schema = z.object({
+import { weddingState } from "@/app/dar-night/wedding/state";
+const common = z.object({
   signal: z.string().max(12000).optional(),
   code: z.string().regex(/^(?:[A-F0-9]{8})?$/),
   leader: z.enum(["noura", "driss", "hiba"]),
@@ -28,17 +29,23 @@ const schema = z.object({
     special: count.default(0),
     pick: z.number().int().min(-1).max(2),
   }),
-  world: z
-    .object({
-      phase: z.enum(["play", "draft", "win", "loss"]),
-      heroes: z.array(z.object({}).passthrough()).length(2),
-      enemies: z.array(z.unknown()).max(12),
-      fx: z.array(z.unknown()).max(140),
-      shades: z.array(z.unknown()).max(10),
-    })
-    .passthrough()
-    .nullable(),
 });
+const schema = z.union([
+  common.extend({ wedding: z.literal(true), world: weddingState.nullable() }),
+  common.extend({
+    wedding: z.literal(false).optional(),
+    world: z
+      .object({
+        phase: z.enum(["play", "draft", "win", "loss"]),
+        heroes: z.array(z.object({}).passthrough()).length(2),
+        enemies: z.array(z.unknown()).max(12),
+        fx: z.array(z.unknown()).max(140),
+        shades: z.array(z.unknown()).max(10),
+      })
+      .passthrough()
+      .nullable(),
+  }),
+]);
 // Keep snapshots as opaque JSON strings so Redis preserves empty arrays.
 const swap = `
 local k=KEYS[1]
@@ -91,7 +98,7 @@ export async function POST(req: NextRequest) {
       string | { slot: number; online: boolean; peer: string }
     >(
       swap,
-      ["dar:v1:" + code],
+      [(data.wedding ? "dar:wed:" : "dar:v1:") + code],
       [
         id,
         Date.now(),

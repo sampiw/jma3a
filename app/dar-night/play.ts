@@ -71,7 +71,7 @@ const inside = (p: T.Vector3) =>
   p.set(clamp(p.x, -8.56, 8.56), 0, clamp(p.z, -10.64, 10.6));
 import { sound } from "./mix";
 const path = "/dar-night/";
-function effects(scene: T.Scene, glow: T.Texture) {
+export function effects(scene: T.Scene, glow: T.Texture) {
   const pool: {
     g: T.Group;
     age: number;

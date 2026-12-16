@@ -1,41 +1,42 @@
 import { idle, type Input, type Leader, type World } from "./types";
-type Reply = {
+type Reply<W> = {
   online: boolean;
   leader: Leader | null;
   input: Input;
-  world: World | null;
+  world: W | null;
   slot: 0 | 1;
   code: string;
 };
-export type RoomLink = {
+export type RoomLink<W = World> = {
   slot: 0 | 1;
   code: string;
   close: () => void;
   direct: () => boolean;
   exchange: (
     input: Input,
-    world: World | null,
+    world: W | null,
     leader: Leader,
-  ) => Promise<Reply>;
+  ) => Promise<Reply<W>>;
 };
 const encode = (data: unknown) =>
   JSON.stringify(data, (_, v) =>
     typeof v === "number" ? Math.round(v * 1000) / 1000 : v,
   );
-async function send(
+async function send<W>(
+  wedding: boolean,
   code: string,
   input: Input,
-  world: World | null,
+  world: W | null,
   leader: Leader,
   signal?: string,
-): Promise<Reply & { signal?: string }> {
+): Promise<Reply<W> & { signal?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 7000);
   try {
     const res = await fetch("/api/dar-lghoula", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: encode({ input, world, code, leader, signal }),
+      body: encode({ input, world, code, leader, signal, wedding }),
       signal: controller.signal,
     });
     const reply = await res.json();
@@ -46,8 +47,12 @@ async function send(
     clearTimeout(timer);
   }
 }
-export async function enter(code: string, leader: Leader): Promise<RoomLink> {
-  const room = await send(code, idle(), null, leader);
+export async function enter<W = World>(
+  code: string,
+  leader: Leader,
+  validateWedding?: (w: unknown) => w is W,
+): Promise<RoomLink<W>> {
+  const room = await send<W>(!!validateWedding, code, idle(), null, leader);
   if (code && room.slot === 0)
     throw new Error("Open the invite on your friend’s device.");
   let pc: RTCPeerConnection | undefined, pipe: RTCDataChannel | undefined;
@@ -58,7 +63,7 @@ export async function enter(code: string, leader: Leader): Promise<RoomLink> {
     received = 0,
     refresh = 0,
     closed = false;
-  let latest: Reply = room;
+  let latest: Reply<W> = room;
   function bind(ch: RTCDataChannel) {
     pipe = ch;
     ch.onmessage = (e) => {
@@ -87,11 +92,13 @@ export async function enter(code: string, leader: Leader): Promise<RoomLink> {
         if (
           room.slot &&
           p.world &&
-          (!Array.isArray(p.world.heroes) ||
-            p.world.heroes.length !== 2 ||
-            !Array.isArray(p.world.enemies) ||
-            !Array.isArray(p.world.shades) ||
-            !Array.isArray(p.world.fx))
+          (validateWedding
+            ? !validateWedding(p.world)
+            : !Array.isArray(p.world.heroes) ||
+              p.world.heroes.length !== 2 ||
+              !Array.isArray(p.world.enemies) ||
+              !Array.isArray(p.world.shades) ||
+              !Array.isArray(p.world.fx))
         )
           return;
         received = p.seq;
@@ -162,11 +169,25 @@ export async function enter(code: string, leader: Leader): Promise<RoomLink> {
       if (direct()) {
         if (performance.now() > refresh) {
           refresh = performance.now() + 1200;
-          void send(room.code, input, world, leader, local).catch(() => {});
+          void send(
+            !!validateWedding,
+            room.code,
+            input,
+            world,
+            leader,
+            local,
+          ).catch(() => {});
         }
         return latest;
       }
-      const reply = await send(room.code, input, world, leader, local);
+      const reply = await send(
+        !!validateWedding,
+        room.code,
+        input,
+        world,
+        leader,
+        local,
+      );
       if (reply.online && reply.signal)
         void signal(reply.signal).catch(() => {});
       return direct() ? latest : reply;

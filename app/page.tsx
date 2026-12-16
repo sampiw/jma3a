@@ -373,14 +373,14 @@ export default function HomePage() {
         href="/dar-night"
         className="group relative mx-auto mb-4 flex min-h-[218px] w-[calc(100%-2rem)] max-w-4xl items-center overflow-hidden rounded-3xl border border-teal-200/50 bg-[#060e1c] shadow-2xl transition hover:border-teal-100 focus-visible:outline-2 focus-visible:outline-amber-200 sm:min-h-[244px]"
       >
-        <span aria-hidden className="absolute inset-y-0 left-0 w-[66%] bg-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none sm:w-[65%]" style={{ backgroundImage: "url(/dar-night/duel.webp)", backgroundPosition: "30% 45%" }} />
-        <span aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,transparent_23%,#060e1c42_36%,#060e1ceb_52%,#060e1c_64%)]" />
+        <span aria-hidden className="absolute inset-y-0 left-0 w-[66%] bg-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none sm:w-[65%]" style={{ backgroundImage: "url(/dar-night/wedding/cover.webp)", backgroundPosition: "33% 35%" }} />
+        <span aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,transparent_29%,#060e1c24_38%,#060e1ceb_52%,#060e1c_65%)]" />
         <span className="relative flex w-[57%] flex-col items-start gap-1.5 px-4 py-5 sm:w-[50%] sm:px-8">
-          <span className="text-xs font-black text-teal-200">جديد • مغامرة فردية</span>
+          <span className="text-xs font-black text-teal-200">جديد • بوحدك ولا بجوج</span>
           <strong className="flex items-center gap-2 text-[clamp(1.3rem,6.5vw,2.5rem)] font-black leading-tight text-amber-100">
             دار الغولة <span dir="ltr" className="rounded-md border border-amber-200/60 bg-amber-200/10 px-1.5 py-0.5 text-sm text-amber-200 sm:text-lg">3D</span>
           </strong>
-          <span className="text-xs font-semibold leading-relaxed text-slate-100 sm:text-sm">اختار سحرك، واجه حرّاس الدار، وقرّر واش تقبل عهد الغولة.</span>
+          <span className="text-xs font-semibold leading-relaxed text-slate-100 sm:text-sm">عرس الجنون • عزم صاحبك، جمعو السّحر ديالكم وواجهو العروسة.</span>
           <span className="mt-2 inline-flex items-center gap-2 rounded-xl bg-teal-200 px-5 py-2.5 text-sm font-black text-slate-950 group-hover:brightness-110"><Play size={15} fill="currentColor" />بدا الليلة</span>
         </span>
       </a>

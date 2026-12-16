@@ -701,5 +701,6 @@ export function actor(
     phantom,
     feet: gait.feet,
     palms: arms.map((a) => a.palm),
+    rig: { head, hips, spine, arms, cloth, capeMat, gold, light },
   };
 }

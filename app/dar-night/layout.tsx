@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-const title = "دار الغولة 3D · العهد المسكون | Jma3a";
+const title = "دار الغولة 3D · عرس الجنون | Jma3a";
 const description =
-  "دخل للرياض مع نورة، اختار سحرك وواجه حرّاس الدار. واش غتقبل عهد الغولة؟";
+  "دوز الليلة اللّولة فالرياض مع نورة، ولا عزم صاحبك لعرس الجنون وواجهو العروسة بجوج.";
 
 export const metadata: Metadata = {
   title,
@@ -11,12 +11,14 @@ export const metadata: Metadata = {
   openGraph: {
     title,
     description,
-    images: [{
-      url: "https://jma3a.vercel.app/dar-night/duel.webp",
-      width: 1200,
-      height: 714,
-      alt: "نورة كتواجه حارس الباب وسط الرياض",
-    }],
+    images: [
+      {
+        url: "https://jma3a.vercel.app/dar-night/wedding/cover.webp",
+        width: 1536,
+        height: 1024,
+        alt: "نورة والعروسة فعرس الجنون",
+      },
+    ],
   },
   appleWebApp: {
     capable: true,
