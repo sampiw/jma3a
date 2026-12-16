@@ -33,29 +33,26 @@ export function orchestra() {
     last = 0,
     muted = false,
     volume = 0.53;
-  function load(name: string) {
+  function load(name: string, shared = false) {
     const context = c!;
-    if (!files.has(name))
+    // The wedding caller's "rush" line shares its filename with the dash sound.
+    const url = "/dar-night/" + (shared ? "" : "wedding/") + name + ".mp3";
+    if (!files.has(url))
       files.set(
-        name,
-        fetch(
-          "/dar-night/" +
-            (existing.includes(name) ? "" : "wedding/") +
-            name +
-            ".mp3",
-        )
+        url,
+        fetch(url)
           .then((r) => (r.ok ? r.arrayBuffer() : null))
           .then((buffer) => (buffer ? context.decodeAudioData(buffer) : null))
           .catch(() => null),
       );
-    return files.get(name)!;
+    return files.get(url)!;
   }
   function play(name: string, v = 0.6, rate = 1, delay = 0, dialogue = false) {
     if (!c) return;
     const ctx = c,
       start = ctx.currentTime + delay,
       token = serial;
-    void load(name).then((buffer) => {
+    void load(name, !dialogue && existing.includes(name)).then((buffer) => {
       if (
         !buffer ||
         ctx.state === "closed" ||
@@ -133,7 +130,8 @@ export function orchestra() {
           tracks.set(k, gain);
           mix();
         });
-      for (const k of [...Object.keys(durations), ...existing]) void load(k);
+      for (const k of Object.keys(durations)) void load(k);
+      for (const k of existing) void load(k, true);
     }
     void c.resume().catch(() => {});
     void theme?.play().catch(() => {});
