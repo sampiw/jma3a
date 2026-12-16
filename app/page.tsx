@@ -370,6 +370,21 @@ export default function HomePage() {
       </section>
 
       <a
+        href="/dar-lghoula"
+        className="group relative mx-auto mb-4 flex min-h-[198px] w-[calc(100%-2rem)] max-w-4xl items-center overflow-hidden rounded-3xl border border-amber-300/50 bg-[#080e12] shadow-2xl transition hover:border-amber-200"
+      >
+        <span aria-hidden className="absolute inset-0 bg-cover bg-center opacity-80" style={{ backgroundImage: "url(/dar-lghoula/court.webp)" }} />
+        <span aria-hidden className="absolute left-0 top-1/2 aspect-square w-[52%] max-w-[285px] -translate-y-1/2 transition-transform duration-500 group-hover:scale-105" style={{ background: "url(/dar-lghoula/cast.webp) center bottom / 300% 200% no-repeat" }} />
+        <span aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,transparent_27%,#080e12d9_52%,#080e12_88%)]" />
+        <span className="relative flex w-[61%] flex-col items-start gap-1 px-4 py-4 sm:px-8">
+          <span className="text-xs font-black text-amber-300">جديد • مغامرة تعاونية</span>
+          <strong className="text-3xl font-black leading-tight text-amber-100 sm:text-4xl">دار الغولة</strong>
+          <span className="text-xs font-semibold leading-relaxed text-slate-100 sm:text-sm">دوز من ظلّ صاحبك وفجّر السحر! واجهو الغولة بجوج ولا لعب مع مرافق.</span>
+          <span className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[#ffdc92] px-5 py-2.5 text-sm font-black text-stone-950 group-hover:brightness-110"><Play size={15} fill="currentColor"/>دخل للدار</span>
+        </span>
+      </a>
+
+      <a
         href="/midnight"
         className="group relative mx-auto mb-4 flex min-h-[190px] w-[calc(100%-2rem)] max-w-4xl items-center overflow-hidden rounded-3xl border border-cyan-300/60 bg-[#121032] shadow-2xl transition hover:border-cyan-200"
       >
