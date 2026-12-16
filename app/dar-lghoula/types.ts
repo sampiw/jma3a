@@ -5,6 +5,10 @@ export type Input = {
   y: number;
   dash: number;
   skill: number;
+  attack: number;
+  held: boolean;
+  charged: boolean;
+  special: number;
   pick: number;
 };
 export type Point = { x: number; y: number };
@@ -16,6 +20,10 @@ export type Hero = Point & {
   moving: boolean;
   dashCd: number;
   skillCd: number;
+  specialCd: number;
+  attackCd: number;
+  charge: number;
+  chain: number;
   shield: number;
   down: boolean;
 };
@@ -37,6 +45,12 @@ export type Effect = Point & {
   kind:
     | "dash"
     | "strike"
+    | "bolt"
+    | "surge"
+    | "vortex"
+    | "meteor"
+    | "ward"
+    | "impact"
     | "howl"
     | "burst"
     | "heal"
@@ -51,6 +65,7 @@ export type Effect = Point & {
   owner: number;
   tx?: number;
   ty?: number;
+  amount?: number;
 };
 export type World = {
   t: number;
@@ -69,4 +84,14 @@ export type World = {
   draftLeft: number;
   bellIn?: number;
 };
-export const idle = (): Input => ({ x: 0, y: 0, dash: 0, skill: 0, pick: -1 });
+export const idle = (): Input => ({
+  x: 0,
+  y: 0,
+  dash: 0,
+  skill: 0,
+  attack: 0,
+  held: false,
+  charged: false,
+  special: 0,
+  pick: -1,
+});

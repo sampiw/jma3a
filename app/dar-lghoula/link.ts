@@ -74,7 +74,11 @@ export async function enter(code: string, leader: Leader): Promise<RoomLink> {
           return;
         const i = p.input;
         if (
-          ![i.x, i.y, i.skill, i.dash, i.pick].every(Number.isFinite) ||
+          ![i.x, i.y, i.skill, i.dash, i.pick, i.attack, i.special].every(
+            Number.isFinite,
+          ) ||
+          typeof i.held !== "boolean" ||
+          typeof i.charged !== "boolean" ||
           Math.abs(i.x) > 1 ||
           Math.abs(i.y) > 1 ||
           !Number.isInteger(i.pick)

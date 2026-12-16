@@ -10,6 +10,8 @@ import {
 } from "./types";
 export const DASH_CD = 2.4,
   SKILL_CD = 6;
+export const SPECIAL_CD = 12,
+  CHARGE_TIME = 0.75;
 const clamp = (v: number, m: number) => Math.max(-m, Math.min(m, v));
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 function closest<T extends Point>(a: Point, b: T[]) {
@@ -33,6 +35,17 @@ function memory(seed: number) {
     bell: 10,
     last: [idle(), idle()],
     cool: [0.25, 0.45],
+    comboUntil: [0, 0],
+    pending: [0, 0],
+    impacts: [] as {
+      id: number;
+      x: number;
+      y: number;
+      dmg: number;
+      owner: number;
+      at: number;
+      radius: number;
+    }[],
     rev: [0, 0],
     speed: [0, 0],
     delays: [] as {
@@ -56,6 +69,10 @@ export function createRun(seed: number, leaders: [Leader, Leader]): World {
     moving: false,
     dashCd: 0,
     skillCd: 0,
+    specialCd: 0,
+    attackCd: 0,
+    charge: 0,
+    chain: 0,
     shield: 0,
     down: false,
   });
@@ -129,6 +146,7 @@ export function step(
       h.down = false;
       h.hp = Math.min(100, h.hp + 40);
       h.skillCd = 0;
+      h.attackCd = h.charge = h.chain = h.specialCd = 0;
       h.dashCd = 0;
     }
     return;
@@ -285,6 +303,7 @@ export function step(
       y = (foe.y - h.y) * dir;
     }
     return {
+      ...idle(),
       x,
       y,
       dash:
@@ -308,6 +327,10 @@ export function step(
     m.last[i] = { ...u };
     h.dashCd = Math.max(0, h.dashCd - dt);
     h.skillCd = Math.max(0, h.skillCd - dt);
+    h.attackCd = Math.max(0, h.attackCd - dt);
+    h.specialCd = Math.max(0, h.specialCd - dt);
+    if (w.t > m.comboUntil[i]) h.chain = 0;
+    h.charge = u.held && !h.down ? Math.min(1, h.charge + dt / CHARGE_TIME) : 0;
     h.shield = Math.max(0, h.shield - dt);
     m.cool[i] -= dt;
     if (h.down) {
@@ -358,7 +381,52 @@ export function step(
           }
       }
     }
-    if (m.cool[i] <= 0) {
+    if (u.special > prev.special && h.specialCd <= 0) {
+      h.specialCd = SPECIAL_CD;
+      const target = closest(
+        h,
+        es.filter((e) => e.hp > 0),
+      );
+      if (h.leader === "noura") add("vortex", target || h, i, 4.4, 3);
+      else if (h.leader === "driss") add("meteor", target || h, i, 3.6, 2.45);
+      else add("ward", h, i, 4.5, 4);
+    }
+    if (u.attack > prev.attack) m.pending[i] = u.charged ? 2 : 1;
+    if (m.pending[i] && h.attackCd === 0) {
+      const charged = m.pending[i] === 2;
+      m.pending[i] = 0;
+      h.chain = charged ? 0 : (h.chain % 3) + 1;
+      m.comboUntil[i] = w.t + 1;
+      const heavy = charged || h.chain === 3;
+      h.attackCd = charged ? 0.46 : 0.29;
+      const target = closest(
+        h,
+        es.filter((e) => e.hp > 0 && dist(e, h) < (charged ? 10 : 7.5)),
+      );
+      const dest = target || { x: clamp(h.x + h.face * 5, 10), y: h.y };
+      h.face = Math.sign(dest.x - h.x) || h.face;
+      const radius = charged ? 3.2 : heavy ? 2.25 : 0;
+      const dmg = charged ? 83 : heavy ? 41 : 19;
+      add(
+        heavy ? "surge" : "bolt",
+        h,
+        i,
+        charged ? 2 : heavy ? 1.5 : 1,
+        0.36,
+        dest,
+      );
+      m.impacts.push({
+        id: target?.id ?? -1,
+        x: dest.x,
+        y: dest.y,
+        owner: i,
+        dmg,
+        at: w.t + 0.12,
+        radius,
+      });
+      m.cool[i] = 0.66;
+    }
+    if (m.cool[i] <= 0 && !u.held) {
       const e = closest(
         h,
         es.filter((f) => f.hp > 0),
@@ -369,6 +437,46 @@ export function step(
         add("strike", h, i, 0.5, 0.24, e);
         hit(e, 12);
       }
+    }
+  }
+  m.impacts = m.impacts.filter((p) => {
+    if (p.at > w.t) return true;
+    const center = es.find((e) => e.id === p.id) ?? p;
+    for (const e of es)
+      if (e.hp > 0 && (e.id === p.id || dist(e, center) < p.radius)) {
+        hit(e, p.dmg);
+        if (p.radius && !e.boss) {
+          const h = hs[p.owner];
+          move(e, e.x - h.x, e.y - h.y, p.radius * 0.37);
+          e.tell = 0;
+          m.mobs.get(e.id)!.stun = 0.31;
+        }
+      }
+    add("impact", center, p.owner, p.radius || 0.8, 0.44);
+    if (p.id !== -1) w.fx[w.fx.length - 1].amount = p.dmg;
+    return false;
+  });
+  for (const f of w.fx) {
+    if (f.kind !== "vortex" && f.kind !== "meteor" && f.kind !== "ward")
+      continue;
+    const elapsed = f.duration - f.life;
+    const tick = Math.floor(elapsed / 0.6) !== Math.floor((elapsed - dt) / 0.6);
+    if (f.kind === "ward") {
+      f.x = hs[f.owner].x;
+      f.y = hs[f.owner].y;
+      for (const hero of hs)
+        if (!hero.down && dist(f, hero) < f.r) {
+          hero.shield = Math.max(hero.shield, 0.25);
+          if (tick) hero.hp = Math.min(100, hero.hp + 4);
+        }
+    } else if (f.kind === "vortex") {
+      for (const e of es)
+        if (dist(e, f) < f.r) {
+          if (!e.boss) move(e, f.x - e.x, f.y - e.y, dt * 6);
+          if (tick) hit(e, 19);
+        }
+    } else if (tick && elapsed > 0.3) {
+      blast(f, f.owner, f.r, 47, "impact");
     }
   }
   for (const s of w.shades) {
@@ -453,6 +561,8 @@ export function step(
     w.shades = [];
     w.fx = [];
     m.delays = [];
+    m.impacts = [];
+    m.pending = [0, 0];
     w.choices = w.wave === 1 ? [0, 1, 2, 6, 7] : [3, 4, 5, 8, 9];
     for (let j = 4; j > 0; j--) {
       const k = Math.floor(rand() * (j + 1));

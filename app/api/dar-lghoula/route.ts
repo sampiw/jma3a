@@ -22,6 +22,10 @@ const schema = z.object({
     y: axis,
     dash: count,
     skill: count,
+    attack: count.default(0),
+    held: z.boolean().default(false),
+    charged: z.boolean().default(false),
+    special: count.default(0),
     pick: z.number().int().min(-1).max(2),
   }),
   world: z

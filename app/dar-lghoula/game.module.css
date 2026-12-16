@@ -902,3 +902,98 @@
     width: min(16vw, 12vh);
   }
 }
+.spells {
+  --unit: clamp(52px, min(15dvh, 8.2vw), 81px);
+  width: calc(3.25 * var(--unit));
+  height: calc(2.67 * var(--unit));
+  bottom: max(3%, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+.spells button {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  margin: 0;
+  width: var(--unit);
+  font-size: clamp(10px, calc(0.173 * var(--unit)), 14px);
+  line-height: 1.2;
+}
+.spells .skill {
+  right: calc(var(--unit) * 1.5);
+  bottom: calc(var(--unit) * 0.94);
+}
+.spells .special {
+  color: #ffe7fc;
+  right: calc(var(--unit) * 0.38);
+  bottom: calc(var(--unit) * 1.56);
+  background: conic-gradient(#01030be0 var(--cool), #601e637d 0), #311846ac;
+}
+.spells .dash {
+  left: 0;
+  bottom: 0;
+  color: #c5ebff;
+}
+.spells .attack {
+  right: 0;
+  bottom: 0;
+  width: calc(var(--unit) * 1.39);
+  color: #fff3c9;
+  background:
+    radial-gradient(closest-side, #492211 5%, #aa5519 78%, transparent 81%),
+    conic-gradient(#fffbe7 var(--charge), #321300cf 0);
+  border-color: var(--gold);
+  box-shadow:
+    0 0 14px #f993383b,
+    inset 0 0 10px #ffbd666e;
+  font-size: clamp(12px, calc(0.22 * var(--unit)), 17px);
+}
+.spells .attack:active {
+  filter: brightness(1.4);
+  box-shadow: 0 0 22px #f9af40a6;
+}
+.chain {
+  display: flex;
+  gap: 5px;
+  margin-top: 5px;
+}
+.chain i {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: 1px solid #ffe9a7;
+}
+.chain i[data-lit="true"] {
+  background: white;
+  box-shadow: 0 0 5px #ffde60;
+}
+@media (orientation: portrait) {
+  .spells {
+    --unit: clamp(48px, min(16.3vw, 8dvh), 81px);
+    bottom: 4%;
+  }
+  .prompt {
+    bottom: 27%;
+  }
+  .build {
+    bottom: 33%;
+  }
+}
+@media (orientation: portrait) and (min-aspect-ratio: 4/7) {
+  .spells {
+    --unit: clamp(44px, 7.45dvh, 75px);
+    bottom: 2%;
+  }
+  .prompt {
+    bottom: 22%;
+  }
+  .build {
+    top: 16%;
+    bottom: auto;
+  }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .prompt {
+    left: 46%;
+    max-width: 39%;
+  }
+}

@@ -1,4 +1,4 @@
-import { createRun, step } from "./engine";
+import { CHARGE_TIME, createRun, step } from "./engine";
 import { idle, type Leader, type World } from "./types";
 import { enter, type RoomLink } from "./link";
 import { NightSound } from "./sound";
@@ -45,6 +45,7 @@ export class Session {
   private lastCue = 0;
   private lastMode = "";
   private generation = 0;
+  private connectedAt = 0;
   private leader: Leader = "noura";
   private keys = new Set<string>();
   private draw: ReturnType<typeof painter>;
@@ -134,24 +135,44 @@ export class Session {
         "ArrowUp",
         "Space",
         "KeyE",
+        "KeyQ",
+        "KeyF",
         "ShiftLeft",
       ].includes(k)
     )
       return;
     if (this.world.phase !== "play" || this.state.paused) return;
     e.preventDefault();
-    if (e.type === "keyup") this.keys.delete(k);
-    else if (!e.repeat) {
+    if (e.type === "keyup") {
+      this.keys.delete(k);
+      if (k === "KeyF") this.release();
+    } else if (!e.repeat) {
       this.keys.add(k);
       if (k === "Space" || k === "ShiftLeft") this.action("dash");
       if (k === "KeyE") this.action("skill");
+      if (k === "KeyF") this.hold();
+      if (k === "KeyQ") this.action("special");
     }
     const has = (a: string, b: string) =>
       Number(this.keys.has(a) || this.keys.has(b));
     this.input.x = has("KeyD", "ArrowRight") - has("KeyA", "ArrowLeft");
     this.input.y = has("KeyS", "ArrowDown") - has("KeyW", "ArrowUp");
   };
-  action = (kind: "dash" | "skill") => {
+  private heldAt = 0;
+  hold = () => {
+    if (this.input.held || this.state.paused || this.world?.phase !== "play")
+      return;
+    this.heldAt = performance.now();
+    this.input.held = true;
+  };
+  release = (cancel = false) => {
+    if (!this.input.held) return;
+    this.input.held = false;
+    if (cancel || this.state.paused || this.world?.phase !== "play") return;
+    this.input.charged = performance.now() - this.heldAt >= CHARGE_TIME * 1000;
+    this.input.attack++;
+  };
+  action = (kind: "dash" | "skill" | "special") => {
     if (!this.state.paused && this.world?.phase === "play") this.input[kind]++;
   };
   pick = (i: number) => {
@@ -160,11 +181,13 @@ export class Session {
     this.publish();
   };
   clear = () => {
+    this.release(true);
     this.keys.clear();
     this.input.x = this.input.y = 0;
   };
   leave = () => {
     this.generation++;
+    this.connectedAt = 0;
     clearTimeout(this.interval);
     this.link?.close();
     this.link = null;
@@ -242,8 +265,14 @@ export class Session {
       this.state.error = "";
       this.remote = peer.input;
       if (link.slot === 0) {
-        if (!this.world && peer.online && peer.leader)
-          this.world = createRun(seed(), [this.leader, peer.leader]);
+        if (!peer.online) this.connectedAt = 0;
+        if (!this.world && peer.online && peer.leader) {
+          // Let both players finish the handshake before the first hounds
+          // spawn. Networks blocking WebRTC can still play via the relay.
+          this.connectedAt ||= performance.now();
+          if (link.direct() || performance.now() - this.connectedAt >= 8000)
+            this.world = createRun(seed(), [this.leader, peer.leader]);
+        }
       } else if (peer.world) {
         if (peer.world.seed !== this.world?.seed) this.lastCue = 0;
         this.world = peer.world;
@@ -265,7 +294,11 @@ export class Session {
         ? 1200
         : Math.max(
             8,
-            (this.world?.phase === "play" ? (link.direct() ? 42 : 90) : 390) -
+            (this.world?.phase === "play" || (!this.world && this.state.online)
+              ? link.direct()
+                ? 42
+                : 90
+              : 390) -
               (performance.now() - start),
           ),
     );

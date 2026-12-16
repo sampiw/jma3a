@@ -26,17 +26,21 @@ import {
   Sparkles,
   Users,
   VolumeX,
+  Zap,
+  Orbit,
+  ShieldPlus,
   X,
 } from "lucide-react";
 import QRCode from "qrcode";
 import { initial, Session } from "./client";
-import { DASH_CD, SKILL_CD } from "./engine";
+import { DASH_CD, SKILL_CD, SPECIAL_CD } from "./engine";
 import { heroes, palette, tint } from "./paint";
 import s from "./game.module.css";
 
 const names = ["Noura", "Driss", "Hiba"];
 const roles = ["The weaver", "The potter", "Bell keeper"];
 const skills = ["Thread", "Kiln", "Chime"];
+const specials = ["Vortex", "Meteor", "Ward"];
 const info = [
   "Dash through foes · Cast a fan of threads.",
   "Leave a decoy · Cast a shield of fire.",
@@ -157,10 +161,21 @@ export default function DarLghoula() {
     el.style.setProperty("--dx", a.x * 28 + "%");
     el.style.setProperty("--dy", a.y * 28 + "%");
   };
-  const controls = (kind: "dash" | "skill", cd: number, full: number) => (
+  const Special = [Orbit, Flame, ShieldPlus][index];
+  const controls = (
+    kind: "dash" | "skill" | "special",
+    cd: number,
+    full: number,
+  ) => (
     <button
-      className={kind === "dash" ? s.dash : s.skill}
-      aria-label={kind === "dash" ? "Dash" : "Skill"}
+      className={s[kind]}
+      aria-label={
+        kind === "dash"
+          ? "Dash"
+          : kind === "special"
+            ? specials[index]
+            : "Skill"
+      }
       style={
         { "--cool": (Math.max(0, cd) / full) * 360 + "deg" } as CSSProperties
       }
@@ -174,12 +189,20 @@ export default function DarLghoula() {
     >
       {cd > 0.05 ? (
         <b>{cd.toFixed(1)}</b>
+      ) : kind === "special" ? (
+        <Special />
       ) : kind === "dash" ? (
         <ChevronsRight />
       ) : (
         <Sparkles />
       )}
-      <span>{kind === "dash" ? "Dash" : skills[index]}</span>
+      <span>
+        {kind === "dash"
+          ? "Dash"
+          : kind === "special"
+            ? specials[index]
+            : skills[index]}
+      </span>
     </button>
   );
   const mute = (
@@ -309,7 +332,9 @@ export default function DarLghoula() {
       {!w && v.code && (
         <div className={s.cover}>
           <div className={s.sheet}>
-            {slot === 0 ? (
+            {v.online ? (
+              <h2>Syncing both players…</h2>
+            ) : slot === 0 ? (
               <Invite code={v.code} />
             ) : (
               <h2>Joining the courtyard…</h2>
@@ -388,9 +413,9 @@ export default function DarLghoula() {
                         : (w.bellIn ?? 10) < 1.6 && w.shades.length
                           ? "Bell incoming · Leave red shadows"
                           : w.t < 6
-                            ? "Dash to leave a shadow · Cross your ally’s to burst"
+                            ? "Tap Attack ×3 · Hold and release for a blast"
                             : w.combos === 0 && w.t < 13
-                              ? "Attacks are automatic · Dodge red circles"
+                              ? "Dash · Cross your ally’s shadow for a burst"
                               : w.fx.some((f) => f.kind === "burst")
                                 ? "✧  Shadow burst  × " + w.combos
                                 : "")}
@@ -417,11 +442,48 @@ export default function DarLghoula() {
                 <span />
               </div>
               <div className={s.spells}>
+                {controls("special", me.specialCd, SPECIAL_CD)}
                 {controls("skill", me.skillCd, SKILL_CD)}
                 {controls("dash", me.dashCd, DASH_CD)}
+                <button
+                  aria-label="Attack"
+                  className={s.attack}
+                  style={
+                    { "--charge": me.charge * 360 + "deg" } as CSSProperties
+                  }
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    session.current?.hold();
+                  }}
+                  onPointerUp={() => session.current?.release()}
+                  onPointerCancel={() => session.current?.release(true)}
+                  onLostPointerCapture={() => session.current?.release(true)}
+                  onClick={(e) => {
+                    if (e.detail === 0) {
+                      session.current?.hold();
+                      session.current?.release();
+                    }
+                  }}
+                >
+                  <Zap fill="currentColor" />
+                  <span>
+                    {me.charge >= 1
+                      ? "Release"
+                      : me.charge > 0.06
+                        ? "Charge"
+                        : "Attack"}
+                  </span>
+                  <span className={s.chain}>
+                    {[1, 2, 3].map((n) => (
+                      <i key={n} data-lit={me.chain >= n} />
+                    ))}
+                  </span>
+                </button>
               </div>
               <div className={s.keys}>
-                WASD　Move　　SPACE　Dash　　E　{skills[index]}
+                WASD Move　 F Attack　 SPACE Dash　 E {skills[index]}　 Q{" "}
+                {specials[index]}
               </div>
             </>
           )}
@@ -542,8 +604,19 @@ export default function DarLghoula() {
                   her to reclaim them.
                 </p>
                 <p>
-                  Move with the stick or WASD. Your hero attacks nearby monsters
-                  automatically. Dodge the red circles.
+                  Move with the stick or WASD. Tap Attack (F) three times for a
+                  finisher or hold for 0.75s and release a charged blast. Basic
+                  magic fires automatically when idle.
+                </p>
+                <p>
+                  Q casts {specials[index]}.{" "}
+                  {
+                    [
+                      "Pull monsters into a whirlpool of threads.",
+                      "Call down four fiery impacts on the nearest pack.",
+                      "Carry a shield that heals nearby allies.",
+                    ][index]
+                  }
                 </p>
                 <p>
                   Dash with Space and leave a shadow for three seconds. Cross
