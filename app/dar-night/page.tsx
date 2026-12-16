@@ -190,7 +190,7 @@ export default function Night() {
       {v.mode === "error" && (
         <div className={s.overlay}>
           <p>ما قدرناش نحلّو الدار. جرّب متصفّح فيه WebGL 2.</p>
-          <a href="/dar-lghoula">رجع للّعبة</a>
+          <a href="/">رجع للألعاب</a>
         </div>
       )}
       {v.mode !== "loading" && (
@@ -200,7 +200,7 @@ export default function Night() {
               <Pause />
             </button>
           ) : (
-            <a aria-label="Back" href="/dar-lghoula">
+            <a aria-label="رجع للألعاب" href="/">
               <ArrowLeft />
             </a>
           )}
@@ -498,7 +498,7 @@ export default function Night() {
             {v.paused ? <Play size={18} /> : <RotateCcw size={18} />}
             {v.paused ? "كمّل" : "عاود الليلة"}
           </button>
-          <a href="/dar-lghoula">رجع لدار الغولة</a>
+          <a href="/">رجع للألعاب</a>
         </div>
       )}
     </div>
