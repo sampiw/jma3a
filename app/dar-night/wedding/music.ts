@@ -26,6 +26,18 @@ export function orchestra() {
   let theme: HTMLAudioElement | undefined, themeGain: GainNode | undefined;
   const tracks = new Map<Track, GainNode>();
   const files = new Map<string, Promise<AudioBuffer | null>>();
+  // Fetch the opening exchange while the player chooses a role. AudioContext
+  // creation and playback still wait for a user gesture on mobile.
+  const opening = new Map<string, Promise<ArrayBuffer | null>>();
+  const download = (url: string) =>
+    fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .catch(() => null);
+  for (const line of ["welkom", "hungry", "secret", "past"]) {
+    const url = "/dar-night/wedding/" + line + ".mp3";
+    opening.set(url, download(url));
+  }
+  let speechEnd = 0;
   let voice = 0,
     serial = 0,
     run = -1,
@@ -40,8 +52,7 @@ export function orchestra() {
     if (!files.has(url))
       files.set(
         url,
-        fetch(url)
-          .then((r) => (r.ok ? r.arrayBuffer() : null))
+        (opening.get(url) ?? download(url))
           .then((buffer) => (buffer ? context.decodeAudioData(buffer) : null))
           .catch(() => null),
       );
@@ -65,16 +76,20 @@ export function orchestra() {
       src.buffer = buffer;
       src.playbackRate.value = rate;
       amp.gain.value = v;
+      let t = Math.max(ctx.currentTime, start);
       if (dialogue) {
-        speech?.stop();
+        // Absorb small network delays without cutting off the greeting.
+        if (phase === "hall" && speechEnd > t && speechEnd - t < 1.5)
+          t = speechEnd + 0.08;
+        else speech?.stop();
         speech = src;
-        const t = ctx.currentTime;
+        speechEnd = t + buffer.duration;
         bed.gain.cancelScheduledValues(t);
         bed.gain.setTargetAtTime(0.32, t, 0.044);
         bed.gain.setTargetAtTime(1, t + buffer.duration, 0.19);
       }
       src.connect(amp).connect(dialogue ? master : bed);
-      src.start(Math.max(ctx.currentTime, start));
+      src.start(t);
     });
   }
   function mix() {
@@ -140,6 +155,7 @@ export function orchestra() {
     if (!c) return;
     if (s.run !== run) {
       run = s.run;
+      speechEnd = 0;
       last = 0;
       voice = 0;
       phase = "";
