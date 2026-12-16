@@ -350,14 +350,18 @@
   background: conic-gradient(#030413ed var(--progress), #0b131aa8 0);
   pointer-events: auto;
 }
-.pad .dash[data-ready=true] {
-  box-shadow: 0 0 24px #ff5937, inset 0 0 23px #fa4c2b;
+.pad .dash[data-ready="true"] {
+  box-shadow:
+    0 0 24px #ff5937,
+    inset 0 0 23px #fa4c2b;
   background: #7e1d12;
   border-color: #fff5db;
 }
-.pad .attack[data-ready=true] {
+.pad .attack[data-ready="true"] {
   color: #fff1b1;
-  box-shadow: 0 0 25px #ffbe52, inset 0 0 13px #ff7831;
+  box-shadow:
+    0 0 25px #ffbe52,
+    inset 0 0 13px #ff7831;
 }
 .pad svg {
   width: 34%;
@@ -445,6 +449,14 @@
     gap: 11px;
   }
 }
+@media (orientation: landscape) {
+  .message[data-dialogue="true"] {
+    top: max(55px, 13%);
+    bottom: auto;
+    left: 50%;
+    width: 64%;
+  }
+}
 @media (orientation: portrait) {
   .title {
     justify-content: flex-start;
@@ -530,8 +542,69 @@
     left: max(10px, env(safe-area-inset-left));
   }
 }
+@media (orientation: landscape) {
+  .message[data-dialogue="true"] {
+    top: max(55px, 13%);
+    bottom: auto;
+    left: 50%;
+    width: 64%;
+  }
+}
 @media (orientation: portrait) {
   .boss button {
     left: -42px;
+  }
+}
+.mix {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  max-width: 96vw;
+  padding: 7px 16px;
+  border: 1px solid #ffdc9055;
+  color: var(--gold);
+  border-radius: 10px;
+  background: #02060c80;
+  font-size: 14px;
+}
+.mix input {
+  width: min(33vw, 185px);
+  height: 28px;
+  accent-color: #8ffde3;
+  touch-action: pan-y;
+}
+.mix output {
+  font: 600 13px system-ui;
+  min-width: 39px;
+}
+.overlay {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+@media (max-height: 450px) {
+  .overlay {
+    gap: 6px;
+    padding: 8px;
+  }
+  .overlay h2 {
+    font-size: 30px;
+  }
+  .overlay p {
+    max-width: min(75vw, 550px);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .overlay .start {
+    margin-top: 0;
+  }
+  .mix {
+    padding: 3px 14px;
+  }
+}
+@media (max-height: 315px) {
+  .overlay {
+    justify-content: safe center;
   }
 }

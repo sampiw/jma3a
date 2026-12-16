@@ -48,94 +48,8 @@ const face = (v: T.Vector3) => Math.atan2(v.x, v.z);
 const dir = (a: number) => new V(Math.sin(a), 0, Math.cos(a));
 const inside = (p: T.Vector3) =>
   p.set(clamp(p.x, -8.56, 8.56), 0, clamp(p.z, -10.64, 10.6));
+import { sound } from "./mix";
 const path = "/dar-night/";
-function sound() {
-  let ctx: AudioContext | undefined;
-  let mute = false;
-  let gain: GainNode | undefined,
-    voice: AudioBufferSourceNode | undefined,
-    serial = 0;
-  const tracks = ["night", "warning", "lure", "growl"].map((name) =>
-    fetch(path + name + ".mp3")
-      .then((r) => r.arrayBuffer())
-      .catch(() => null),
-  );
-  let decoded: Promise<AudioBuffer | null>[] = [];
-  function start() {
-    if (!window.AudioContext) return;
-    if (!ctx) {
-      const c = (ctx = new AudioContext());
-      gain = c.createGain();
-      gain.gain.value = mute ? 0 : 1;
-      gain.connect(c.destination);
-      decoded = tracks.map(async (track) => {
-        const data = await track;
-        return data ? c.decodeAudioData(data).catch(() => null) : null;
-      });
-      void decoded[0].then((buffer) => {
-        if (!buffer || !gain || c.state === "closed") return;
-        const loop = c.createBufferSource(),
-          volume = c.createGain();
-        loop.buffer = buffer;
-        loop.loop = true;
-        volume.gain.value = 0.51;
-        loop.connect(volume).connect(gain);
-        loop.start();
-      });
-    }
-    void ctx.resume().catch(() => {});
-  }
-  function say(index: number) {
-    const seq = ++serial;
-    void decoded[index]?.then((buffer) => {
-      if (!ctx || !buffer || !gain || seq !== serial || ctx.state === "closed")
-        return;
-      voice?.stop();
-      voice = ctx.createBufferSource();
-      voice.buffer = buffer;
-      voice.connect(gain);
-      voice.start();
-    });
-  }
-  function tone(
-    f: number,
-    to: number,
-    seconds: number,
-    amp = 0.12,
-    delay = 0,
-    kind: OscillatorType = "sine",
-  ) {
-    if (!ctx || mute) return;
-    const t = ctx.currentTime + delay,
-      o = ctx.createOscillator(),
-      g = ctx.createGain();
-    o.type = kind;
-    o.frequency.setValueAtTime(f, t);
-    o.frequency.exponentialRampToValueAtTime(to, t + seconds);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(amp, t + 0.009);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-    o.connect(g).connect(ctx.destination);
-    o.start(t);
-    o.stop(t + seconds + 0.01);
-  }
-  return {
-    start,
-    say,
-    tone,
-    mute: (b: boolean) => {
-      mute = b;
-      if (gain) gain.gain.value = b ? 0 : 1;
-    },
-    stop: () => {
-      serial++;
-      void ctx?.close();
-    },
-    pause: () => {
-      void ctx?.suspend();
-    },
-  };
-}
 function effects(scene: T.Scene, glow: T.Texture) {
   const pool: {
     g: T.Group;
@@ -202,8 +116,85 @@ function effects(scene: T.Scene, glow: T.Texture) {
       };
     });
   }
-  function beam(a: T.Vector3, b: T.Vector3, charged: boolean) {
-    anim(a, 0.37, (g) => {
+  // Fragments leave the actual point of contact along a cone, then drop under gravity.
+  function impact(
+    center: T.Vector3,
+    axis: T.Vector3,
+    heavy: boolean,
+    armored: boolean,
+  ) {
+    const n = heavy ? 42 : 20,
+      life = heavy ? 0.52 : 0.34;
+    anim(center, life, (g) => {
+      const glowColor = armored ? 0xff9743 : heavy ? 0x8fffee : 0x39e7ff;
+      const core = flare(g, glow, glowColor, 0, 0, 0, heavy ? 3.2 : 1.8, 1.28);
+      const flash = flare(g, glow, 0xfff5cd, 0, 0, 0, 1, 1.6);
+      const mat = new T.MeshBasicMaterial({
+        color: glowColor,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      });
+      const shards = new T.InstancedMesh(new T.OctahedronGeometry(1), mat, n);
+      shards.frustumCulled = false;
+      g.add(shards);
+      const temp = new T.Object3D(),
+        up = new V(0, 1, 0),
+        tangent = new V();
+      const rays = Array.from({ length: n }, (_, j) => {
+        const a = 2.4 * j,
+          b = 0.53 + Math.random() * 0.87;
+        return new V(
+          Math.sin(a) * b,
+          Math.cos(a) * b + 0.39,
+          Math.random() * 1.6 - 0.8,
+        )
+          .addScaledVector(axis, -0.52)
+          .multiplyScalar((heavy ? 5.1 : 3.4) * (0.54 + Math.random() * 0.77));
+      });
+      return (u) => {
+        core.material.opacity = 0.85 * Math.max(0, 1 - 2.5 * u);
+        flash.material.opacity = 0.8 * Math.max(0, 1 - u * 5);
+        const t = life * u;
+        rays.forEach((ray, j) => {
+          temp.position.copy(ray).multiplyScalar((1 - Math.exp(-3 * t)) / 3);
+          temp.position.y -= 5.7 * t * t;
+          temp.quaternion.setFromUnitVectors(
+            up,
+            tangent
+              .copy(ray)
+              .setY(ray.y - 11.4 * t)
+              .normalize(),
+          );
+          const w = (1 - u) * (j % 3 === 0 ? 0.027 : 0.014);
+          temp.scale.set(w, w * (4 + 5 * (1 - u)), w);
+          temp.updateMatrix();
+          shards.setMatrixAt(j, temp.matrix);
+        });
+        shards.instanceMatrix.needsUpdate = true;
+        mat.opacity = Math.sqrt(1 - u);
+      };
+    });
+  }
+  function ripple(pos: T.Vector3, r: number) {
+    anim(pos, 0.39, (g) => {
+      const mat = new T.MeshBasicMaterial({
+        color: 0xa7dfed,
+        depthWrite: false,
+        transparent: true,
+        blending: T.AdditiveBlending,
+      });
+      const o = mesh(g, new T.RingGeometry(0.95, 1, 22), mat);
+      o.rotation.x = -pi / 2;
+      g.position.y = 0.046;
+      return (u) => {
+        o.scale.setScalar(r * Math.sqrt(0.01 + u));
+        mat.opacity = (1 - u) * 0.35;
+      };
+    });
+  }
+  function beam(a: T.Vector3, b: T.Vector3, charged: boolean, travel = 0.12) {
+    anim(a, travel + 0.19, (g) => {
       const diff = b.clone().sub(a);
       const bolts = [-1, 0, 1].map((k) => {
         const curve = new T.CatmullRomCurve3(
@@ -242,11 +233,14 @@ function effects(scene: T.Scene, glow: T.Texture) {
       });
       const orb = flare(g, glow, blue, 0, 0, 0, charged ? 2.3 : 1.2);
       return (u) => {
-        const f = Math.min(1, u * 3);
+        const f = Math.min(1, (u * (travel + 0.19)) / travel);
         orb.position.copy(diff).multiplyScalar(f);
-        orb.material.opacity = 1 - u;
+        orb.material.opacity = 0.78 * (1 - u);
         for (const { tube, mat } of bolts) {
-          const start = Math.max(0, Math.floor((u - 0.27) * 44));
+          const start = Math.max(
+            0,
+            Math.floor((u * (travel + 0.19) - travel + 0.025) * 155),
+          );
           tube.geometry.setDrawRange(
             start * 36,
             Math.max(0, Math.floor(f * 32) - start) * 36,
@@ -274,7 +268,7 @@ function effects(scene: T.Scene, glow: T.Texture) {
       } else o.run(o.age / o.max);
     }
   }
-  return { burst, beam, clear, update };
+  return { burst, beam, impact, ripple, clear, update };
 }
 export async function prepare(
   canvas: HTMLCanvasElement,
@@ -307,6 +301,20 @@ export async function prepare(
     enemy = actor(scene, wardrobe, glow, true);
   const fx = effects(scene, glow),
     audio = sound();
+  let monsterLevel = 35;
+  try {
+    const saved = localStorage.getItem("night.spirit");
+    if (saved !== null && Number.isFinite(+saved))
+      monsterLevel = clamp(+saved, 0, 100);
+  } catch {}
+  function volume(n: number) {
+    monsterLevel = clamp(n, 0, 100);
+    audio.growl(monsterLevel);
+    try {
+      localStorage.setItem("night.spirit", String(monsterLevel));
+    } catch {}
+  }
+  audio.growl(monsterLevel);
   const you = hero.root.position,
     foe = enemy.root.position,
     velocity = new V(),
@@ -411,7 +419,11 @@ export async function prepare(
     holdTime = 0,
     power = 0,
     panic = 0,
-    stepTime = 0,
+    hitStop = 0,
+    kick = 0,
+    slam = 0,
+    footIndex = 0,
+    castSpan = 0.4,
     turn = 0;
   let enemyWait = 2,
     warningLeft = 0,
@@ -432,6 +444,25 @@ export async function prepare(
     py = 0,
     zoom = 0,
     called = false;
+  const recoil = new V(),
+    throwback = new V(),
+    aim = new V();
+  let queued = false,
+    primed = false,
+    windup = 0,
+    heavy = false,
+    style = 1,
+    bufferTime = 0;
+  let flight:
+    | {
+        to: T.Vector3;
+        aim: T.Vector3;
+        left: number;
+        lands: boolean;
+        damage: number;
+        big: boolean;
+      }
+    | undefined;
   function reportNow() {
     report({ ...hud });
   }
@@ -465,13 +496,26 @@ export async function prepare(
     yaw = 0;
     pitch = 0.075;
     velocity.set(0, 0, 0);
+    recoil.setScalar(0);
+    throwback.setScalar(0);
+    hero.reset();
+    enemy.reset();
+    flight = undefined;
+    windup = 0;
+    queued = false;
+    primed = false;
+    heavy = false;
+    style = 1;
     zoom = 0;
     elapsed =
       rolling =
       casting =
       power =
       panic =
-      stepTime =
+      hitStop =
+      kick =
+      slam =
+      footIndex =
       turn =
       warningLeft =
       hitWindow =
@@ -491,9 +535,10 @@ export async function prepare(
     enemyWait = 2;
     clearInput();
     fx.clear();
+    audio.reset();
     if (!title) {
       audio.start();
-      subtitle("نورة… إيلا سمعتي صوتي، ما تحلّيش الباب.", 1, 5.45);
+      subtitle("نورة… واخّا سمعتي صوتي، إيّاك تحلّي الباب.", 1, 4.73);
     }
     reportNow();
   }
@@ -509,13 +554,18 @@ export async function prepare(
     return hud.mode === "explore" || hud.mode === "fight";
   }
   function end(win: boolean) {
+    audio.fight(false);
     hud.mode = win ? "win" : "loss";
     hud.locked = false;
     clearInput();
     danger.visible = false;
     hud.subtitle = "";
     hud.hint = "";
+    flight = undefined;
+    windup = 0;
+    queued = false;
     if (win) {
+      audio.cue("after", 1, 0.83);
       fx.burst(foe, 4);
       enemy.root.visible = false;
       audio.tone(110, 440, 3, 0.21);
@@ -526,6 +576,7 @@ export async function prepare(
     reportNow();
   }
   function wake() {
+    audio.fight(true);
     hud.mode = "fight";
     hud.locked = true;
     hud.subtitle = "";
@@ -538,7 +589,7 @@ export async function prepare(
     warningLeft = 0;
     audio.say(3);
     fx.burst(foe, 3, true);
-    note("تفادى الحمرة، وضرب ملي يتحلّ القناع", 3.6);
+    note("بعد من الحمرة، وضرب ملي يضوي القناع", 3.6);
   }
   function hit(damage: number) {
     const open = hitWindow > 0 || stun > 0;
@@ -556,52 +607,85 @@ export async function prepare(
       panic = 1;
       fx.burst(foe, 5, true);
       hud.stamina = 100;
-      note("ردّي بالك… تبدّلات الضربة", 1.4);
+      note("ردّ بالك… تبدّلات الضربة", 1.4);
     }
+  }
+  function castSpell(charged: boolean) {
+    if (!playing() || hud.paused || rolling > 0) return;
+    if (charged && hud.stamina < 19) {
+      note("عييتي… تسنّى شوية");
+      return;
+    }
+    heavy = charged;
+    if (heavy) hud.stamina -= 19;
+    chain = chainTime > 0 ? (chain % 3) + 1 : 1;
+    chainTime = 1.32;
+    style = heavy ? 3 : chain;
+    aim.copy(
+      hud.locked ? foe.clone().sub(you).setY(0).normalize() : dir(yaw + pi),
+    );
+    casting = castSpan = heavy ? 0.54 : style === 3 ? 0.46 : 0.365;
+    windup = castSpan * 0.265;
+    hud.cast = heavy ? 0.66 : style === 3 ? 0.445 : 0.365;
+    power = heavy ? 1 : 0.54;
   }
   function attack() {
     if (!held) return;
     held = false;
-    const heavy = holdTime >= 0.65;
+    const charged = holdTime >= 0.65;
     holdTime = hud.charge = 0;
-    if (!playing() || hud.paused || hud.cast > 0 || rolling > 0) return;
-    if (heavy && hud.stamina < 19) {
-      note("عييتي… تسنّى شوية");
+    if (hud.cast > 0) {
+      queued = true;
+      primed = charged;
+      bufferTime = 0.18;
       return;
     }
-    const aim = hud.locked ? foe.clone().sub(you).normalize() : dir(yaw + pi);
-    hero.root.rotation.y = face(aim);
-    casting = 0.41;
-    hud.cast = heavy ? 0.69 : 0.38;
-    power = heavy ? 1 : 0.54;
-    if (heavy) hud.stamina -= 19;
-    chain = chainTime > 0 ? (chain % 3) + 1 : 1;
-    chainTime = 1.26;
-    const rel = foe.clone().sub(you);
+    castSpell(charged);
+  }
+  function fire() {
+    const rel = foe.clone().sub(you),
+      distance = rel.length();
     const lands =
-      hud.mode === "fight" &&
-      rel.length() <= 16 &&
-      rel.normalize().dot(aim) > 0.86;
-    hero.root.updateMatrixWorld();
-    const start = hero.palm
-      .getWorldPosition(new V())
-      .addScaledVector(aim, 0.19);
-    start.y = 1.17;
-    const to = lands ? foe.clone() : you.clone().addScaledVector(aim, 12);
-    to.y = lands ? 1.63 : 1.17;
-    fx.beam(start, to, heavy || chain === 3);
-    audio.tone(
-      heavy ? 106 : 525,
-      heavy ? 618 : 142,
-      0.36,
-      0.115,
-      0,
-      "triangle",
-    );
-    if (lands) {
-      fx.burst(foe, heavy ? 1.72 : 0.88);
-      hit(heavy ? 175 : chain === 3 ? 119 : 68);
-    } else fx.burst(to.clone().setY(0), 1);
+      hud.mode === "fight" && distance <= 16 && rel.normalize().dot(aim) > 0.86;
+    const palm = hero.palms[style === 2 ? 1 : 0];
+    const from = palm.getWorldPosition(new V()).addScaledVector(aim, 0.13);
+    const to = lands ? foe.clone() : you.clone().addScaledVector(aim, 11);
+    to.y += lands ? 1.74 : 1.16;
+    const big = heavy || style === 3;
+    const travel = 0.06 + Math.min(distance, 13) * 0.008;
+    fx.beam(from, to, big, travel);
+    if (big) fx.beam(hero.palms[1].getWorldPosition(new V()), to, true, travel);
+    flight = {
+      to,
+      aim: aim.clone(),
+      left: travel,
+      lands,
+      damage: heavy ? 175 : style === 3 ? 119 : 68,
+      big,
+    };
+    recoil.addScaledVector(aim, heavy ? -2.1 : style === 3 ? -1.12 : -0.38);
+    audio.cue("swish", big ? 1 : 0.72, big ? 0.78 : 1.02 + 0.038 * style);
+  }
+  function land(p: NonNullable<typeof flight>) {
+    if (
+      !p.lands ||
+      hud.mode !== "fight" ||
+      Math.hypot(foe.x - p.to.x, foe.z - p.to.z) > 1.3
+    ) {
+      fx.impact(p.to, p.aim, false, false);
+      return;
+    }
+    const open = hitWindow > 0 || stun > 0;
+    const strength = open ? (p.big ? 1 : 0.49) : 0.21;
+    throwback.addScaledVector(p.aim, 7 * strength);
+    hitStop = open ? (p.big ? 0.064 : 0.032) : 0.013;
+    slam = strength;
+    kick = strength;
+    fx.impact(p.to, p.aim, p.big, !open);
+    if (open && p.big) fx.burst(foe, 1.59);
+    audio.cue("slam", open ? (p.big ? 1 : 0.74) : 0.38, p.big ? 0.83 : 1.09);
+    if (p.big || !open) audio.cue("after", open ? 0.81 : 0.4, 1.14, 0.034);
+    hit(p.damage);
   }
   function action(k: string) {
     if (k === "begin") {
@@ -628,7 +712,7 @@ export async function prepare(
       hud.charge = holdTime = 0;
       return;
     }
-    if (k === "attack" && hud.cast <= 0.09 && !rolling) {
+    if (k === "attack" && hud.cast <= 0.165 && !rolling) {
       held = true;
       holdTime = 0;
     }
@@ -642,10 +726,13 @@ export async function prepare(
       );
       hud.stamina -= 24;
       hud.roll = 1.08;
+      queued = false;
+      windup = 0;
+      casting = 0;
       rolling = 0.41;
       held = false;
       holdTime = hud.charge = 0;
-      audio.tone(275, 38, 0.36, 0.134, 0, "triangle");
+      audio.cue("rush", 0.94, 0.96 + Math.random() * 0.09);
       fx.burst(you, 0.94);
       if (
         !curse &&
@@ -658,16 +745,20 @@ export async function prepare(
         warningLeft = 0;
         enemyWait = 2.8;
         hud.skill = 0;
-        note("تفادي فـ الوقت! القناع تحلّ");
-        audio.tone(440, 1220, 0.83, 0.18);
+        note("تفاديتيها فالوقت! ضرب دابا");
+        audio.cue("counter", 0.92);
       }
     }
     if (k === "skill" && !hud.skill && !rolling && hud.stamina >= 18) {
       hud.stamina -= 18;
       hud.skill = 8;
       power = 1;
-      casting = 0.52;
-      audio.tone(440, 1320, 1, 0.15);
+      casting = castSpan = 0.52;
+      style = 3;
+      windup = 0;
+      queued = false;
+      heavy = true;
+      audio.cue("bind");
       audio.tone(73, 36, 0.72, 0.25);
       fx.burst(you, 6);
       if (hud.mode === "fight" && foe.distanceTo(you) < 6.2 && !curse) {
@@ -676,14 +767,16 @@ export async function prepare(
         enemyWait = 2.12;
         hitWindow = 2.2;
         hit(103);
-        if (hitWindow > 0) note("خيوط نورة شدّاتها! ضرب دابا");
+        fx.impact(foe.clone().setY(1.43), dir(yaw + pi), true, false);
+        kick = 0.5;
+        if (hitWindow > 0) note("شدّيتيها بالخيوط! ضرب دابا");
         for (let j = 0; j < 5; j++)
           fx.beam(
             you.clone().setY(0.5 + j * 0.19),
             foe.clone().setY(2.15 - j * 0.32),
             false,
           );
-      } else if (curse) note("دخل للدائرة الخضرا!");
+      } else if (curse) note("دخل فالدّائرة الخضرا!");
       else note("قرّب ليها باش تشدّها بالخيوط");
     }
   }
@@ -696,6 +789,24 @@ export async function prepare(
     rolling = Math.max(0, rolling - dt);
     casting = Math.max(0, casting - dt);
     chainTime -= dt;
+    if (queued) {
+      bufferTime -= dt;
+      if (bufferTime <= 0) queued = false;
+      else if (!hud.cast) {
+        queued = false;
+        castSpell(primed);
+      }
+    }
+    if (flight && (flight.left -= dt) <= 0) {
+      const contact = flight;
+      flight = undefined;
+      land(contact);
+      if (!playing()) return;
+    }
+    if (windup > 0 && (windup -= dt) <= 0) {
+      windup = 0;
+      fire();
+    }
     if (held) {
       holdTime += dt;
       hud.charge = clamp(holdTime / 0.65, 0, 1);
@@ -712,28 +823,33 @@ export async function prepare(
       .multiplyScalar(y)
       .addScaledVector(dir(yaw + pi / 2), x)
       .normalize();
-    velocity.lerp(
-      wish.multiplyScalar(speed),
-      1 - Math.exp(-dt * (strength ? 9 : 14)),
-    );
-    if (rolling > 0)
-      you.addScaledVector(dash, dt * (5 + 6 * Math.sin((rolling * pi) / 0.41)));
-    else you.addScaledVector(velocity, dt);
+    const accel = strength ? (velocity.dot(wish) < 0 ? 13 : 9.7) : 16;
+    velocity.lerp(wish.multiplyScalar(speed), 1 - Math.exp(-dt * accel));
+    if (rolling > 0) {
+      const phase = 1 - rolling / 0.41;
+      you.addScaledVector(
+        dash,
+        dt * (1.5 + 13.1 * Math.sin(Math.pow(phase, 0.74) * pi)),
+      );
+      velocity.lerp(dash.clone().multiplyScalar(1.8), dt * 5);
+    } else you.addScaledVector(velocity, dt * (windup > 0 ? 0.66 : 1));
+    you.addScaledVector(recoil, dt);
+    recoil.multiplyScalar(Math.exp(-dt * 10));
     inside(you);
+    if (Math.abs(you.x) >= 8.56 && velocity.x * you.x > 0) velocity.x = 0;
+    if (Math.abs(you.z) >= 10.64 && velocity.z * you.z > 0) velocity.z = 0;
     const moving = velocity.length();
-    if (moving > 0.6 && !rolling) {
-      stepTime -= dt;
-      if (stepTime < 0) {
-        stepTime = 0.25 + 0.055 * (1 - moving / 6);
-        audio.tone(109 + Math.random() * 20, 38, 0.14, 0.058);
-        audio.tone(380, 140, 0.06, 0.028, 0, "triangle");
-      }
-    }
-    if ((moving > 0.05 && !casting) || hud.locked) {
-      const a = hud.locked ? face(foe.clone().sub(you)) : face(velocity);
+    if (moving > 0.1 || casting || held || hud.locked) {
+      const a = hud.locked
+        ? face(foe.clone().sub(you))
+        : casting
+          ? face(aim)
+          : held
+            ? yaw + pi
+            : face(velocity);
       const diff = angle(hero.root.rotation.y, a);
-      turn = clamp(diff * 1.6, -1, 1);
-      hero.root.rotation.y += diff * (1 - Math.exp(-dt * 14));
+      turn = clamp(diff * 1.3, -1, 1);
+      hero.root.rotation.y += diff * (1 - Math.exp(-dt * (casting ? 23 : 13)));
     } else turn = 0;
     if (!rolling && !held) hud.stamina = Math.min(100, hud.stamina + dt * 14.5);
     if (hud.mode === "explore") {
@@ -741,7 +857,7 @@ export async function prepare(
       hud.meters = Math.ceil(d);
       if (!whisper && d < 11 && subTime <= 0) {
         whisper = true;
-        subtitle("حلّي ليا آ بنيتي… راني أنا جدّاتك.", 2, 4.86);
+        subtitle("آ نورة… حلّي ليا آ بنيتي، راه البرد قتلني.", 2, 4.15);
         panic = 0.36;
       }
       if (d < 4 && !called) {
@@ -757,6 +873,9 @@ export async function prepare(
     stun -= dt;
     enemyWait -= dt;
     reveal = Math.max(0, reveal - dt);
+    foe.addScaledVector(throwback, dt);
+    throwback.multiplyScalar(Math.exp(-dt * 8.5));
+    inside(foe);
     const v = you.clone().sub(foe),
       d = v.length();
     v.normalize();
@@ -776,7 +895,8 @@ export async function prepare(
         const crush = attackIndex % 3 === 0;
         if (!crush) foe.copy(target);
         fx.burst(target, range, true);
-        audio.tone(119, 23, 0.7, 0.37, 0, "triangle");
+        audio.cue("slam", 0.78, 0.74);
+        audio.tone(119, 33, 0.49, 0.2);
         if (
           curse
             ? you.distanceTo(target) > 3.4
@@ -784,13 +904,26 @@ export async function prepare(
         ) {
           hud.hp = Math.max(0, hud.hp - (rage ? 44 : 34));
           hud.hurt = 0.52;
+          recoil.copy(you).sub(source).setY(0);
+          if (recoil.lengthSq() < 0.01) recoil.copy(dir(yaw));
+          recoil.normalize().multiplyScalar(10);
+          slam = 1;
+          kick = 0.88;
+          hitStop = 0.048;
+          audio.cue("after", 0.7, 0.86);
+          fx.impact(
+            you.clone().setY(1.25),
+            recoil.clone().normalize(),
+            true,
+            true,
+          );
           panic = 0.91;
           if (hud.hp <= 0) end(false);
         }
         hitWindow = curse ? 1.78 : rage ? 1.05 : 1.43;
         enemyWait = hitWindow + 0.28;
         curse = false;
-        if (hud.mode === "fight") note("القناع تحلّ! ضرب دابا", hitWindow);
+        if (hud.mode === "fight") note("القناع ضوا! ضرب دابا", hitWindow);
       }
     } else if (enemyWait <= 0) {
       attackIndex++;
@@ -806,11 +939,11 @@ export async function prepare(
         range = 3.4;
         warningLeft = teleTime = Math.max(1.7, d / 4 + 0.44);
         sanctuary.position.copy(target).y = 0.064;
-        note("دخل للدائرة الخضرا! قرّب ليها", teleTime);
+        note("دخل فالدّائرة الخضرا! قرّب ليها", teleTime);
       }
       danger.position.copy(target).y = 0.056;
       danger.scale.setScalar(range);
-      audio.tone(84, 330, teleTime, 0.175, 0, "triangle");
+      audio.tone(84, 226, teleTime, 0.083, 0, "triangle");
       if (crush) audio.say(3);
     } else if (stun <= 0 && d > 2.55)
       foe.addScaledVector(v, dt * (rage ? 3.42 : 2.23));
@@ -855,14 +988,16 @@ export async function prepare(
     camera.position.y += (title ? 0.06 : 0.22) + zoom * Math.tan(aim);
     const point = camera.position.clone().addScaledVector(back, -5);
     point.y -= 5 * Math.tan(aim);
-    const recoil = hud.hurt * 0.106 + power * 0.009;
+    camera.position.addScaledVector(back, kick * 0.134);
+    const recoil = hud.hurt * 0.089 + slam * 0.046;
     camera.position.x += Math.cos(time * 172) * recoil;
     camera.position.y += Math.sin(time * 143) * recoil;
     camera.lookAt(point);
     const fov =
       (tall ? 66 : 55) +
       clamp(velocity.length() - 3, 0, 3) * 1.5 -
-      3 * hud.charge;
+      3 * hud.charge -
+      2.64 * kick;
     camera.fov = T.MathUtils.damp(camera.fov, fov, 7, dt);
     camera.updateProjectionMatrix();
   }
@@ -885,7 +1020,11 @@ export async function prepare(
   function tick(now: number) {
     frame = requestAnimationFrame(tick);
     const raw = last ? (now - last) * 0.001 : 1 / 60,
-      dt = clamp(raw, 0, 0.09);
+      real = clamp(raw, 0, 0.09),
+      dt = Math.max(0, real - hitStop);
+    hitStop = Math.max(0, hitStop - real);
+    kick *= Math.exp(-real * 10);
+    slam *= Math.exp(-real * 15);
     last = now;
     if (hud.paused || document.hidden) return;
     if (width !== canvas.clientWidth || height !== canvas.clientHeight)
@@ -904,18 +1043,27 @@ export async function prepare(
       for (let j = 0; j < iterations && playing(); j++) step(dt / iterations);
     }
     const fight = hud.mode === "fight";
-    const move = velocity.length();
     hero.animate(
       time,
       dt,
-      move,
       rolling / 0.41,
-      clamp(casting / 0.44, 0, 1),
+      casting > 0 ? 1 - casting / castSpan : 0,
       hud.hurt * 1.9,
       hud.charge,
       turn,
-      angle(hero.root.rotation.y, face(velocity)),
+      style,
+      angle(hero.root.rotation.y, face(dash)),
+      heavy,
     );
+    if (playing() && !rolling && dt > 0)
+      for (const f of hero.feet)
+        if (f.land) {
+          const speed = Math.min(1, velocity.length() / 6.1);
+          audio.cue("tread", 0.48 + speed * 0.52, 0.9 + 0.16 * Math.random());
+          if (footIndex++ % 3 !== 0)
+            audio.cue("grit", 0.61, 0.79 + Math.random() * 0.4, 0.023);
+          fx.ripple(f.point, 0.19 + speed * 0.19);
+        }
     exposed.visible = hitWindow > 0;
     exposed.rotation.z = time * 2.7;
     foe.y = fight ? reveal * reveal * 1.56 : 0;
@@ -924,7 +1072,6 @@ export async function prepare(
         time,
         dt,
         0,
-        0,
         warningLeft > 0 ? 1 - warningLeft / teleTime : 0,
         enemyHurt,
         0,
@@ -932,7 +1079,14 @@ export async function prepare(
       );
     danger.visible = fight && warningLeft > 0 && !curse;
     sanctuary.visible = fight && warningLeft > 0 && curse;
-    hud.counter = danger.visible && warningLeft < .31 && you.distanceTo(target) < range && hud.stamina>=24 && hud.roll === 0;
+    hud.counter =
+      danger.visible &&
+      !curse &&
+      warningLeft > 0 &&
+      warningLeft < 0.235 &&
+      you.distanceTo(target) < range &&
+      hud.stamina >= 24 &&
+      hud.roll === 0;
     hud.exposed = fight && hitWindow > 0;
     beacon.visible = hud.mode === "title" || hud.mode === "explore";
     beacon.rotation.z = time * 0.2;
@@ -1021,5 +1175,12 @@ export async function prepare(
     { once: true },
   );
   tick(performance.now());
-  return { action, stick };
+  return {
+    action,
+    stick,
+    volume,
+    get level() {
+      return monsterLevel;
+    },
+  };
 }

@@ -19,7 +19,6 @@ import {
   Minimize,
   RotateCcw,
   Play,
-  MoveRight,
   Eye,
   Flame,
 } from "lucide-react";
@@ -28,7 +27,8 @@ import s from "./night.module.css";
 
 export default function Night() {
   const [v, show] = useState(empty),
-    [full, setFull] = useState(false);
+    [full, setFull] = useState(false),
+    [monster, setMonster] = useState(35);
   const ref = useRef<HTMLCanvasElement>(null),
     game = useRef<Awaited<ReturnType<typeof prepare>>>(undefined),
     stick = useRef(-1);
@@ -36,7 +36,10 @@ export default function Night() {
     const controller = new AbortController();
     prepare(ref.current!, show, controller.signal)
       .then((g) => {
-        if (g) game.current = g;
+        if (g) {
+          game.current = g;
+          setMonster(g.level);
+        }
       })
       .catch((err) => {
         console.error(err);
@@ -85,7 +88,7 @@ export default function Night() {
   ) => (
     <button
       aria-label={k}
-      data-ready={(k==="dash"&&v.counter)||(k==="attack"&&v.exposed)}
+      data-ready={(k === "dash" && v.counter) || (k === "attack" && v.exposed)}
       className={s[k]}
       style={
         {
@@ -114,7 +117,7 @@ export default function Night() {
       }}
     >
       {cd > 0.1 && k !== "attack" ? <b>{cd.toFixed(1)}</b> : <Icon />}
-      <span>{k==="dash"&&v.counter?"دابا!":label}</span>
+      <span>{k === "dash" && v.counter ? "دابا!" : label}</span>
       <kbd>{shortcut}</kbd>
     </button>
   );
@@ -171,16 +174,16 @@ export default function Night() {
         <section className={s.title}>
           <small dir="ltr">DAR LGHOULA　 /　 3D</small>
           <h1>دار الغولة</h1>
-          <h2>الليلة اللولة　·　باب جدّاتي</h2>
+          <h2>الليلة اللّولة　·　باب دار جدّاتي</h2>
           <p>
-            قالت ليك جدّاتك ما تحلّيش الباب…
+            جدّاتك وصّاتك ما تحلّيش الباب…
             <br />
-            ودابا صوتها كينادي عليك من لداخل.
+            ودابا كتنادي عليك من موراه.
           </p>
           <button className={s.start} onClick={() => act("begin")}>
             <Flame size={18} /> دخل للدار <ArrowLeft size={18} />
           </button>
-          <div className={s.tip}>دير السماعات ولعب بالتلفون بالعرض</div>
+          <div className={s.tip}>دير السماعات وقلب التليفون بالعرض</div>
         </section>
       )}
       {active && (
@@ -214,16 +217,19 @@ export default function Night() {
             </div>
           ) : (
             <div className={s.quest}>
-              تبع الصوت حتى للباب <span>{v.meters} م</span>
+              تبع الصوت حتّى توصل للباب <span>{v.meters} م</span>
             </div>
           )}
-          <div className={s.message}>
+          <div
+            className={s.message}
+            data-dialogue={v.mode === "explore" && !!v.subtitle}
+          >
             {v.subtitle ? (
               <p>« {v.subtitle} »</p>
             ) : v.hint ? (
               <b>{v.hint}</b>
             ) : v.mode === "explore" ? (
-              <span>جرّ باش تشوف　·　دفع العصا للآخر باش تجري</span>
+              <span>حرّك صبعك باش تشوف　·　دفع العصا للآخر باش تجري</span>
             ) : null}
           </div>
           {!v.paused && (
@@ -246,7 +252,7 @@ export default function Night() {
                   "attack",
                   v.cast,
                   0.7,
-                  v.charge >= 1 ? "طلّق" : "ضرب",
+                  v.charge >= 1 ? "سيّب" : "ضرب",
                   Zap,
                   "F",
                 )}
@@ -264,19 +270,37 @@ export default function Night() {
             {v.paused
               ? "اللعبة واقفة"
               : win
-                ? "الليلة اللولة سالات"
+                ? "سالات الليلة اللّولة"
                 : "الغولة خدات سميتك"}
           </small>
           <h2>
-            {v.paused ? "خد نَفَس" : win ? "تهرّس القناع" : "طفات الشمعة"}
+            {v.paused ? "خود نَفَس" : win ? "تهرّس القناع" : "طفات الشمعة"}
           </h2>
           <p>
             {v.paused
-              ? "شدّ زر الضربة باش تشحنها. تفادى فآخر لحظة باش يتحلّ القناع. ملي تقرّب ليك شدّها بالخيوط."
+              ? "بقا ضاغط باش تقوّي الضربة. تفادى فاللحظة اللّخرة، وضرب ملي يضوي القناع. إلا قربات ليك، شدّها بالخيوط."
               : win
-                ? "من ورا الباب سمعتي صوت ختك… «نورة، هادي ماشي جدّاتي.»"
-                : "ملي كتحمار الأرض، تسنّى حتى يقربو الدواير يتلاقاو وعاد تفادى."}
+                ? "سمعتي صوت ختك من مورا الباب… «نورة، هادي ماشي جدّاتي!»"
+                : "ملي تحمار الأرض، تسنّى حتّى تقرّب الدواير يتلاقاو وعاد تفادى. إلا بانت الخضرا، دخل ليها."}
           </p>
+          {v.paused && (
+            <label className={s.mix}>
+              صوت الغولة{" "}
+              <input
+                dir="ltr"
+                type="range"
+                min="0"
+                max="100"
+                value={monster}
+                onChange={(e) => {
+                  const n = e.target.valueAsNumber;
+                  setMonster(n);
+                  game.current?.volume(n);
+                }}
+              />
+              <output dir="ltr">{monster}%</output>
+            </label>
+          )}
           <button
             className={s.start}
             onClick={() => act(v.paused ? "pause" : "begin")}

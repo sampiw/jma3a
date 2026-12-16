@@ -1,4 +1,5 @@
 import * as T from "three";
+import { Stride, envelope } from "./motion";
 import {
   V,
   pi,
@@ -375,49 +376,102 @@ export function actor(
     o.frustumCulled = false;
     return { side, geo };
   });
-  let cycle = 0,
-    velocity = 0,
-    trail = 0;
+  const gait = new Stride();
+  let trail = 0,
+    chargeBlend = 0,
+    flutter = 0,
+    coatPull = 0,
+    airSpeed = 0;
+  function reset() {
+    gait.reset();
+    trail = chargeBlend = flutter = coatPull = airSpeed = 0;
+  }
   function animate(
     t: number,
     dt: number,
-    speed: number,
     roll: number,
     cast: number,
     hurt: number,
     charge: number,
     turn: number,
-    travel = 0,
+    combo = 1,
+    dashAngle = 0,
+    heavy = false,
   ) {
-    velocity = T.MathUtils.damp(velocity, speed, 12, dt);
-    trail = T.MathUtils.damp(trail, clamp(turn, -1, 1), 6, dt);
-    const run = clamp((velocity - 2.3) / 3.2, 0, 1),
-      stride = clamp(velocity / 2, 0, 1);
-    cycle += (dt * velocity * tau) / (1.68 + 1.37 * run);
-    const dodge = Math.sin(pi * roll),
-      extend = Math.sin(pi * cast),
-      air = spirit ? 0.11 * Math.sin(t * 2.6) : 0;
+    const {
+      cycle,
+      weight: stride,
+      run,
+    } = gait.advance(root.position, root.rotation.y, dt, roll);
+    const dir = combo === 2 ? 1 : -1,
+      dual = combo === 3 || heavy;
+    trail = T.MathUtils.damp(trail, clamp(turn, -1, 1), 8, dt);
+    chargeBlend = T.MathUtils.damp(
+      chargeBlend,
+      charge,
+      charge > 0 ? 13 : 24,
+      dt,
+    );
+    const dodge = envelope(roll, 0.01, 0.26, 0.71, 1.01);
+    const extend = spirit
+      ? Math.sin(pi * cast)
+      : envelope(cast, 0.115, 0.318, 0.405, 0.91);
+    const gather = spirit ? 0 : envelope(cast, 0, 0.12, 0.14, 0.32);
+    const recover = spirit ? 0 : envelope(cast, 0.42, 0.64, 0.69, 1);
+    const armDrive = Math.cos(cycle - pi * 0.22) * stride;
+    const bob = Math.cos(2 * cycle - pi * 0.76);
+    const air = spirit ? 0.11 * Math.sin(t * 2.6) : 0;
+    const breath = 0.5 + 0.5 * Math.sin(t * 2.6);
+    const thrust = extend * (dual ? 1.32 : 1);
+    const coil = chargeBlend + gather * 0.66;
+    const bank = dodge * Math.sin(dashAngle);
     hips.position.y =
-      0.945 +
+      0.932 +
       air +
-      0.007 * Math.sin(t * 2.9) +
-      stride * (-0.071 - 0.039 * Math.cos(cycle * 2)) -
-      0.26 * dodge -
-      0.073 * hurt;
-    hips.position.x = 0.026 * stride * Math.sin(cycle);
+      0.01 * breath +
+      stride * (-0.082 - (0.032 + 0.021 * run) * bob) -
+      0.255 * dodge -
+      0.115 * hurt -
+      0.068 * coil -
+      0.035 * thrust;
+    hips.position.x =
+      -0.039 * stride * Math.sin(cycle + 0.54) +
+      bank * 0.125 +
+      0.036 * dir * extend;
+    hips.position.z =
+      0.042 * stride + 0.074 * thrust - 0.042 * coil - 0.091 * hurt;
+    spine.rotation.order = "YXZ";
     spine.rotation.x =
-      0.02 +
-      stride * (0.082 + run * 0.19) +
-      dodge * 0.53 -
-      hurt * 0.28 -
-      extend * 0.15;
+      0.042 +
+      0.028 * breath +
+      stride * (0.08 + 0.176 * run) * gait.forward +
+      0.149 * gait.lean +
+      0.56 * dodge -
+      0.49 * hurt +
+      0.182 * thrust -
+      0.135 * coil -
+      0.067 * recover;
     spine.rotation.y =
-      -0.2 * Math.sin(cycle) * stride -
-      0.55 * extend +
-      0.095 * Math.sin(t * 1.6) * (1 - stride);
-    spine.rotation.z = -trail * 0.15 - 0.055 * Math.cos(cycle) * stride;
-    head.rotation.x = -spine.rotation.x * 0.62 + 0.04 * Math.cos(t * 2);
-    head.rotation.y = -spine.rotation.y * 0.65;
+      -0.32 * armDrive * gait.forward +
+      dir * (0.6 * coil - 0.8 * extend + 0.14 * recover) * (dual ? 0.38 : 1) +
+      0.071 * Math.sin(t * 1.9) * (1 - stride) +
+      0.4 * bank +
+      0.13 * gait.across;
+    spine.rotation.z =
+      -trail * 0.21 -
+      0.071 * armDrive -
+      0.21 * gait.across * stride -
+      0.48 * bank +
+      dir * (0.18 * thrust - 0.11 * gather) +
+      0.17 * hurt;
+    head.rotation.x =
+      -spine.rotation.x * 0.67 +
+      0.033 * Math.cos(t * 2) +
+      0.125 * coil -
+      0.22 * hurt;
+    head.rotation.y = -spine.rotation.y * 0.71 + trail * 0.19;
+    head.rotation.z =
+      -spine.rotation.z * 0.48 + 0.07 * Math.sin(t * 1.36) * (1 - stride);
     if (spirit) {
       head.rotation.z =
         0.17 * Math.cos(t * 1.22) +
@@ -428,17 +482,15 @@ export function actor(
       hips.position.y += 0.086;
     }
     for (const { side, hip, knee, ankle } of legs) {
-      const phase = cycle + (side < 0 ? pi : 0),
-        s = Math.sin(phase);
+      const foot = gait.feet[side === 1 ? 1 : 0];
       const footZ =
-        0.036 +
-        stride * (0.295 + run * 0.149) * s * Math.cos(travel) +
-        side * dodge * 0.31;
-      const footX = 0.051 * side + stride * s * 0.302 * Math.sin(travel);
-      const lift = Math.max(0, Math.cos(phase));
-      const footY =
-        0.083 + stride * lift * (0.146 + run * 0.22) * (1 - 0.43 * s);
-      const reach = hips.position.y - footY;
+        foot.z +
+        side * dodge * 0.28 * Math.cos(dashAngle) +
+        side * dir * (0.16 * thrust - 0.074 * coil) -
+        hips.position.z;
+      const footX =
+        foot.x - hips.position.x + side * (dodge * 0.147 + 0.051 * coil);
+      const reach = hips.position.y - foot.y;
       const bend = Math.acos(
         clamp(
           (reach * reach +
@@ -453,31 +505,52 @@ export function actor(
       );
       hip.rotation.order = "ZXY";
       hip.rotation.x =
-        -Math.atan2(footZ, Math.hypot(reach, footX)) - 0.5 * bend;
-      hip.rotation.z = Math.atan2(footX, reach) + side * 0.12 * dodge;
+        -Math.atan2(footZ, Math.hypot(reach, footX)) -
+        Math.atan2(0.432 * Math.sin(bend), 0.438 + 0.432 * Math.cos(bend));
+      hip.rotation.z = Math.atan2(footX, reach);
       knee.rotation.x = bend;
-      ankle.rotation.x =
-        -hip.rotation.x - bend + lift * stride * (0.49 - 0.57 * s);
-      ankle.rotation.y = side * 0.095;
+      ankle.rotation.x = -hip.rotation.x - bend + foot.tilt;
+      ankle.rotation.y = side * 0.11 + gait.across * 0.22;
       ankle.rotation.z = -hip.rotation.z;
     }
     for (const { side, upper, arm, palm, aura } of arms) {
-      const active = side < 0 ? extend : extend * 0.43;
-      upper.rotation.x = spirit
-        ? -0.43 - Math.sin(t * 2.8 + side) * 0.24 - extend * 1.35
-        : -0.136 +
-          side * Math.sin(cycle) * stride * 0.78 -
-          active * 1.42 -
-          0.75 * charge;
+      const lead = side === dir || dual,
+        active = lead ? extend : 0;
+      const wind = lead ? coil : coil * 0.27;
+      const pumping = side * armDrive * gait.forward;
+      const swing =
+        (1 - 0.87 * Math.max(extend, chargeBlend, gather)) * (1 - dodge);
+      upper.rotation.order = "ZXY";
+      upper.rotation.x =
+        -0.08 +
+        0.072 * side * Math.sin(t * 2.2) +
+        pumping * (0.48 + run * 0.32) * swing -
+        1.49 * active +
+        0.56 * wind +
+        0.43 * extend * (lead ? 0 : 1) +
+        0.38 * dodge +
+        side * bank * 0.63 +
+        0.34 * hurt;
       upper.rotation.z =
         side *
-        ((spirit ? 0.81 : 0.145) +
-          0.035 * Math.sin(t * 3) +
-          dodge * 0.64 +
-          0.29 * charge);
+        (0.175 +
+          0.055 * breath +
+          0.17 * stride +
+          0.31 * wind +
+          dodge * 0.69 +
+          active * (dual ? 0.2 : 0.018) +
+          recover * 0.12 +
+          0.22 * hurt);
+      upper.rotation.y = side * (0.15 + 0.26 * wind - 0.26 * active);
       arm.rotation.x =
-        -(0.245 + 0.88 * stride + 0.85 * charge) * (1 - active) - 0.3 * active;
-      palm.rotation.x = 0.12 + extend * 0.36;
+        -(0.39 + 0.76 * stride + 0.26 * run - 0.21 * pumping) * swing -
+        1.19 * wind -
+        0.16 * active -
+        0.32 * dodge -
+        0.32 * recover;
+      arm.rotation.z = side * (0.079 - 0.37 * wind + 0.12 * active);
+      palm.rotation.x =
+        0.1 + 0.41 * active - 0.51 * wind + 0.056 * Math.sin(t * 3 + side);
       if (spirit) {
         upper.rotation.order = "ZXY";
         upper.rotation.x =
@@ -496,6 +569,11 @@ export function actor(
       );
       aura.material.opacity = 0.65 + charge * 0.35;
     }
+    const drive = stride * (0.77 + 0.23 * run) + dodge * 0.69 + thrust * 0.28;
+    airSpeed += (drive - coatPull) * dt * 69;
+    airSpeed *= Math.exp(-dt * 9.2);
+    coatPull += airSpeed * dt;
+    flutter += dt * (4 + stride * 4.5);
     for (const { side, geo } of panels) {
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
@@ -503,7 +581,10 @@ export function actor(
           u = (i % 17) / 8 - 1;
         const width = side ? 0.045 : 0.226 + q * 0.128;
         const sway =
-          Math.sin(t * 4 - 6 * q + side) * 0.054 * q + trail * q * 0.33;
+          Math.sin(flutter - 6 * q + side) * (0.04 + 0.045 * stride) * q +
+          trail * q * 0.38 -
+          gait.across * coatPull * q * 0.29 +
+          dir * extend * q * 0.134;
         const x = u * width + side * (0.171 + 0.19 * q) + sway;
         const y =
           0.512 -
@@ -512,14 +593,14 @@ export function actor(
             q *
             (0.092 * Math.abs(u) +
               0.038 * Math.sin(t * 6 + u * 4) +
-              0.218 * stride +
-              0.23 * dodge);
+              0.236 * coatPull +
+              0.13 * dodge);
         const z =
           -0.144 -
           0.044 * q -
-          0.5 * q * q * (stride + dodge * 0.46) -
+          0.5 * q * q * (coatPull + dodge * 0.29) -
           0.033 * Math.sin(9 * u + 2 * q + t * 2) -
-          0.066 * Math.sin(7 * q - 5 * t) * q +
+          0.066 * Math.sin(7 * q - flutter) * q +
           0.06 * u * u * (1 - q) +
           (side ? -0.052 * q : 0);
         pos.setXYZ(
@@ -534,5 +615,11 @@ export function actor(
       geo.computeVertexNormals();
     }
   }
-  return { root, animate, palm: arms[0].palm };
+  return {
+    root,
+    animate,
+    reset,
+    feet: gait.feet,
+    palms: arms.map((a) => a.palm),
+  };
 }
