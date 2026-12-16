@@ -8,6 +8,10 @@ import {
 } from "react";
 import {
   ArrowLeft,
+  CloudLightning,
+  Eclipse,
+  Ghost,
+  Sparkles,
   AudioLines,
   VolumeX,
   Pause,
@@ -25,6 +29,32 @@ import {
 import { empty, prepare } from "./play";
 import s from "./night.module.css";
 
+import { bosses, schools, schoolKeys, gifts, type School } from "./ritual";
+const sigils = { volt: CloudLightning, ghost: Ghost, ash: Flame };
+function Seal({ kind }: { kind: School }) {
+  const Icon = sigils[kind];
+  return (
+    <div className={s.seal}>
+      <svg
+        viewBox="0 0 120 120"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth=".8"
+      >
+        <circle cx="60" cy="60" r="56" strokeDasharray="1 3" strokeWidth="2" />
+        <circle cx="60" cy="60" r="52" />
+        <circle cx="60" cy="60" r="30" />
+        {Array.from({ length: 8 }, (_, i) => (
+          <g key={i} transform={`rotate(${45 * i} 60 60)`}>
+            <path d="M60 8Q61 16 74 18L60 31 46 18Q59 16 60 8ZM60 13L64 20 60 25 56 20Z" />
+            <path d="M75 24L79 14 79 25Z" fill="currentColor" />
+          </g>
+        ))}
+      </svg>
+      <Icon strokeWidth={1.5} />
+    </div>
+  );
+}
 export default function Night() {
   const [v, show] = useState(empty),
     [full, setFull] = useState(false),
@@ -77,7 +107,11 @@ export default function Night() {
     obj.style.setProperty("--y", a.y * 30 + "%");
   }
   const active = v.mode === "fight" || v.mode === "explore",
-    win = v.mode === "win";
+    win = v.mode === "win",
+    choosing = v.mode === "choose",
+    picking = choosing || v.mode === "upgrade",
+    pact = v.mode === "offer",
+    fighting = v.mode === "fight";
   const hot = (
     k: string,
     cd: number,
@@ -88,11 +122,24 @@ export default function Night() {
   ) => (
     <button
       aria-label={k}
-      data-ready={(k === "dash" && v.counter) || (k === "attack" && v.exposed)}
+      data-ready={
+        (k === "dash" && v.counter) ||
+        (k === "attack" && v.exposed) ||
+        (k === "ult" && v.mana >= 100) ||
+        (k === "spell" && v.bound > 0 && !v.spell)
+      }
       className={s[k]}
       style={
         {
-          "--progress": (k === "attack" ? v.charge : cd / total) * 360 + "deg",
+          "--ink": schools[v.school].color,
+          "--progress":
+            (k === "ult"
+              ? v.mana / 100
+              : k === "attack"
+                ? v.charge
+                : cd / total) *
+              360 +
+            "deg",
         } as CSSProperties
       }
       onPointerDown={(e) => {
@@ -116,7 +163,13 @@ export default function Night() {
         }
       }}
     >
-      {cd > 0.1 && k !== "attack" ? <b>{cd.toFixed(1)}</b> : <Icon />}
+      {k === "ult" && v.mana < 100 ? (
+        <b>{v.ascend > 0 ? v.ascend.toFixed(1) : Math.floor(v.mana) + "%"}</b>
+      ) : cd > 0.1 && k !== "attack" ? (
+        <b>{cd.toFixed(1)}</b>
+      ) : (
+        <Icon />
+      )}
       <span>{k === "dash" && v.counter ? "دابا!" : label}</span>
       <kbd>{shortcut}</kbd>
     </button>
@@ -174,7 +227,7 @@ export default function Night() {
         <section className={s.title}>
           <small dir="ltr">DAR LGHOULA　 /　 3D</small>
           <h1>دار الغولة</h1>
-          <h2>الليلة اللّولة　·　باب دار جدّاتي</h2>
+          <h2>الليلة اللّولة　·　العهد المسكون</h2>
           <p>
             جدّاتك وصّاتك ما تحلّيش الباب…
             <br />
@@ -186,15 +239,105 @@ export default function Night() {
           <div className={s.tip}>دير السماعات وقلب التليفون بالعرض</div>
         </section>
       )}
+      {(picking || pact) && (
+        <section className={s.draft} key={v.mode + v.wave}>
+          <div className={s.ornament}>
+            {pact
+              ? "الغولة"
+              : choosing
+                ? "الليلة اللّولة"
+                : `ربحتي على ${bosses[v.wave].name} · رجعات ليك حتّى ٣٢ صحّة`}
+          </div>
+          <h2>
+            {pact
+              ? "العهد المسكون"
+              : choosing
+                ? "اختار السّحر ديالك"
+                : "زيد قوّة للسّحر ديالك"}
+          </h2>
+          {choosing ? (
+            <p>
+              {v.unlocked
+                ? "خاتم الدّار محلول · غتبدا بنصّ الخاتم عامر"
+                : "ثلاثة كيتسنّاوْك فوسط الدّار. شنو غتدّي معاك؟"}
+            </p>
+          ) : (
+            <p>« {v.subtitle} »</p>
+          )}
+          {picking ? (
+            <div className={s.cards}>
+              {schoolKeys.map((id, i) => {
+                const school = schools[id],
+                  card = choosing ? school : gifts[v.options[i]];
+                return (
+                  <button
+                    key={id}
+                    data-pick={i}
+                    aria-pressed={v.choice === "pick-" + i}
+                    style={
+                      {
+                        "--ink": school.color,
+                        "--delay": i * 0.075 + "s",
+                      } as CSSProperties
+                    }
+                    onClick={() => act("pick-" + i)}
+                  >
+                    <Seal kind={id} />
+                    <div>
+                      <strong>{card.name}</strong>
+                      <span>{card.desc}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={s.deal}>
+              <button
+                aria-pressed={v.choice === "accept"}
+                onClick={() => act("accept")}
+                data-oath="accept"
+              >
+                <Eclipse />
+                <strong>نقبل العهد</strong>
+                <span>
+                  كتضرب بالضّوبل والخاتم كيعمر. صحّتك والحدّ ديالها كيتقسمو على
+                  جوج.
+                </span>
+              </button>
+              <button
+                aria-pressed={v.choice === "refuse"}
+                onClick={() => act("refuse")}
+                data-oath="refuse"
+              >
+                <Sparkles />
+                <strong>ما نبيعش روحي</strong>
+                <span>كترجّع ٢٥ ديال الصحّة وكتبقى حرّ.</span>
+              </button>
+            </div>
+          )}
+          <div className={s.verse}>
+            {v.choice
+              ? "منين يسالي الكلام، غتكمل المواجهة…"
+              : pact
+                ? "الغولة ما كتنسا شكون عطاها الكلمة"
+                : choosing
+                  ? "كلّ سحر كيتبدّل بالخيوط ولا بالضربة المشحونة"
+                  : `دابا غتواجه ${bosses[v.wave + 1].name}`}
+          </div>
+        </section>
+      )}
       {active && (
         <>
           <div className={s.stats}>
             <div>
-              <strong>نورة</strong>
-              <span>{v.hp} / 100</span>
+              <strong>{v.contract ? "نورة · ملعونة" : "نورة"}</strong>
+              <span>
+                {v.hp} / {v.maxHp}
+              </span>
             </div>
             <i>
-              <em style={{ width: v.hp + "%" }} />
+              <em style={{ width: (100 * v.hp) / v.maxHp + "%" }} />
             </i>
             <i>
               <em style={{ width: v.stamina + "%" }} />
@@ -202,7 +345,10 @@ export default function Night() {
           </div>
           {v.mode === "fight" ? (
             <div className={s.boss}>
-              <b>مولات القناع</b>
+              <b>
+                {v.trial ? "الحاجز مسدود" : bosses[v.wave].name}{" "}
+                <small dir="ltr">{v.wave + 1} / 3</small>
+              </b>
               <i>
                 <em style={{ width: v.boss + "%" }} />
               </i>
@@ -220,18 +366,37 @@ export default function Night() {
               تبع الصوت حتّى توصل للباب <span>{v.meters} م</span>
             </div>
           )}
-          <div
-            className={s.message}
-            data-dialogue={v.mode === "explore" && !!v.subtitle}
-          >
+          {fighting && !v.paused && (
+            <>
+              <div className={s.streak} aria-label="combo">
+                {Array.from({ length: 5 }, (_, i) => (
+                  <i key={i} data-on={i < v.combo} />
+                ))}
+              </div>
+              <div className={s.boons}>
+                {v.ascend > 0 && <span>ليلة بلا قمر</span>}
+                {v.bound > 0 && <span>الخيوط</span>}
+                {v.fire > 0 && <span>فجّر الجمر</span>}
+                {v.echo > 0 && <span>خيالي</span>}
+              </div>
+            </>
+          )}
+          <div className={s.message} data-dialogue={!!v.subtitle}>
             {v.subtitle ? (
-              <p>« {v.subtitle} »</p>
+              <p>
+                {v.speaker && <strong>{v.speaker}　</strong>}« {v.subtitle} »
+              </p>
             ) : v.hint ? (
               <b>{v.hint}</b>
             ) : v.mode === "explore" ? (
               <span>حرّك صبعك باش تشوف　·　دفع العصا للآخر باش تجري</span>
             ) : null}
           </div>
+          {fighting && v.hint && v.subtitle && (
+            <div className={s.message}>
+              <b>{v.hint}</b>
+            </div>
+          )}
           {!v.paused && (
             <>
               <div
@@ -245,7 +410,21 @@ export default function Night() {
               >
                 <span />
               </div>
-              <div className={s.pad}>
+              <div
+                className={s.pad}
+                data-fight={fighting}
+                data-sealed={v.trial}
+              >
+                {fighting &&
+                  hot(
+                    "spell",
+                    v.spell,
+                    7,
+                    schools[v.school].short,
+                    sigils[v.school],
+                    "R",
+                  )}
+                {fighting && hot("ult", 0, 1, "الخاتم", Eclipse, "T")}
                 {hot("dash", v.roll, 1.08, "تفادى", Wind, "SPACE")}
                 {hot("skill", v.skill, 8, "خيوط", Orbit, "E")}
                 {hot(
@@ -273,19 +452,30 @@ export default function Night() {
                 ? "سالات الليلة اللّولة"
                 : "الغولة خدات سميتك"}
           </small>
-          <h2>
-            {v.paused ? "خود نَفَس" : win ? "تهرّس القناع" : "طفات الشمعة"}
-          </h2>
+          <h2>{v.paused ? "خود نَفَس" : win ? "تحلّ الباب" : "طفات الشمعة"}</h2>
           <p>
             {v.paused
               ? "بقا ضاغط باش تقوّي الضربة. تفادى فاللحظة اللّخرة، وضرب ملي يضوي القناع. إلا قربات ليك، شدّها بالخيوط."
               : win
-                ? "سمعتي صوت ختك من مورا الباب… «نورة، هادي ماشي جدّاتي!»"
+                ? "سكتات الغولة… ومن مورا الباب سمعتي ثلاث دقّات."
                 : "ملي تحمار الأرض، تسنّى حتّى تقرّب الدواير يتلاقاو وعاد تفادى. إلا بانت الخضرا، دخل ليها."}
           </p>
+          {!v.paused && <p>« {v.subtitle} »</p>}
+          {win && <strong>تحلّ خاتم الدّار! من دابا غتبدا بطاقة ٥٠٪</strong>}
+          {v.paused && fighting && (
+            <div className={s.loadout}>
+              <strong>
+                {schools[v.school].name}　·　
+                {v.gifts.map((g) => gifts[g].name).join(" · ") || "الخاتم"}
+              </strong>
+              <br />
+              {schools[v.school].desc} عمّر الخاتم بالضرب والتفادي باش تطلق ليلة
+              بلا قمر.
+            </div>
+          )}
           {v.paused && (
             <label className={s.mix}>
-              صوت الغولة{" "}
+              صوت الغولة · الزمجرة{" "}
               <input
                 dir="ltr"
                 type="range"

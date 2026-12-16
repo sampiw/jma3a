@@ -376,6 +376,58 @@ export function actor(
     o.frustumCulled = false;
     return { side, geo };
   });
+  const horns = group(head),
+    shoulders = group(spine);
+  if (spirit)
+    for (const s of [-1, 1]) {
+      line(horns, gold, 0.037, [
+        [s * 0.12, 0.1, 0],
+        [s * 0.35, 0.28, -0.09],
+        [s * 0.41, 0.53, -0.06],
+        [s * 0.3, 0.68, 0.09],
+      ]);
+      ball(shoulders, leather, s * 0.235, 0.474, 0, 0.18, 0.14, 0.188);
+      for (let i = 0; i < 3; i++)
+        cyl(
+          shoulders,
+          gold,
+          s * (0.19 + i * 0.074),
+          0.579,
+          0.035,
+          0.001,
+          0.041,
+          0.21 - i * 0.034,
+          5,
+        ).rotation.z = -s * (0.36 + i * 0.37);
+    }
+  batch(horns);
+  batch(shoulders);
+  function costume(stage: number) {
+    if (!spirit) return;
+    horns.visible = stage === 2;
+    shoulders.visible = stage === 0;
+    root.scale.set(
+      stage === 0 ? 1.94 : 1.47,
+      stage === 0 ? 1.31 : stage === 2 ? 1.68 : 1.47,
+      1.47,
+    );
+    cloth.color.setHex([0x476892, 0xffe2c8, 0xee305d][stage]);
+    capeMat.emissive.setHex([0x3059a4, 0xa14512, 0xd0153a][stage]);
+    gold.color.setHex([0x97bfd7, 0xffbf75, 0xbc6984][stage]);
+  }
+  function phantom() {
+    root.traverse((o) => {
+      if (o instanceof T.Mesh && o.material instanceof T.MeshStandardMaterial) {
+        const m = o.material;
+        m.color.setHex(0xad89d8);
+        m.emissive.setHex(0x4c2198);
+        m.emissiveIntensity = 0.45;
+        m.transparent = true;
+        m.opacity = 0.65;
+        m.side = T.FrontSide;
+      }
+    });
+  }
   const gait = new Stride();
   let trail = 0,
     chargeBlend = 0,
@@ -397,14 +449,19 @@ export function actor(
     combo = 1,
     dashAngle = 0,
     heavy = false,
+    ritual = 0,
+    wave = 0,
   ) {
     const {
       cycle,
       weight: stride,
       run,
     } = gait.advance(root.position, root.rotation.y, dt, roll);
-    const dir = combo === 2 ? 1 : -1,
-      dual = combo === 3 || heavy;
+    const dir = combo % 2 === 0 ? 1 : -1,
+      dual = combo === 5 || heavy;
+    const sweep =
+      !dual && (combo === 3 || combo === 4) ? Math.sin(pi * cast) : 0;
+    const rise = envelope(ritual, 0, 0.29, 0.56, 1);
     trail = T.MathUtils.damp(trail, clamp(turn, -1, 1), 8, dt);
     chargeBlend = T.MathUtils.damp(
       chargeBlend,
@@ -472,6 +529,17 @@ export function actor(
     head.rotation.y = -spine.rotation.y * 0.71 + trail * 0.19;
     head.rotation.z =
       -spine.rotation.z * 0.48 + 0.07 * Math.sin(t * 1.36) * (1 - stride);
+    if (!spirit) {
+      hips.position.y -= 0.07 * sweep;
+      spine.rotation.y += dir * sweep * (0.93 - 2.45 * cast);
+      spine.rotation.z += dir * sweep * 0.21;
+      spine.rotation.x -= rise * 0.46;
+      head.rotation.x -= rise * 0.31;
+      hips.position.y +=
+        0.55 * rise - 0.13 * envelope(ritual, 0, 0.07, 0.12, 0.25);
+      hips.rotation.y =
+        ritual > 0 ? tau * envelope(ritual, 0.12, 0.63, 1, 1.1) : 0;
+    }
     if (spirit) {
       head.rotation.z =
         0.17 * Math.cos(t * 1.22) +
@@ -479,7 +547,10 @@ export function actor(
       head.rotation.x = 0.16 + 0.17 * Math.cos(t * 1.1) - 0.28 * extend;
       spine.rotation.x = 0.19 - 0.2 * extend - 0.36 * hurt;
       spine.rotation.z = 0.072 * Math.sin(t * 1.4);
-      hips.position.y += 0.086;
+      hips.position.y += 0.086 + (wave === 2 ? 0.19 * extend : 0);
+      spine.rotation.y +=
+        wave === 0 ? -0.85 * extend : wave === 2 ? extend * 0.52 : 0;
+      if (wave === 0) spine.rotation.x += 0.28 * extend;
     }
     for (const { side, hip, knee, ankle } of legs) {
       const foot = gait.feet[side === 1 ? 1 : 0];
@@ -563,6 +634,13 @@ export function actor(
         arm.rotation.x = -0.63 + 0.42 * Math.sin(t * 2.25 + side);
         arm.rotation.z = -side * 0.34;
         palm.rotation.x = 0.78 + 0.5 * Math.sin(t * 3.4 + side);
+        if (wave === 0) upper.rotation.x -= extend * (side > 0 ? 1.18 : 0.32);
+        if (wave === 2) upper.rotation.z += side * extend * 0.85;
+      } else {
+        upper.rotation.z += side * (sweep * (lead ? 1 : 0.39) + rise * 1.79);
+        upper.rotation.x += rise * 0.46;
+        arm.rotation.x -= rise * 0.71;
+        if (combo === 5) upper.rotation.z += side * coil * 0.84;
       }
       aura.scale.setScalar(
         0.29 + active * 0.72 + charge * 0.65 + 0.028 * Math.sin(t * 15),
@@ -619,6 +697,8 @@ export function actor(
     root,
     animate,
     reset,
+    costume,
+    phantom,
     feet: gait.feet,
     palms: arms.map((a) => a.palm),
   };

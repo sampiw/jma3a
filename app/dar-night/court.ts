@@ -454,6 +454,8 @@ export function court(
     active: boolean,
     power: number,
     panic: number,
+    wave = 1,
+    tint = "#55e1ef",
   ) => {
     sky.position.copy(hero);
     motes.position.set(
@@ -483,6 +485,8 @@ export function court(
     lantern.color.setHex(panic > 0 ? 0xff3b19 : 0xff9c4c);
     accent.position.copy(hero).add(new V(0.75, 1.49, 0.62));
     accent.intensity = 1.72 + power * 12;
+    accent.color.set(tint);
+    haunt.color.setHex([0x7299ed, 0xff4617, 0xed1848][wave]);
     haunt.position.copy(enemy).y = 2;
     haunt.intensity = active ? 15 + Math.sin(t * 8) * 2 : 0;
     shade[0].position.copy(hero);

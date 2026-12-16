@@ -608,3 +608,330 @@
     justify-content: safe center;
   }
 }
+
+.draft {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  text-align: center;
+  gap: clamp(6px, 1.36vh, 18px);
+  padding: 14px max(14px, env(safe-area-inset-left));
+  overflow-y: auto;
+  touch-action: pan-y;
+  background:
+    radial-gradient(ellipse at 50% 36%, #08122282, #030611e8 74%),
+    linear-gradient(#04091595, transparent);
+  backdrop-filter: blur(4px);
+  text-shadow: 0 2px 10px black;
+}
+.draft h2 {
+  font-size: clamp(23px, 5vh, 50px);
+  line-height: 1.36;
+  font-weight: 850;
+}
+.ornament,
+.verse {
+  color: #eec591;
+  font-size: clamp(11px, 1.75vh, 17px);
+  font-weight: 700;
+}
+.ornament {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.ornament:before,
+.ornament:after {
+  content: "";
+  width: min(7vw, 85px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #d99c57);
+}
+.ornament:after {
+  transform: rotate(180deg);
+}
+.draft p,
+.loadout {
+  font-size: clamp(13px, 2.2vh, 20px);
+  color: #eee6d6;
+  max-width: 90%;
+  line-height: 1.65;
+}
+.cards,
+.deal {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(94%, 970px, 139vh);
+  gap: clamp(9px, 1.56vw, 26px);
+  margin: 1vh auto;
+}
+.cards button,
+.deal button {
+  padding: clamp(9px, 2vh, 25px) clamp(9px, 1.5vw, 20px);
+  border: 1px solid color-mix(in srgb, var(--ink) 63%, #281d2a);
+  border-radius: 58% 58% 9px 9px / 21% 21% 9px 9px;
+  background:
+    radial-gradient(
+      ellipse at 50% 32%,
+      color-mix(in srgb, var(--ink) 24%, transparent),
+      transparent 63%
+    ),
+    linear-gradient(135deg, #101725, #080a16 75%);
+  box-shadow:
+    inset 0 0 0 4px #060a0f,
+    inset 0 0 0 5px color-mix(in srgb, var(--ink) 39%, transparent),
+    0 8px 37px #0008;
+  flex-direction: column;
+  gap: clamp(3px, 1vh, 12px);
+  animation: arrive 0.43s var(--delay, 0s) ease-out backwards;
+}
+.cards button:hover,
+.deal button:hover {
+  filter: brightness(1.28);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.seal {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  width: clamp(60px, 16.3vh, 148px);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--ink) 55%, transparent));
+}
+.seal svg {
+  grid-area: 1/1;
+  width: 100%;
+  height: 100%;
+}
+.seal svg:first-child {
+  animation: wheel 42s linear infinite;
+}
+@keyframes wheel {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.seal svg + svg {
+  width: 31%;
+  height: 31%;
+}
+.cards strong,
+.deal strong {
+  color: var(--ink);
+  font-size: clamp(16px, 2.9vh, 26px);
+  font-weight: 800;
+  line-height: 1.6;
+}
+.cards span,
+.deal span {
+  display: block;
+  color: #f3eee4;
+  font-size: clamp(12px, 2vh, 17px);
+  line-height: 1.72;
+}
+.deal {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: 670px;
+}
+.deal button {
+  --ink: #95fce8;
+  border-radius: 13px;
+}
+.deal button:first-child {
+  --ink: #ff8695;
+}
+.deal svg {
+  color: var(--ink);
+  width: 40px;
+  height: 40px;
+}
+.deal button:disabled {
+  opacity: 0.7;
+}
+.message strong,
+.loadout strong {
+  color: var(--gold);
+}
+.loadout {
+  max-width: min(600px, 90vw);
+  font-size: clamp(12px, 1.9vh, 16px);
+}
+.pad[data-fight="true"] {
+  width: calc(3.55 * var(--u));
+  height: calc(2.72 * var(--u));
+}
+.pad[data-fight="true"] .skill {
+  right: 0;
+  top: 9%;
+}
+.pad[data-fight="true"] .dash {
+  left: 29%;
+  bottom: 0;
+}
+.pad .spell {
+  right: 33%;
+  top: 0;
+  color: var(--ink);
+  background: conic-gradient(#090a16e0 var(--progress), #10152dd9 0);
+}
+.pad .ult {
+  left: 0;
+  top: 26%;
+  color: var(--gold);
+  background:
+    radial-gradient(closest-side, #251322 85%, transparent 87%),
+    conic-gradient(#ffd280 var(--progress), #150d0caa 0);
+}
+.pad .ult[data-ready="true"],
+.pad .spell[data-ready="true"] {
+  box-shadow:
+    inset 0 0 19px currentColor,
+    0 0 19px color-mix(in srgb, currentColor 70%, transparent);
+}
+.pad .ult[data-ready="true"] {
+  background: #962b25;
+}
+.streak,
+.boons {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  gap: 6px;
+}
+.streak {
+  right: max(4%, env(safe-area-inset-right));
+  top: max(10.3vh, 67px);
+}
+.streak i {
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: #100e16af;
+  border: 1px solid #f3d69994;
+}
+.streak i[data-on="true"] {
+  background: #ffdf94;
+  box-shadow: 0 0 9px #ffc04d;
+}
+.boons {
+  top: max(15vh, 60px);
+  left: max(3%, env(safe-area-inset-left));
+  flex-direction: column;
+  align-items: flex-end;
+}
+.boons span {
+  padding: 1px 7px;
+  background: #030714b8;
+  color: #a9ffda;
+  font-weight: 700;
+  font-size: clamp(11px, 1.9vh, 16px);
+  border-left: 2px solid;
+}
+.boss small {
+  letter-spacing: 0;
+  font-size: 10px;
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .draft {
+    gap: 4px;
+    padding-block: 9px;
+  }
+  .cards {
+    width: min(93%, 177vh);
+  }
+  .draft h2 {
+    font-size: clamp(20px, 6vh, 30px);
+  }
+  .message:not([data-dialogue="true"]) {
+    left: 44%;
+    width: 34%;
+  }
+  .overlay {
+    justify-content: safe center;
+  }
+  .overlay h2 {
+    font-size: 25px;
+  }
+  .overlay .start {
+    min-height: 36px;
+  }
+}
+@media (orientation: portrait) {
+  .draft {
+    padding-top: 54px;
+    gap: 8px;
+  }
+  .draft h2 {
+    font-size: 26px;
+  }
+  .draft p,
+  .cards span,
+  .deal span {
+    font-size: 14px;
+  }
+  .cards,
+  .deal {
+    width: min(100%, 476px);
+    grid-template-columns: 1fr;
+  }
+  .cards button {
+    flex-direction: row;
+    border-radius: 7px;
+    padding: 14px 16px;
+    gap: 14px;
+    text-align: right;
+  }
+  .cards strong {
+    font-size: 18px;
+  }
+  .seal {
+    width: 21%;
+    flex-shrink: 0;
+  }
+  .message[data-dialogue="true"] {
+    top: 21%;
+    bottom: auto;
+    font-size: 13px;
+  }
+  .message:not([data-dialogue="true"]) {
+    bottom: max(30%, 212px);
+  }
+  .boons {
+    top: 31%;
+    left: 12px;
+  }
+  .pad[data-fight="true"] {
+    --u: clamp(49px, 14.7vw, 70px);
+  }
+  .streak {
+    top: max(9%, 69px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seal svg:first-child,
+  .cards button,
+  .deal button {
+    animation: none;
+  }
+}
+.draft button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 30px color-mix(in srgb, var(--ink) 25%, transparent),
+    0 0 21px color-mix(in srgb, var(--ink) 34%, transparent);
+  border-color: #ffefb5;
+  filter: brightness(1.33);
+}
+.pad[data-sealed="true"] button:not(.dash) {
+  opacity: 0.52;
+}
+.pad[data-sealed="true"] .dash {
+  color: var(--gold);
+}

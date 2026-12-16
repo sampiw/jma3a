@@ -13,17 +13,38 @@ import {
   flare,
   group,
 } from "./art";
-const FULL = 2600;
+import { sorcery } from "./sorcery";
+import { words, lengths, type Line } from "./lines";
+import {
+  bosses,
+  damageFor,
+  newRun,
+  draw,
+  schools,
+  schoolKeys,
+  resolveHit,
+  contract,
+} from "./ritual";
 export type Mode =
   | "loading"
   | "title"
   | "explore"
   | "fight"
+  | "choose"
+  | "offer"
+  | "upgrade"
   | "win"
   | "loss"
   | "error";
 export const empty = {
   mode: "loading" as Mode,
+  ...newRun(),
+  remembered: false,
+  unlocked: false,
+  speaker: "",
+  pactWait: 0,
+  choice: "",
+  trial: false,
   hp: 100,
   stamina: 100,
   boss: 100,
@@ -268,7 +289,7 @@ function effects(scene: T.Scene, glow: T.Texture) {
       } else o.run(o.age / o.max);
     }
   }
-  return { burst, beam, impact, ripple, clear, update };
+  return { anim, burst, beam, impact, ripple, clear, update };
 }
 export async function prepare(
   canvas: HTMLCanvasElement,
@@ -299,8 +320,12 @@ export async function prepare(
   const env = court(scene, atlas, wardrobe, glow),
     hero = actor(scene, wardrobe, glow),
     enemy = actor(scene, wardrobe, glow, true);
+  const shadow = actor(scene, wardrobe, glow);
+  shadow.phantom();
+  shadow.root.visible = false;
   const fx = effects(scene, glow),
     audio = sound();
+  const magic = sorcery(scene, hero.root, enemy.root, glow, fx.anim);
   let monsterLevel = 35;
   try {
     const saved = localStorage.getItem("night.spirit");
@@ -405,7 +430,7 @@ export async function prepare(
   let hud = { ...empty },
     time = 0,
     elapsed = 0,
-    hp = FULL,
+    hp = bosses[0].life,
     last = 0,
     lastReport = 0,
     frame = 0,
@@ -461,8 +486,57 @@ export async function prepare(
         lands: boolean;
         damage: number;
         big: boolean;
+        charged: boolean;
+        finish: boolean;
       }
     | undefined;
+  let echoCast = 0,
+    cinematic = 0,
+    slowTime = 0,
+    fireTick = 0,
+    burstTime = 0,
+    echoFade = 0,
+    shout = false,
+    lastVoice = -15;
+  let trial = 0,
+    reply: Line | undefined;
+  let pending: {
+    delay: number;
+    kind: "volt" | "copy" | "storm";
+    damage: number;
+    big: boolean;
+  }[] = [];
+  function say(k: Line, force = false) {
+    if (!force && (subTime > 0 || elapsed - lastVoice < 3.45)) {
+      reply = k;
+      return;
+    }
+    reply = undefined;
+    lastVoice = elapsed;
+    audio.cue(`r-${k}`);
+    hud.speaker = [
+      "bargain",
+      "accept",
+      "refuse",
+      "defeat",
+      "debt",
+      "sealed",
+    ].includes(k)
+      ? "الغولة"
+      : bosses[hud.wave].name;
+    hud.subtitle = words[k];
+    subTime = lengths[k];
+    if (hud.mode === "offer" || hud.mode === "upgrade")
+      hud.pactWait = lengths[k] - 0.18;
+  }
+  function remember(key: string, write = false) {
+    try {
+      if (write) localStorage.setItem("night." + key, "1");
+      return localStorage.getItem("night." + key) === "1";
+    } catch {
+      return write;
+    }
+  }
   function reportNow() {
     report({ ...hud });
   }
@@ -471,6 +545,7 @@ export async function prepare(
     hintTime = seconds;
   }
   function subtitle(txt: string, n: number, sec: number) {
+    hud.speaker = "";
     audio.say(n);
     hud.subtitle = txt;
     subTime = sec;
@@ -484,9 +559,22 @@ export async function prepare(
     hud.charge = 0;
   }
   function reset(title = false) {
+    trial = 0;
     const muted = hud.muted;
-    hud = { ...empty, muted, mode: title ? "title" : "explore" };
-    hp = FULL;
+    hud = {
+      ...empty,
+      ...newRun(),
+      remembered: remember("promise"),
+      unlocked: remember("seal"),
+      muted,
+      mode: title ? "title" : "choose",
+    };
+    hp = bosses[0].life;
+    pending = [];
+    cinematic = slowTime = echoCast = burstTime = echoFade = 0;
+    lastVoice = -15;
+    shadow.reset();
+    shadow.root.visible = false;
     foe.set(0, 0, -6.1);
     you.set(-0.92, 0, 7.6);
     hero.root.rotation.y = pi;
@@ -538,7 +626,7 @@ export async function prepare(
     audio.reset();
     if (!title) {
       audio.start();
-      subtitle("نورة… واخّا سمعتي صوتي، إيّاك تحلّي الباب.", 1, 4.73);
+      audio.cue("r-pact", 0.6);
     }
     reportNow();
   }
@@ -553,61 +641,276 @@ export async function prepare(
   function playing() {
     return hud.mode === "explore" || hud.mode === "fight";
   }
+  function clearCombat() {
+    clearInput();
+    pending = [];
+    flight = undefined;
+    queued = false;
+    windup = 0;
+    rolling = casting = warningLeft = hitWindow = stun = 0;
+    trial = 0;
+    hud.trial = false;
+    hud.charge =
+      hud.cast =
+      hud.roll =
+      hud.hurt =
+      hud.bound =
+      hud.echo =
+      hud.fire =
+      hud.ascend =
+        0;
+    hud.hint = "";
+    hud.locked = false;
+    hud.hot = hud.exposed = hud.counter = false;
+    danger.visible = sanctuary.visible = false;
+    cinematic = slowTime = burstTime = echoCast = echoFade = 0;
+    velocity.setScalar(0);
+    throwback.setScalar(0);
+    recoil.setScalar(0);
+  }
   function end(win: boolean) {
     audio.fight(false);
-    hud.mode = win ? "win" : "loss";
-    hud.locked = false;
-    clearInput();
-    danger.visible = false;
-    hud.subtitle = "";
-    hud.hint = "";
-    flight = undefined;
-    windup = 0;
-    queued = false;
+    clearCombat();
     if (win) {
       audio.cue("after", 1, 0.83);
+      audio.cue("r-crumble", 0.88);
       fx.burst(foe, 4);
+      magic.bloom(foe, "#fff8b0", 1.4);
       enemy.root.visible = false;
       audio.tone(110, 440, 3, 0.21);
+      if (hud.wave < 2) {
+        hud.mode = "upgrade";
+        hud.options = draw(hud.gifts);
+        say(hud.wave === 0 ? "fallen" : "crack", true);
+      } else {
+        hud.mode = "win";
+        hud.unlocked = remember("seal", true);
+        say("sealed", true);
+        audio.cue("r-knock", 0.72, 1, 3.55);
+      }
     } else {
+      hud.mode = "loss";
       audio.tone(149, 21, 2.4, 0.34);
-      audio.say(3);
+      say("defeat", true);
     }
     reportNow();
   }
   function wake() {
+    clearCombat();
     audio.fight(true);
     hud.mode = "fight";
     hud.locked = true;
-    hud.subtitle = "";
+    hp = bosses[hud.wave].life;
+    hud.boss = 100;
+    hud.stamina = 100;
+    hud.skill = hud.spell = 0;
+    hud.combo = chain = chainTime = 0;
+    shout = second = curse = false;
+    attackIndex = 0;
+    enemy.costume(hud.wave);
     enemy.root.visible = true;
     reveal = 1.1;
     pitch = 0.02;
-    foe.set(you.x > 0 ? -1.65 : 1.65, 0, -4.8);
-    enemyWait = 2.2;
-    panic = 0.95;
-    warningLeft = 0;
-    audio.say(3);
+    if (!hud.wave) {
+      foe.set(you.x > 0 ? -1.65 : 1.65, 0, -4.8);
+    } else {
+      you.set(-0.9, 0, 4.9);
+      foe.set(1.15, 0, -3.2);
+      yaw = 0;
+      hero.root.rotation.y = pi;
+      hero.reset();
+      hud.hp = Math.min(hud.maxHp, hud.hp + 32);
+      hud.mana = Math.min(100, hud.mana + 22);
+    }
+    enemyWait = 2.55;
+    panic = 0.94;
     fx.burst(foe, 3, true);
-    note("بعد من الحمرة، وضرب ملي يضوي القناع", 3.6);
+    say(
+      hud.wave === 0
+        ? "guard"
+        : hud.wave === 1
+          ? "mask"
+          : hud.remembered
+            ? "debt"
+            : "witch",
+      true,
+    );
+    note(
+      hud.wave === 0
+        ? "تفادى فالوقت باش تردّ الضربة"
+        : hud.wave === 1
+          ? "ردّ بالك من الدّائرة الخضرا"
+          : "الضربة اللّولة كتخلّي وراها ضربة ثانية",
+      4,
+    );
+    reportNow();
   }
-  function hit(damage: number) {
+  function hit(damage: number, magicHit = false) {
+    if (hud.mode !== "fight") return;
+    if (trial > 0) return;
     const open = hitWindow > 0 || stun > 0;
-    hp -= open ? damage : Math.round(damage * 0.18);
-    hud.boss = Math.max(0, (100 * hp) / FULL);
+    const total = bosses[hud.wave].life;
+    hp -= damageFor(hud, damage, open, magicHit);
+    if (hud.wave === 2 && !hud.asked) hp = Math.max(hp, total * 0.54);
+    hud.boss = Math.max(0, (100 * hp) / total);
     enemyHurt = open ? 0.88 : 0.24;
-    audio.tone(open ? 192 : 560, open ? 46 : 333, 0.31, 0.16);
-    if (hp <= 0) end(true);
-    else if (hp <= FULL * 0.5 && !second) {
+    if (!magicHit) audio.tone(open ? 192 : 560, open ? 46 : 333, 0.31, 0.16);
+    if (hp <= 0) {
+      end(true);
+      return;
+    }
+    if (hud.wave === 2 && !hud.asked && hp <= total * 0.54) {
+      clearCombat();
+      hud.mode = "offer";
+      audio.fight(false);
+      audio.cue("r-pact");
+      say("bargain", true);
+      reportNow();
+      return;
+    }
+    if (hp <= total * 0.5 && !second) {
       second = true;
       attackIndex = 2;
-      warningLeft = stun = hitWindow = 0;
-      enemyWait = 1.4;
-      audio.say(3);
+      warningLeft = 0;
+      curse = false;
+      if (!hud.wave) say("fury");
+      else if (hud.wave === 2) say("last");
       panic = 1;
       fx.burst(foe, 5, true);
       hud.stamina = 100;
-      note("ردّ بالك… تبدّلات الضربة", 1.4);
+      trial = hud.wave === 2 ? 2 : 1;
+      hud.trial = true;
+      throwback.setScalar(0);
+      stun = hitWindow = 0;
+      enemyWait = 0.26 + cinematic;
+      pending = [];
+      attackIndex = hud.wave === 1 ? 2 : 0;
+      note(
+        hud.wave === 1
+          ? "دخل للدّائرة الخضرا!"
+          : "ردّ بالك! تفادى باش تكسّر الحاجز",
+        1.55,
+      );
+    }
+  }
+  function spark(damage: number) {
+    magic.bolt(foe);
+    audio.cue("r-volt", 0.72, 0.91 + Math.random() * 0.17);
+    kick = 0.55;
+    hit(damage, true);
+  }
+  function burn() {
+    hud.fire = 5;
+    fireTick = 0.64;
+    magic.bloom(foe, schools.ash.color);
+    audio.cue("r-ash", 0.82);
+  }
+  function summon(span: number) {
+    hud.echo = Math.min(10, hud.echo + span);
+    audio.cue("r-ghost", 0.87);
+    magic.bloom(you, schools.ghost.color);
+  }
+  function spell() {
+    if (
+      hud.mode !== "fight" ||
+      trial ||
+      hud.spell > 0 ||
+      rolling ||
+      cinematic > 0
+    )
+      return;
+    hud.spell = 7;
+    casting = castSpan = 0.66;
+    style = 5;
+    power = 1;
+    heavy = true;
+    windup = 0;
+    queued = false;
+    magic.arc(you.clone().setY(1), schools[hud.school].color, 2, 0.39);
+    if (hud.school === "volt") {
+      const triple = hud.bound > 0;
+      if (triple) note("شبكة الرعد × ٣");
+      for (let i = 0; i < (triple ? 3 : 1); i++)
+        pending.push({
+          delay: 0.21 + i * 0.25,
+          kind: "volt",
+          damage: triple ? 157 : 245,
+          big: true,
+        });
+    } else if (hud.school === "ash") {
+      burn();
+      note("شحن الضربة وفجّر الجمر");
+    } else {
+      summon(6);
+      note("خيالك معاك! ضرب دابا");
+    }
+  }
+  function ascend() {
+    if (
+      hud.mode !== "fight" ||
+      trial ||
+      hud.mana < 100 ||
+      hud.ascend > 0 ||
+      rolling
+    )
+      return;
+    hud.mana = 0;
+    hud.ascend = 6;
+    cinematic = 1.18;
+    slowTime = 0.27;
+    clearInput();
+    windup = casting = 0;
+    queued = false;
+    hud.stamina = 100;
+    warningLeft = 0;
+    curse = false;
+    enemyWait = 2.4;
+    stun = hitWindow = 2.16;
+    audio.cue("r-crown");
+    magic.bloom(you, schools[hud.school].color, 1.37);
+    for (let i = 0; i < 3; i++)
+      pending.push({
+        delay: 0.5 + i * 0.26,
+        kind: "storm",
+        damage: 123,
+        big: true,
+      });
+    note("ليلة بلا قمر! خيالك والرعد معاك", 3);
+    if (hud.wave === 2) say("eclipse");
+  }
+  function powerUp(amount: number) {
+    if (!hud.ascend) hud.mana = Math.min(100, hud.mana + amount);
+  }
+  function extra(dt: number) {
+    cinematic = Math.max(0, cinematic - dt);
+    echoFade = Math.max(0, echoFade - dt);
+    echoCast = Math.max(0, echoCast - dt);
+    for (const key of ["fire", "bound", "spell", "echo", "ascend"] as const)
+      if (!trial || key === "spell") hud[key] = Math.max(0, hud[key] - dt);
+    if (hud.fire > 0 && !trial && (fireTick -= dt) <= 0) {
+      fireTick += 0.64;
+      hit(44, true);
+      if (hud.mode !== "fight") return;
+    }
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const p = pending[i];
+      if (!p || trial) return;
+      if ((p.delay -= dt) > 0) continue;
+      pending.splice(i, 1);
+      if (p.kind === "copy") {
+        const to = foe.clone().setY(1.61);
+        fx.beam(shadow.palms[0].getWorldPosition(new V()), to, p.big, 0.055);
+        magic.arc(to, schools.ghost.color, 1.15, -0.65);
+        audio.cue("swish", 0.92, 0.74);
+        const combo = resolveHit(hud, p.big, false, false, true);
+        if (combo.lightning)
+          pending.push({ delay: 0.13, kind: "volt", damage: 102, big: true });
+        hit(p.damage, true);
+      } else {
+        if (p.kind === "storm") fx.burst(foe, 2.7);
+        spark(p.damage);
+      }
+      if (hud.mode !== "fight") return;
     }
   }
   function castSpell(charged: boolean) {
@@ -618,15 +921,17 @@ export async function prepare(
     }
     heavy = charged;
     if (heavy) hud.stamina -= 19;
-    chain = chainTime > 0 ? (chain % 3) + 1 : 1;
+    chain = chainTime > 0 ? (chain % 5) + 1 : 1;
     chainTime = 1.32;
-    style = heavy ? 3 : chain;
+    style = heavy ? 5 : chain;
+    hud.combo = charged ? 0 : chain;
+    if (heavy) chain = 0;
     aim.copy(
       hud.locked ? foe.clone().sub(you).setY(0).normalize() : dir(yaw + pi),
     );
-    casting = castSpan = heavy ? 0.54 : style === 3 ? 0.46 : 0.365;
+    casting = castSpan = heavy ? 0.54 : style === 5 ? 0.46 : 0.365;
     windup = castSpan * 0.265;
-    hud.cast = heavy ? 0.66 : style === 3 ? 0.445 : 0.365;
+    hud.cast = heavy ? 0.66 : style === 5 ? 0.445 : 0.365;
     power = heavy ? 1 : 0.54;
   }
   function attack() {
@@ -647,11 +952,19 @@ export async function prepare(
       distance = rel.length();
     const lands =
       hud.mode === "fight" && distance <= 16 && rel.normalize().dot(aim) > 0.86;
-    const palm = hero.palms[style === 2 ? 1 : 0];
+    const palm = hero.palms[style % 2 === 0 ? 1 : 0];
     const from = palm.getWorldPosition(new V()).addScaledVector(aim, 0.13);
     const to = lands ? foe.clone() : you.clone().addScaledVector(aim, 11);
     to.y += lands ? 1.74 : 1.16;
-    const big = heavy || style === 3;
+    const big = heavy || style === 5;
+    if (style >= 3)
+      magic.arc(
+        from,
+        schools[hud.school].color,
+        big ? 1.26 : 0.84,
+        style === 4 ? 0.77 : -0.59,
+        0.39,
+      );
     const travel = 0.06 + Math.min(distance, 13) * 0.008;
     fx.beam(from, to, big, travel);
     if (big) fx.beam(hero.palms[1].getWorldPosition(new V()), to, true, travel);
@@ -660,10 +973,12 @@ export async function prepare(
       aim: aim.clone(),
       left: travel,
       lands,
-      damage: heavy ? 175 : style === 3 ? 119 : 68,
+      damage: heavy ? 187 : style === 5 ? 196 : 64 + style * 6,
+      charged: heavy,
+      finish: !heavy && style === 5,
       big,
     };
-    recoil.addScaledVector(aim, heavy ? -2.1 : style === 3 ? -1.12 : -0.38);
+    recoil.addScaledVector(aim, heavy ? -2.1 : style === 5 ? -1.12 : -0.38);
     audio.cue("swish", big ? 1 : 0.72, big ? 0.78 : 1.02 + 0.038 * style);
   }
   function land(p: NonNullable<typeof flight>) {
@@ -683,11 +998,111 @@ export async function prepare(
     kick = strength;
     fx.impact(p.to, p.aim, p.big, !open);
     if (open && p.big) fx.burst(foe, 1.59);
-    audio.cue("slam", open ? (p.big ? 1 : 0.74) : 0.38, p.big ? 0.83 : 1.09);
-    if (p.big || !open) audio.cue("after", open ? 0.81 : 0.4, 1.14, 0.034);
-    hit(p.damage);
+    if (!open) audio.cue("r-shell", 1, 0.84 + Math.random() * 0.25);
+    else if (p.big) {
+      audio.cue("slam", 0.79, 0.83);
+      audio.cue("r-cut", 0.84, 0.82);
+    } else
+      audio.cue(
+        chain % 2 === 0 ? "r-pulse" : "r-cut",
+        0.86,
+        0.92 + Math.random() * 0.22,
+      );
+    if (p.big && open) audio.cue("after", 0.55, 1.14, 0.034);
+    if (trial) {
+      note(curse ? "دخل للدّائرة الخضرا!" : "الحاجز مسدود… تفادى!", 0.65);
+      return;
+    }
+    powerUp(p.big ? 8 : 4);
+    const combo = resolveHit(hud, p.big, p.charged, p.finish, false);
+    if (combo.echo) {
+      if (combo.doubleEcho)
+        pending.push({
+          delay: 0.44,
+          kind: "copy",
+          damage: p.damage * 0.71,
+          big: true,
+        });
+      echoFade = 0.84;
+      echoCast = 0.48;
+      pending.push({
+        delay: 0.22,
+        kind: "copy",
+        damage: p.damage * (hud.bound > 0 ? 1 : 0.71),
+        big: p.big,
+      });
+    }
+    if (combo.lightning)
+      pending.push({ delay: 0.12, kind: "volt", damage: 102, big: true });
+    if (combo.ignite) burn();
+    if (combo.heal) hud.hp = Math.min(hud.maxHp, hud.hp + combo.heal);
+    if (combo.explode) {
+      if (hud.gifts.includes("coal")) hud.spell = 0;
+      hud.fire = 0;
+      magic.bloom(foe, schools.ash.color, 1.5);
+      fx.burst(foe, 3.1);
+      audio.cue("r-ash", 1, 0.72);
+      kick = 1;
+      hitWindow = Math.max(hitWindow, 1);
+      note("تفجيرة الجمر! القناع محلول");
+    }
+    hit(p.damage + (combo.explode ? 300 : 0));
   }
   function action(k: string) {
+    if (
+      hud.pactWait > 0 &&
+      ((hud.mode === "upgrade" && k.startsWith("pick-")) ||
+        (hud.mode === "offer" && (k === "accept" || k === "refuse")))
+    ) {
+      hud.choice = k;
+      reportNow();
+      return;
+    }
+    if (
+      k.startsWith("pick-") &&
+      (hud.mode === "choose" || hud.mode === "upgrade")
+    ) {
+      const i = Number(k.slice(5));
+      if (!Number.isInteger(i) || i < 0 || i > 2) return;
+      audio.start();
+      audio.cancelSpeech();
+      if (hud.mode === "choose") {
+        hud.school = schoolKeys[i];
+        hud.mode = "explore";
+        hud.mana = hud.unlocked ? 50 : 25;
+        subtitle("نورة… واخّا سمعتي صوتي، إيّاك تحلّي الباب.", 1, 4.73);
+        reportNow();
+      } else {
+        hud.gifts = [...hud.gifts, hud.options[i]];
+        hud.wave++;
+        wake();
+      }
+      return;
+    }
+    if (
+      hud.mode === "offer" &&
+      (k === "accept" || k === "refuse") &&
+      hud.pactWait <= 0
+    ) {
+      const accept = k === "accept";
+      audio.start();
+      hud.hp = contract(hud, hud.hp, accept);
+      hud.mode = "fight";
+      hud.locked = true;
+      hud.stamina = 100;
+      hud.spell = hud.skill = 0;
+      audio.fight(true);
+      enemyWait = 2.4;
+      hitWindow = 1.5;
+      if (accept) {
+        remember("promise", true);
+        magic.bloom(you, "#ff396f");
+        audio.cue("r-ghost");
+      }
+      say(accept ? "accept" : "refuse", true);
+      reportNow();
+      return;
+    }
     if (k === "begin") {
       reset();
       return;
@@ -702,7 +1117,19 @@ export async function prepare(
       pause();
       return;
     }
-    if (!playing() || hud.paused) return;
+    if (!playing() || hud.paused || cinematic > 0) return;
+    if (trial && (k === "ult" || k === "skill" || k === "spell")) {
+      note(curse ? "دخل فالدّائرة الخضرا!" : "تفادى باش تكسّر الحاجز!", 0.78);
+      return;
+    }
+    if (k === "spell") {
+      spell();
+      return;
+    }
+    if (k === "ult") {
+      ascend();
+      return;
+    }
     if (k === "release") {
       attack();
       return;
@@ -740,21 +1167,39 @@ export async function prepare(
         warningLeft < 0.235 &&
         you.distanceTo(target) < range
       ) {
+        trial = 0;
+        hud.trial = false;
         stun = 2.25;
         hitWindow = 2.7;
         warningLeft = 0;
         enemyWait = 2.8;
         hud.skill = 0;
+        slowTime = 0.34;
+        powerUp(hud.gifts.includes("bolt") ? 37 : 22);
+        if (hud.gifts.includes("bolt"))
+          pending.push({ delay: 0.21, kind: "volt", damage: 184, big: true });
+        if (hud.wave === 0 && !shout && subTime <= 0) {
+          say("dodge", true);
+          shout = true;
+        }
         note("تفاديتيها فالوقت! ضرب دابا");
         audio.cue("counter", 0.92);
       }
+    }
+    if (
+      k === "skill" &&
+      hud.mode === "fight" &&
+      (foe.distanceTo(you) >= 6.2 || curse)
+    ) {
+      note(curse ? "دخل فالدّائرة الخضرا!" : "قرّب ليها باش تشدّها بالخيوط");
+      return;
     }
     if (k === "skill" && !hud.skill && !rolling && hud.stamina >= 18) {
       hud.stamina -= 18;
       hud.skill = 8;
       power = 1;
       casting = castSpan = 0.52;
-      style = 3;
+      style = 5;
       windup = 0;
       queued = false;
       heavy = true;
@@ -766,7 +1211,15 @@ export async function prepare(
         stun = 1.7;
         enemyWait = 2.12;
         hitWindow = 2.2;
+        hud.bound = 3.45;
+        powerUp(12);
+        if (hud.gifts.includes("twin")) summon(4);
+        if (hud.wave === 1 && !shout && subTime <= 0) {
+          say("bind", true);
+          shout = true;
+        }
         hit(103);
+        if (!playing()) return;
         fx.impact(foe.clone().setY(1.43), dir(yaw + pi), true, false);
         kick = 0.5;
         if (hitWindow > 0) note("شدّيتيها بالخيوط! ضرب دابا");
@@ -782,13 +1235,22 @@ export async function prepare(
   }
   function step(dt: number) {
     elapsed += dt;
+    if (hud.mode === "fight") {
+      extra(dt);
+      if (!playing()) return;
+    }
     for (const key of ["skill", "cast", "roll", "hurt"] as const)
       hud[key] = Math.max(0, hud[key] - dt);
-    if ((subTime -= dt) < 0) hud.subtitle = "";
+    if ((subTime -= dt) < 0) {
+      hud.subtitle = "";
+      if (reply && hud.mode === "fight" && elapsed - lastVoice >= 3.45)
+        say(reply);
+    }
     if ((hintTime -= dt) < 0) hud.hint = "";
     rolling = Math.max(0, rolling - dt);
     casting = Math.max(0, casting - dt);
     chainTime -= dt;
+    if (chainTime <= 0) hud.combo = 0;
     if (queued) {
       bufferTime -= dt;
       if (bufferTime <= 0) queued = false;
@@ -818,7 +1280,8 @@ export async function prepare(
     const strength = Math.min(1, Math.hypot(x, y));
     const running =
       keys.has("ShiftLeft") || Math.hypot(stick.x, stick.y) > 0.89;
-    const speed = (held ? 2.4 : running ? 6.1 : 3.62) * strength;
+    const speed =
+      cinematic > 0 ? 0 : (held ? 2.4 : running ? 6.1 : 3.62) * strength;
     const wish = dir(yaw)
       .multiplyScalar(y)
       .addScaledVector(dir(yaw + pi / 2), x)
@@ -902,7 +1365,10 @@ export async function prepare(
             ? you.distanceTo(target) > 3.4
             : you.distanceTo(target) < range && rolling <= 0
         ) {
-          hud.hp = Math.max(0, hud.hp - (rage ? 44 : 34));
+          hud.hp = Math.max(
+            0,
+            hud.hp - (bosses[hud.wave].damage + (rage ? 5 : 0)),
+          );
           hud.hurt = 0.52;
           recoil.copy(you).sub(source).setY(0);
           if (recoil.lengthSq() < 0.01) recoil.copy(dir(yaw));
@@ -918,12 +1384,32 @@ export async function prepare(
             true,
           );
           panic = 0.91;
-          if (hud.hp <= 0) end(false);
+          if (hud.hp <= 0) {
+            end(false);
+            return;
+          }
         }
         hitWindow = curse ? 1.78 : rage ? 1.05 : 1.43;
+        if (trial) {
+          trial--;
+          hud.trial = trial > 0;
+          if (!trial) {
+            hitWindow = 2.1;
+            hud.skill = 0;
+          }
+        }
+        if (hud.wave === 2 && attackIndex % 3 === 1) {
+          hitWindow = 0.34;
+          magic.arc(target.clone().setY(0.5), "#ff4931", range, 0.1);
+          note("ردّ بالك! كاينة ضربة ثانية", 1.4);
+        }
         enemyWait = hitWindow + 0.28;
         curse = false;
-        if (hud.mode === "fight") note("القناع ضوا! ضرب دابا", hitWindow);
+        if (hud.mode === "fight" && hitWindow > 0.4)
+          note(
+            hud.wave === 0 ? "الحارس عيا! ضرب دابا" : "القناع ضوا! ضرب دابا",
+            hitWindow,
+          );
       }
     } else if (enemyWait <= 0) {
       attackIndex++;
@@ -931,8 +1417,10 @@ export async function prepare(
       source.copy(foe);
       target.copy(you);
       range = crush ? 4.15 : rage ? 2.55 : 2.12;
-      warningLeft = teleTime = crush ? 1.07 : rage ? 0.68 : 0.94;
-      curse = crush && rage;
+      warningLeft = teleTime = crush
+        ? 1.07
+        : bosses[hud.wave].tempo * (rage ? 0.83 : 1);
+      curse = crush && (hud.wave === 2 || (hud.wave === 1 && rage));
       if (curse) {
         target.copy(foe);
         target.y = 0;
@@ -945,7 +1433,7 @@ export async function prepare(
       danger.scale.setScalar(range);
       audio.tone(84, 226, teleTime, 0.083, 0, "triangle");
       if (crush) audio.say(3);
-    } else if (stun <= 0 && d > 2.55)
+    } else if (!trial && stun <= 0 && d > 2.55)
       foe.addScaledVector(v, dt * (rage ? 3.42 : 2.23));
     const near = foe.distanceTo(you);
     if (near < 1.65 && rolling <= 0) {
@@ -965,12 +1453,12 @@ export async function prepare(
     const a = title ? 0.088 * Math.sin(time * 0.23) - 0.018 : yaw;
     const back = dir(a),
       side = dir(a + pi / 2);
-    const follow = hud.locked ? 3.84 : tall ? 3.28 : 3.04;
+    const follow = hud.locked ? 3.84 + burstTime * 1.96 : tall ? 3.28 : 3.04;
     const aim = title
       ? tall
         ? 0.046
         : -0.034
-      : pitch + (hud.locked ? 0.145 : 0);
+      : pitch + (hud.locked ? 0.145 + burstTime * 0.12 : 0);
     const offset = title ? (tall ? -0.3 : -0.97) : tall ? 0.34 : 0.595;
     const anchor = you.clone().addScaledVector(side, offset);
     anchor.y = title ? 1.16 : hud.locked ? 1.46 : 1.18;
@@ -995,6 +1483,7 @@ export async function prepare(
     camera.lookAt(point);
     const fov =
       (tall ? 66 : 55) +
+      burstTime * 9 +
       clamp(velocity.length() - 3, 0, 3) * 1.5 -
       3 * hud.charge -
       2.64 * kick;
@@ -1021,7 +1510,14 @@ export async function prepare(
     frame = requestAnimationFrame(tick);
     const raw = last ? (now - last) * 0.001 : 1 / 60,
       real = clamp(raw, 0, 0.09),
-      dt = Math.max(0, real - hitStop);
+      dt = Math.max(0, real - hitStop) * (slowTime > 0 ? 0.33 : 1);
+    slowTime = Math.max(0, slowTime - real);
+    burstTime = T.MathUtils.damp(
+      burstTime,
+      cinematic > 0 ? 1 : hud.ascend > 0 ? 0.45 : 0,
+      6,
+      real,
+    );
     hitStop = Math.max(0, hitStop - real);
     kick *= Math.exp(-real * 10);
     slam *= Math.exp(-real * 15);
@@ -1034,6 +1530,15 @@ export async function prepare(
       quality *= 0.84;
       slow = 0;
       resize();
+    }
+    if ((hud.mode === "offer" || hud.mode === "upgrade") && hud.pactWait > 0) {
+      hud.pactWait = Math.max(0, hud.pactWait - real);
+      if (!hud.pactWait) {
+        const decision = hud.choice;
+        hud.choice = "";
+        if (decision) action(decision);
+        else reportNow();
+      }
     }
     time += dt;
     panic = Math.max(0, panic - dt * 0.87);
@@ -1054,7 +1559,33 @@ export async function prepare(
       style,
       angle(hero.root.rotation.y, face(dash)),
       heavy,
+      cinematic > 0 ? 1 - cinematic / 1.18 : 0,
     );
+    const clone = fight && (hud.echo > 0 || echoFade > 0 || hud.ascend > 0);
+    shadow.root.visible = clone;
+    if (clone) {
+      const side = dir(hero.root.rotation.y + pi / 2);
+      shadow.root.position.copy(you).addScaledVector(side, 1.4);
+      if (
+        Math.abs(shadow.root.position.x) > 8.64 ||
+        Math.abs(shadow.root.position.z) > 10.78
+      )
+        shadow.root.position.addScaledVector(side, -2.8);
+      inside(shadow.root.position);
+      shadow.root.rotation.y = face(foe.clone().sub(shadow.root.position));
+      shadow.animate(
+        time - 0.22,
+        dt,
+        rolling / 0.41,
+        echoCast > 0 ? 1 - echoCast / 0.48 : 0,
+        0,
+        0,
+        turn,
+        5,
+      );
+    }
+    hud.hot = cinematic > 0;
+    magic.update(hud, fight, time, dt, burstTime);
     if (playing() && !rolling && dt > 0)
       for (const f of hero.feet)
         if (f.land) {
@@ -1076,6 +1607,11 @@ export async function prepare(
         enemyHurt,
         0,
         0,
+        1,
+        0,
+        false,
+        0,
+        hud.wave,
       );
     danger.visible = fight && warningLeft > 0 && !curse;
     sanctuary.visible = fight && warningLeft > 0 && curse;
@@ -1090,7 +1626,16 @@ export async function prepare(
     hud.exposed = fight && hitWindow > 0;
     beacon.visible = hud.mode === "title" || hud.mode === "explore";
     beacon.rotation.z = time * 0.2;
-    env(time, you, foe, enemy.root.visible, power, panic);
+    env(
+      time,
+      you,
+      foe,
+      enemy.root.visible,
+      power + burstTime * 0.93,
+      panic,
+      hud.wave,
+      schools[hud.school].color,
+    );
     fx.update(dt);
     cameraStep(dt);
     renderer.render(scene, camera);
@@ -1111,6 +1656,8 @@ export async function prepare(
       Space: "dash",
       KeyE: "skill",
       KeyQ: "lock",
+      KeyR: "spell",
+      KeyT: "ult",
     };
     if (!actions[e.code] && !/^(Key[WASD]|Arrow\w+|ShiftLeft)$/.test(e.code))
       return;
@@ -1147,6 +1694,7 @@ export async function prepare(
   function hide() {
     if (document.hidden && playing() && !hud.paused) pause();
     else if (document.hidden) audio.pause();
+    else if (!hud.paused && hud.mode !== "title") audio.start();
   }
   reset(true);
   resize();

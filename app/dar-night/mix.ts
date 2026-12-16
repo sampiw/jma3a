@@ -1,3 +1,16 @@
+import { words, type Line } from "./lines";
+const scores = {
+  volt: 0.42,
+  shell: 0.29,
+  pulse: 0.69,
+  cut: 0.48,
+  crumble: 0.61,
+  ash: 0.65,
+  ghost: 0.5,
+  crown: 0.75,
+  pact: 0.55,
+  knock: 0.8,
+};
 const files = [
   "night",
   "noura",
@@ -14,8 +27,17 @@ const files = [
   "duel",
   "courtyard",
 ] as const;
-type Cue = (typeof files)[number];
-const weights: Record<Cue, number> = {
+type Sound = (typeof files)[number];
+type Cue = Sound | `r-${Line | keyof typeof scores}`;
+function weight(name: Cue) {
+  if (name.startsWith("r-"))
+    return scores[name.slice(2) as keyof typeof scores] ?? 1;
+  return weights[name as Sound];
+}
+function isSpeech(name: Cue) {
+  return name === "door" || name === "noura" || name.slice(2) in words;
+}
+const weights: Record<Sound, number> = {
   night: 0.23,
   noura: 1,
   door: 0.95,
@@ -34,16 +56,33 @@ const weights: Record<Cue, number> = {
 export function sound() {
   let ctx: AudioContext | undefined,
     master: GainNode | undefined,
+    bed: GainNode | undefined,
     monster: GainNode | undefined;
   let voice: AudioBufferSourceNode | undefined,
     mute = false,
     level = 35,
     serial = 0,
     fighting = false;
-  let lastRoar = -10;
+  let lastRoar = -10,
+    sequence = 0;
+  function cancelSpeech() {
+    sequence++;
+    voice?.stop();
+    voice = undefined;
+    if (bed && ctx) {
+      bed.gain.cancelScheduledValues(ctx.currentTime);
+      bed.gain.setTargetAtTime(1, ctx.currentTime, 0.09);
+    }
+  }
   const buffers = new Map<Cue, Promise<AudioBuffer | null>>();
-  const loops = new Map<Cue, GainNode>();
-  const tracks = files.map((name) =>
+  const loops = new Map<Sound, GainNode>();
+  const names: Cue[] = [
+    ...files,
+    ...[...Object.keys(words), ...Object.keys(scores)].map(
+      (k) => `r-${k}` as Cue,
+    ),
+  ];
+  const tracks = names.map((name) =>
     fetch("/dar-night/" + name + ".mp3")
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .catch(() => null),
@@ -73,10 +112,12 @@ export function sound() {
       limiter.attack.value = 0.003;
       limiter.release.value = 0.19;
       out.connect(limiter).connect(c.destination);
+      bed = c.createGain();
+      bed.connect(out);
       monster = c.createGain();
       monster.gain.value = level / 100;
-      monster.connect(out);
-      files.forEach((name, i) =>
+      monster.connect(bed);
+      names.forEach((name, i) =>
         buffers.set(
           name,
           tracks[i].then((b) =>
@@ -92,7 +133,7 @@ export function sound() {
           loop.buffer = buffer;
           loop.loop = true;
           volume.gain.value = 0;
-          loop.connect(volume).connect(out);
+          loop.connect(volume).connect(bed!);
           loops.set(name, volume);
           mix();
           loop.start();
@@ -105,7 +146,8 @@ export function sound() {
     const c = ctx,
       stamp = serial;
     if (!c || !master) return;
-    const speech = name === "door" || name === "noura";
+    const speech = isSpeech(name);
+    const token = speech ? ++sequence : sequence;
     if (name === "spirit") {
       if (c.currentTime - lastRoar < 3.7) return;
       lastRoar = c.currentTime;
@@ -116,6 +158,8 @@ export function sound() {
         !buffer ||
         !master ||
         !monster ||
+        !bed ||
+        (speech && token !== sequence) ||
         c.state === "closed" ||
         stamp !== serial ||
         (!speech && c.currentTime > when + 0.23)
@@ -125,11 +169,17 @@ export function sound() {
         amp = c.createGain();
       src.buffer = buffer;
       src.playbackRate.value = rate;
-      amp.gain.value = gain * weights[name];
-      src.connect(amp).connect(name === "spirit" ? monster : master);
+      amp.gain.value = gain * weight(name);
+      src
+        .connect(amp)
+        .connect(name === "spirit" ? monster : speech ? master : bed);
       if (speech) {
         voice?.stop();
         voice = src;
+        const now = c.currentTime;
+        bed.gain.cancelScheduledValues(now);
+        bed.gain.setTargetAtTime(0.44, now, 0.035);
+        bed.gain.setTargetAtTime(1, now + buffer.duration / rate, 0.19);
       }
       src.start(Math.max(c.currentTime, when));
     });
@@ -153,12 +203,13 @@ export function sound() {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(amp * 0.66, t + 0.009);
     g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-    o.connect(g).connect(master);
+    o.connect(g).connect(bed!);
     o.start(t);
     o.stop(t + seconds + 0.01);
   }
   return {
     start,
+    cancelSpeech,
     cue,
     tone,
     fight: (b: boolean) => {
@@ -167,7 +218,7 @@ export function sound() {
     },
     reset: () => {
       serial++;
-      voice?.stop();
+      cancelSpeech();
       lastRoar = -10;
       fighting = false;
       mix();

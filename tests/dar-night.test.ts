@@ -45,3 +45,91 @@ describe("Dar Lghoula foot placement", () => {
     expect(cast(0.27)).toBeGreaterThan(0.8);
   });
 });
+
+import {
+  contract,
+  draw,
+  damageFor,
+  gifts,
+  newRun,
+  resolveHit,
+  schoolKeys,
+} from "../app/dar-night/ritual";
+import { words, lengths } from "../app/dar-night/lines";
+import { existsSync } from "node:fs";
+describe("Courtyard rituals", () => {
+  it("offers three distinct schools and never repeats the first gift", () => {
+    for (const roll of [0, 0.99]) {
+      const choices = draw([], () => roll);
+      expect(choices.map((k) => gifts[k].school)).toEqual(schoolKeys);
+      for (const owned of choices) {
+        const second = draw([owned], () => roll);
+        expect(second).not.toContain(owned);
+        expect(second.map((k) => gifts[k].school)).toEqual(schoolKeys);
+      }
+    }
+  });
+  it("chains the mirror into a lightning strike without recursive shadows", () => {
+    const r = newRun();
+    r.gifts = ["mirror", "web"];
+    r.bound = 1;
+    expect(resolveHit(r, true, true, false, false)).toMatchObject({
+      echo: true,
+      lightning: true,
+    });
+    expect(resolveHit(r, true, false, false, true)).toMatchObject({
+      echo: false,
+      lightning: true,
+    });
+    r.bound = 0;
+    expect(resolveHit(r, true, false, false, true).lightning).toBe(false);
+  });
+  it("ignites on the fifth hit and only detonates on a real charged hit", () => {
+    const r = newRun();
+    r.gifts = ["coal"];
+    expect(resolveHit(r, true, false, true, false).ignite).toBe(true);
+    expect(resolveHit(r, true, true, false, false).explode).toBe(false);
+    r.fire = 3;
+    expect(resolveHit(r, true, false, true, false).explode).toBe(false);
+    expect(resolveHit(r, true, true, false, true).explode).toBe(false);
+    expect(resolveHit(r, true, true, false, false).explode).toBe(true);
+  });
+  it("does not copy healing or charge the contract to the next run", () => {
+    const r = newRun();
+    r.gifts = ["heart"];
+    expect(resolveHit(r, true, false, true, false).heal).toBe(7);
+    expect(resolveHit(r, true, false, true, true).heal).toBe(0);
+    expect(contract(r, 31, true)).toBe(16);
+    expect(r.maxHp).toBe(50);
+    expect(r.mana).toBe(100);
+    expect(damageFor(r, 100, true)).toBe(200);
+    expect(newRun()).toMatchObject({
+      gifts: [],
+      contract: false,
+      mana: 25,
+      maxHp: 100,
+    });
+  });
+  it("refusing heals without overhealing or granting the damage bonus", () => {
+    const r = newRun();
+    expect(contract(r, 84, false)).toBe(100);
+    expect(r.mana).toBe(25);
+    expect(damageFor(r, 100, true)).toBe(100);
+    expect(damageFor(r, 100, false)).toBe(20);
+  });
+  it("has a recording and a subtitle timing for every voiced reaction", () => {
+    for (const k of Object.keys(words) as (keyof typeof words)[]) {
+      expect(existsSync("public/dar-night/r-" + k + ".mp3")).toBe(true);
+      expect(lengths[k]).toBeGreaterThan(1);
+    }
+  });
+});
+
+it("stacks a summoned shadow with a mirror without duplicating taps", () => {
+  const r = newRun();
+  r.echo = 5;
+  r.gifts = ["mirror"];
+  expect(resolveHit(r, true, true, false, false).doubleEcho).toBe(true);
+  expect(resolveHit(r, false, false, false, false).doubleEcho).toBe(false);
+  expect(resolveHit(r, true, true, false, true).doubleEcho).toBe(false);
+});
