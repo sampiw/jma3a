@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import { existsSync, readFileSync } from "node:fs";
 import {
   advanceHunt,
+  steal,
   begin,
   hunterId,
   huntState,
@@ -53,6 +54,11 @@ describe("The Light Thief", () => {
       "maul",
       "prowl",
       "rekindle",
+      "alive",
+      "nightwind",
+      "lastbreath",
+      "falseclaw",
+      "unravel",
     ])
       expect(existsSync("public/dar-night/r-" + cue + ".mp3")).toBe(true);
   });
@@ -68,13 +74,14 @@ describe("The Light Thief", () => {
   it("locks the marker at the growl and gives a sidestep the longer opening", () => {
     const { step, players, mark, foe, source, h } = arena();
     players[0].x = 4;
-    step(0.8);
+    step(0.48);
     expect(foe).toEqual(source);
-    step(0.49);
+    step(0.27);
     expect(air(h)).toBeGreaterThan(0);
     expect(mark.x).toBe(0);
     expect(step(0.21)).toBe("miss");
-    expect(h.left).toBeGreaterThan(2);
+    expect(h.left).toBeGreaterThan(1);
+    expect(h.left).toBeLessThan(1.4);
     expect(foe.distanceTo(mark)).toBeCloseTo(2.42);
     step(0.5);
     expect(h.dark).toBe(0);
@@ -86,14 +93,44 @@ describe("The Light Thief", () => {
     expect(step(0.25)).toBeUndefined();
     expect(step(0.7)).toBe("vanish");
     for (let i = 0; i < 140 && h.phase === "stalk"; i++) step(1 / 60);
+    expect(h.phase).toBe("feint");
+    players[1].x = 3.8;
+    expect(step(0.55)).toBe("growl");
     expect(mark).toEqual(players[1]);
     rolls[1] = 0.3;
-    expect(step(1.5)).toBe("miss");
+    expect(step(0.73)).toBe("follow");
+    expect(h.phase).toBe("sweep");
+    expect(step(0.72)).toBe("miss");
     expect(h.slot).toBe(0);
+  });
+  it("records the actual target after a feint and finishes the chain before resting", () => {
+    const { step, players, h, mark, foe } = arena();
+    expect(step(0.92)).toBe("bite");
+    expect(step(0.55)).toBe("vanish");
+    expect(step(0.96)).toBe("bluff");
+    players[0].x = -1;
+    expect(step(0.55)).toBe("growl");
+    expect(mark.x).toBe(-1);
+    expect(step(0.73)).toBe("clip");
+    expect(h.phase).toBe("sweep");
+    expect(step(0.71)).toBe("bite");
+    expect(h.phase).toBe("rest");
+    expect(foe.distanceTo(mark)).toBeCloseTo(2.42);
+  });
+  it("only restores the light after a full dodge, never on a feint or first half of a chain", () => {
+    const h = still();
+    steal(h, "bite");
+    expect(h.stolen).toBe(true);
+    for (const k of ["bluff", "growl", "follow", "vanish", "clip"] as const) {
+      steal(h, k);
+      expect(h.stolen).toBe(true);
+    }
+    steal(h, "miss");
+    expect(h.stolen).toBe(false);
   });
   it("can be interrupted before landing without retaining a pending hit", () => {
     const { h, step } = arena();
-    step(1.31);
+    step(0.71);
     opening(h, 2.27, false);
     expect(air(h)).toBe(0);
     expect(step(0.5)).toBeUndefined();
@@ -102,7 +139,8 @@ describe("The Light Thief", () => {
   });
   it("keeps an enraged telegraph, checks both players and validates network state", () => {
     const a = arena(true, true);
-    expect(a.h.span).toBeGreaterThan(1);
+    expect(a.h.span).toBeLessThan(0.8);
+    expect(a.h.span).toBeGreaterThan(0.6);
     expect(radius(true)).toBeGreaterThan(radius(false));
     a.players[1].copy(a.mark);
     a.rolls[0] = 0.32;

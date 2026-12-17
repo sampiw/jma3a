@@ -2,12 +2,23 @@ import { z } from "zod";
 import type { Vector3 } from "three";
 
 export const hunterId = 0;
-export const hushTime = 3.86;
-export const leapTime = 0.43;
+export const hushTime = 12;
+export const leapTime = 0.34;
 
 const n = z.number().finite();
 export const huntState = z.object({
-  phase: z.enum(["quiet", "snuff", "drop", "stalk", "spring", "rest"]),
+  phase: z.enum([
+    "quiet",
+    "snuff",
+    "drop",
+    "stalk",
+    "feint",
+    "spring",
+    "sweep",
+    "rest",
+  ]),
+  stolen: z.boolean().default(false),
+  beat: z.number().int().nonnegative().default(0),
   slot: z.union([z.literal(0), z.literal(1)]),
   left: n.nonnegative(),
   span: n.positive(),
@@ -17,6 +28,8 @@ export const huntState = z.object({
 export type Hunt = z.infer<typeof huntState>;
 export const still = (): Hunt => ({
   phase: "quiet",
+  stolen: false,
+  beat: 0,
   slot: 0,
   left: 0,
   span: 1,
@@ -32,6 +45,13 @@ export const air = (h: Hunt) =>
   h.phase === "spring" ? Math.max(0, 1 - h.left / leapTime) : 0;
 export const radius = (rage: boolean) => (rage ? 2.66 : 2.26);
 
+export const sweepRadius = 3.73;
+export const chainsLeap = (h: Hunt, rage: boolean) =>
+  h.phase === "spring" && h.beat > 1 && (rage || h.beat % 3 === 2);
+export function steal(h: Hunt, event: ReturnType<typeof advanceHunt>) {
+  if (event === "bite" || event === "clip") h.stolen = true;
+  if (event === "miss") h.stolen = false;
+}
 export function opening(h: Hunt, duration: number, duo: boolean) {
   h.side = h.side === 1 ? -1 : 1;
   h.slot = duo && !h.slot ? 1 : 0;
@@ -59,7 +79,7 @@ export function advanceHunt(
   switch (h.phase) {
     case "drop":
       if (!h.left) {
-        begin(h, "stalk", 1.95);
+        begin(h, "stalk", 1.06);
         return "land";
       }
       break;
@@ -75,13 +95,37 @@ export function advanceHunt(
       foe.x += ((dx * forward + dz * across) * dt) / distance;
       foe.z += ((dz * forward - dx * across) * dt) / distance;
       if (!h.left) {
-        begin(h, "spring", rage ? 1.18 : 1.49);
+        h.beat++;
+        if (h.beat % 3 === 2) {
+          begin(h, "feint", 0.54);
+          mark.copy(prey);
+          return "bluff";
+        }
+        begin(h, "spring", rage ? 0.75 : 0.91);
         from.copy(foe);
         mark.copy(prey);
         return "growl";
       }
       break;
     }
+    case "feint": {
+      if (!h.left) {
+        begin(h, "spring", rage ? 0.61 : 0.72);
+        from.copy(foe);
+        mark.copy(prey);
+        return "growl";
+      }
+      break;
+    }
+    case "sweep":
+      if (!h.left) {
+        const caught = players.some(
+          (p, i) => rolls[i] <= 0 && p.distanceTo(mark) < sweepRadius,
+        );
+        opening(h, caught ? 0.52 : 1.21, players.length > 1);
+        return caught ? "bite" : "miss";
+      }
+      break;
     case "spring": {
       const u = air(h);
       const d = from.distanceTo(mark);
@@ -92,14 +136,18 @@ export function advanceHunt(
         const caught = players.some(
           (p, i) => rolls[i] <= 0 && p.distanceTo(mark) < radius(rage),
         );
-        opening(h, caught ? 0.91 : 2.05, players.length > 1);
+        if (chainsLeap(h, rage)) {
+          begin(h, "sweep", 0.71);
+          return caught ? "clip" : "follow";
+        }
+        opening(h, caught ? 0.53 : 1.19, players.length > 1);
         return caught ? "bite" : "miss";
       }
       break;
     }
     case "rest":
       if (!h.left) {
-        begin(h, "stalk", rage ? 1.59 : 2.21);
+        begin(h, "stalk", rage ? 0.65 : 0.94);
         return "vanish";
       }
   }

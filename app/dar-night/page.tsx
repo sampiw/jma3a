@@ -221,6 +221,20 @@ export default function Night() {
         className={s.lens}
         style={{ "--blood": v.hurt * 1.65 } as CSSProperties}
       />
+      {v.reel && !v.paused && (
+        <div className={s.reel} data-scene={v.reel}>
+          {v.subtitle && (
+            <p>
+              <b>{v.speaker}</b> {v.subtitle}
+            </p>
+          )}
+          {!v.guest && (
+            <button onClick={() => act("skip")} aria-label="Skip">
+              دوز المشهد ⟪
+            </button>
+          )}
+        </div>
+      )}
       {v.mode === "loading" && (
         <div className={s.loading}>
           <Eye />
@@ -233,36 +247,39 @@ export default function Night() {
           <a href="/">رجع للألعاب</a>
         </div>
       )}
-      {v.mode !== "loading" && v.mode !== "release" && v.mode !== "ending" && (
-        <div className={s.tools}>
-          {active && !v.guest ? (
-            <button aria-label="Pause" onClick={() => act("pause")}>
-              <Pause />
+      {!v.reel &&
+        v.mode !== "loading" &&
+        v.mode !== "release" &&
+        v.mode !== "ending" && (
+          <div className={s.tools}>
+            {active && !v.guest ? (
+              <button aria-label="Pause" onClick={() => act("pause")}>
+                <Pause />
+              </button>
+            ) : (
+              <a aria-label="رجع للألعاب" href="/">
+                <ArrowLeft />
+              </a>
+            )}
+            <button aria-label="Audio" onClick={() => act("mute")}>
+              {v.muted ? <VolumeX /> : <AudioLines />}
             </button>
-          ) : (
-            <a aria-label="رجع للألعاب" href="/">
-              <ArrowLeft />
-            </a>
-          )}
-          <button aria-label="Audio" onClick={() => act("mute")}>
-            {v.muted ? <VolumeX /> : <AudioLines />}
-          </button>
-          {typeof document !== "undefined" && document.fullscreenEnabled && (
-            <button
-              aria-label="Fullscreen"
-              onClick={() => {
-                if (full) void document.exitFullscreen();
-                else
-                  void document.documentElement
-                    .requestFullscreen()
-                    .catch(() => {});
-              }}
-            >
-              {full ? <Minimize /> : <Maximize />}
-            </button>
-          )}
-        </div>
-      )}
+            {typeof document !== "undefined" && document.fullscreenEnabled && (
+              <button
+                aria-label="Fullscreen"
+                onClick={() => {
+                  if (full) void document.exitFullscreen();
+                  else
+                    void document.documentElement
+                      .requestFullscreen()
+                      .catch(() => {});
+                }}
+              >
+                {full ? <Minimize /> : <Maximize />}
+              </button>
+            )}
+          </div>
+        )}
       {v.mode === "title" && (
         <section className={s.title}>
           <small dir="ltr">DAR LGHOULA　 /　 3D</small>
@@ -470,7 +487,7 @@ export default function Night() {
           </div>
         </section>
       )}
-      {active && (
+      {active && !v.reel && (
         <>
           <div className={s.progress} data-area={v.room}>
             {rooms[v.room].name}　<bdi dir="ltr">{v.room + 1} / 6</bdi>　✦{" "}

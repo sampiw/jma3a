@@ -528,9 +528,10 @@ export function actor(
     // In a walk the pelvis rises over the planted leg. A runner
     // compresses at mid-stance and rises between footfalls.
     const jog = T.MathUtils.smoothstep(gait.speed, 1.75, 3.48);
+    const glide = travel * stride * run * Math.max(0, gait.forward) ** 2;
     const height = T.MathUtils.lerp(
       -0.035 - 0.022 * Math.cos(2 * cycle - 0.38),
-      -0.061 - (0.037 + 0.016 * run) * Math.cos(2 * cycle - 1.42),
+      -0.052 - (0.035 + 0.005 * run) * Math.cos(2 * cycle - 1.42),
       jog,
     );
     hips.position.y =
@@ -558,6 +559,7 @@ export function actor(
     spine.rotation.order = "YXZ";
     spine.rotation.x =
       0.042 +
+      glide * 0.127 +
       0.028 * breath +
       stride * blend(0.08 + 0.176 * run, 0.024 + 0.141 * run) * gait.forward +
       blend(0.149, 0.071) * gait.lean +
@@ -574,7 +576,7 @@ export function actor(
       0.4 * bank +
       0.13 * gait.across;
     spine.rotation.z =
-      -trail * 0.21 -
+      -trail * (0.21 + 0.13 * glide) -
       blend(0.071, 0.026) * armDrive -
       blend(0.21, 0.12) * gait.across * stride -
       0.48 * bank +
@@ -736,8 +738,31 @@ export function actor(
         arm.rotation.x -= rise * 0.71;
         if (combo === 5) upper.rotation.z += side * coil * 0.84;
       }
+      // One arm protects the ember. The other draws a long line behind
+      // the shoulder. Blend out before the casting or dodge poses take over.
+      if (glide > 0) {
+        const back = side < 0;
+        upper.rotation.x = T.MathUtils.lerp(
+          upper.rotation.x,
+          back ? 0.79 + 0.27 * drive : -0.24 + 0.32 * drive,
+          glide,
+        );
+        upper.rotation.z += side * glide * (back ? 0.21 : 0.12);
+        upper.rotation.y += side * glide * (back ? 0.22 : 0.58);
+        arm.rotation.x = T.MathUtils.lerp(
+          arm.rotation.x,
+          back ? -0.34 + 0.11 * drive : -1.23 + 0.28 * drive,
+          glide,
+        );
+        arm.rotation.z += side * glide * (back ? 0.24 : -0.51);
+        palm.rotation.x += glide * 0.31;
+      }
       aura.scale.setScalar(
-        0.29 + active * 0.72 + charge * 0.65 + 0.028 * Math.sin(t * 15),
+        0.29 +
+          (side > 0 ? 0.38 : 0.18) * glide +
+          active * 0.72 +
+          charge * 0.65 +
+          0.028 * Math.sin(t * 15),
       );
       aura.material.opacity = 0.65 + charge * 0.35;
     }
@@ -769,12 +794,13 @@ export function actor(
             (0.092 * Math.abs(u) +
               0.038 * Math.sin(t * 6 + u * 4) +
               0.236 * coatPull +
+              glide * (0.23 + 0.059 * Math.sin(t * 9 - q * 4 + u * 2)) +
               0.13 * dodge +
               0.35 * kneel);
         const z =
           -0.144 -
           0.044 * q -
-          0.5 * q * q * (coatPull + dodge * 0.29) -
+          (0.5 + 0.27 * glide) * q * q * (coatPull + dodge * 0.29) -
           0.033 * Math.sin(9 * u + 2 * q + t * 2) -
           0.066 * Math.sin(7 * q - flutter) * q +
           0.06 * u * u * (1 - q) +

@@ -90,7 +90,9 @@ export class Stride {
       weight = smooth(clamp(this.speed / 1.25, 0, 1));
     // Walk, jog and sprint share a phase. Limit ground travel to the
     // reach of the legs, allowing a flight phase as cadence increases.
-    const length = 0.68 + 0.42 * this.speed + 0.205 * run,
+    // A longer flight on a straight sprint, with compact steps in a strafe.
+    const drive = run * Math.max(0, this.forward) * (1 - this.across ** 2);
+    const length = 0.68 + 0.42 * this.speed + 0.205 * run + 0.46 * drive,
       stance = Math.min(0.57, (0.69 + 0.045 * run) / length),
       braking =
         this.walking && v < 0.53 && this.speed < 1.55 && v < this.speed * 0.66,
@@ -177,7 +179,10 @@ export class Stride {
             (1 - 2 * a) *
             Math.exp(-4 * a * (1 - a)) *
             weight,
-          reach = lerp(-span, span, smooth(a)) - brake;
+          reach =
+            lerp(-span, span, smooth(a)) -
+            brake +
+            0.088 * drive * lift * Math.sin((a - 0.5) * Math.PI);
         f.point.copy(home).addScaledVector(this.direction, reach);
         const roll =
           (0.34 + 0.22 * run) * (1 - smooth(a)) +
@@ -189,14 +194,14 @@ export class Stride {
           Math.max(0, Math.sin(f.tilt)) * 0.145 +
           weight *
             lift *
-            (0.056 + 0.205 * run) *
+            (0.056 + 0.153 * run + 0.04 * drive) *
             (1 + 0.42 * Math.cos(a * Math.PI));
       }
       const local = this.work.copy(f.point).sub(pos);
       // In a locked strafe keep the trailing knee on its own side.
       const offset = local.dot(this.right) * f.side;
       f.x = f.side * (clamp(offset, 0.064, 0.429) - 0.096);
-      f.z = clamp(local.dot(this.front), -0.49, 0.49) + 0.025;
+      f.z = clamp(local.dot(this.front) + 0.025, -0.48, 0.48);
     }
     return { run, weight, cycle: two * this.phase };
   }

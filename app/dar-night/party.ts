@@ -10,6 +10,10 @@ const n = z.number().finite(),
 const pose = z.tuple([n, n, n]);
 const gift = z.enum(["bolt", "mirror", "coal", "web", "twin", "heart"]);
 const ui = z.object({
+  reel: z.enum(["", "arrival", "victory", "survived", "taken"]).default(""),
+  shot: n.nonnegative().default(0),
+  shaken: n.nonnegative().default(0),
+  companionHurt: n.nonnegative().default(0),
   bloodfire: flag.default(false),
   rescue: flag,
   visit: flag,

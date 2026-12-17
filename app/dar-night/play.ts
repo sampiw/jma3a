@@ -22,9 +22,20 @@ import {
   burnHealth,
   setPhase as waxPhase,
 } from "./wax";
+import {
+  aftermath,
+  duration,
+  frameHunt,
+  nightAsh,
+  spellStep,
+  type Reel,
+} from "./eclipse";
 import { jackal } from "./jackal";
 import {
   advanceHunt,
+  steal,
+  chainsLeap,
+  sweepRadius,
   begin,
   hunterId,
   hushTime,
@@ -103,6 +114,10 @@ export type Mode =
 export const empty = {
   mode: "loading" as Mode,
   ...newRun(),
+  reel: "" as Reel,
+  shot: 0,
+  shaken: 0,
+  companionHurt: 0,
   bloodfire: false,
   remembered: false,
   unlocked: false,
@@ -698,6 +713,16 @@ export async function prepare(
     hud.subtitle = txt;
     subTime = sec;
   }
+  const ash = nightAsh(scene),
+    wakeGold = spellStep(scene);
+  const reduced =
+    window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  let dashBuffer = 0,
+    otherBuffer = 0,
+    hunterSeen = false,
+    resist = 0,
+    recovery = 0,
+    allyRecovery = 0;
   function clearInput() {
     keys.clear();
     sent.held = false;
@@ -709,6 +734,7 @@ export async function prepare(
     hud.charge = 0;
   }
   function reset(title = false) {
+    dashBuffer = otherBuffer = resist = recovery = allyRecovery = 0;
     trial = 0;
     const muted = hud.muted;
     hud = {
@@ -740,10 +766,8 @@ export async function prepare(
       new URLSearchParams(location.search).get("encounter") === "faces"
     )
       hud.seed = 1;
-    if (
-      process.env.NODE_ENV !== "production" &&
-      new URLSearchParams(location.search).get("encounter") === "hunter"
-    )
+    // The shared hunter link replays this route. Regular runs keep their random seed.
+    if (new URLSearchParams(location.search).get("encounter") === "hunter")
       hud.seed = 38;
     if (
       process.env.NODE_ENV !== "production" &&
@@ -841,6 +865,16 @@ export async function prepare(
     return hud.mode === "explore" || hud.mode === "fight";
   }
   function clearCombat() {
+    hud.reel = "";
+    hud.shot =
+      hud.shaken =
+      hud.companionHurt =
+      dashBuffer =
+      otherBuffer =
+      resist =
+      recovery =
+      allyRecovery =
+        0;
     Object.assign(hook, freeHook());
     Object.assign(hunt, still());
     Object.assign(wax, freshWax());
@@ -927,7 +961,32 @@ export async function prepare(
     note("تحلّ الباب… تبع الضوّ", 2.3);
     reportNow();
   }
-  function end(win: boolean) {
+  function end(win: boolean, finished = false) {
+    if (hud.reel) return;
+    if (!finished && hud.shade === hunterId && hud.mode === "fight") {
+      clearCombat();
+      hud.reel = win
+        ? hud.hp <= hud.maxHp * 0.15
+          ? "survived"
+          : "victory"
+        : "taken";
+      hud.subtitle = "";
+      subTime = 0;
+      reply = undefined;
+      audio.cancelSpeech();
+      audio.hush(true);
+      hunt.dark = 1;
+      begin(hunt, "rest", duration(hud.reel));
+      enemy.root.rotation.y = face(you.clone().sub(foe));
+      if (win) {
+        hitStop = 0.085;
+        kick = 0.71;
+        magic.bloom(foe, "#ffdb8c", 2.1);
+        howl("unravel");
+      } else howl("lastbreath");
+      reportNow();
+      return;
+    }
     audio.fight(false);
     clearCombat();
     if (win) {
@@ -935,9 +994,7 @@ export async function prepare(
         effigy.fall();
         wispSound("melt");
       } else if (hud.shade === hunterId) {
-        wolf.fall();
-        howl("dawn");
-        magic.bloom(foe, "#ffc878", 1.75);
+        wolf.reset();
       } else if (hud.shade === jailerId) {
         keeper.fall();
         iron("falliron");
@@ -949,25 +1006,28 @@ export async function prepare(
         audio.cue("r-crumble", 0.88);
       }
       deposit(minor() ? 2 : 5);
-      audio.cue("after", 1, 0.83);
-      fx.burst(foe, 4);
-      magic.bloom(foe, "#fff8b0", 1.4);
+      if (!finished) {
+        audio.cue("after", 1, 0.83);
+        fx.burst(foe, 4);
+        magic.bloom(foe, "#fff8b0", 1.4);
+      }
       if (minor()) {
         const spot = foe.clone();
-        for (let j = 0; j < 6; j++)
-          fx.anim(spot, 1.16 + j * 0.08, (g) => {
-            const s = flare(g, glow, 0xffbd53, 0, 0, 0, 0.83, 1);
-            return (u) => {
-              const q = ease(u),
-                a = 5 * u + (j * pi) / 3;
-              s.position.set(
-                (you.x - spot.x) * q + Math.sin(a) * (1 - q),
-                (1 - q) * 1.5 + 0.88 * q + Math.sin(pi * u),
-                (you.z - spot.z) * q + Math.cos(a) * (1 - q),
-              );
-              s.material.opacity = 1.2 * (1 - u ** 5);
-            };
-          });
+        if (!finished)
+          for (let j = 0; j < 6; j++)
+            fx.anim(spot, 1.16 + j * 0.08, (g) => {
+              const s = flare(g, glow, 0xffbd53, 0, 0, 0, 0.83, 1);
+              return (u) => {
+                const q = ease(u),
+                  a = 5 * u + (j * pi) / 3;
+                s.position.set(
+                  (you.x - spot.x) * q + Math.sin(a) * (1 - q),
+                  (1 - q) * 1.5 + 0.88 * q + Math.sin(pi * u),
+                  (you.z - spot.z) * q + Math.cos(a) * (1 - q),
+                );
+                s.material.opacity = 1.2 * (1 - u ** 5);
+              };
+            });
         hud.hp = Math.min(hud.maxHp, hud.hp + 14);
         powerUp(12);
         hud.mode = "explore";
@@ -1016,7 +1076,12 @@ export async function prepare(
     clearCombat();
     if (!arriving && itinerary[hud.room].guards[hud.guard] === hunterId) {
       begin(hunt, "snuff", hushTime);
-      delay = hud.approach = hushTime;
+      hud.reel = "arrival";
+      hud.shot = 0;
+      hud.subtitle = "";
+      reply = undefined;
+      subTime = 0;
+      delay = hud.approach = 0;
       foe.set(
         you.x > 0 ? -1.5 : 1.5,
         0,
@@ -1025,8 +1090,9 @@ export async function prepare(
       enemy.root.rotation.y = face(you.clone().sub(foe));
       audio.hush(true);
       howl("snuff");
-      say("hunter", true);
-      hud.speaker = shades[hunterId].name;
+      if (hunterSeen) hud.shot = 7.65;
+      hunterSeen = true;
+      reportNow();
       return;
     }
     if (!announced && itinerary[hud.room].guards[hud.guard] === jailerId) {
@@ -1073,7 +1139,7 @@ export async function prepare(
         say("pyre", true);
         hud.speaker = shades[candleId].name;
       } else if (hud.shade === hunterId) {
-        begin(hunt, "drop", 0.64);
+        begin(hunt, "stalk", 1.06);
         hunt.dark = 1;
         panic = 0;
       } else if (hud.shade === jailerId) {
@@ -1142,10 +1208,18 @@ export async function prepare(
   }
   function hit(damage: number, magicHit = false) {
     if (hud.mode !== "fight") return;
-    if (trial > 0 || wax.phase === "split") return;
-    const open = hitWindow > 0 || stun > 0;
+    if (hud.reel || trial > 0 || wax.phase === "split") return;
+    const open = !hunt.stolen && (hitWindow > 0 || stun > 0);
     const total = life();
-    hp -= damageFor(hud, damage, open, magicHit);
+    // The hunter's eclipse shields him from spell bursts during the chase.
+    // Break it with a bind or a clean evade to cash in the combo.
+    const shrouded = hud.shade === hunterId && hunt.stolen;
+    hp -= damageFor(
+      hud,
+      shrouded ? damage * 0.52 : damage,
+      open,
+      magicHit && hud.shade !== hunterId,
+    );
     if (hud.shade === candleId && !second) hp = Math.max(hp, total * 0.5);
     if (!minor() && hud.wave === 2 && !hud.asked)
       hp = Math.max(hp, total * 0.54);
@@ -1188,7 +1262,9 @@ export async function prepare(
           hud.speaker = "روح الشمعة";
         }
         if (hud.shade === hunterId) {
-          if (hunt.phase === "spring") begin(hunt, "stalk", 1.45);
+          hud.bound = 0;
+          if (hunt.phase === "rest" || hunt.phase === "stalk")
+            begin(hunt, "stalk", 0.42);
           say("scent", true);
           hud.speaker = shades[hunterId].name;
           pack = brood(foe.x, foe.z, 2, !!roomLink);
@@ -1301,7 +1377,7 @@ export async function prepare(
     warningLeft = 0;
     curse = false;
     enemyWait = 2.4;
-    stun = hitWindow = 2.16;
+    stun = hitWindow = hud.shade === hunterId ? 1.29 : 2.16;
     audio.cue("r-crown");
     magic.bloom(you, schools[hud.school].color, 1.37);
     for (let i = 0; i < 3; i++)
@@ -1432,7 +1508,7 @@ export async function prepare(
       fx.impact(p.to, p.aim, false, false);
       return;
     }
-    const open = hitWindow > 0 || stun > 0;
+    const open = !hunt.stolen && (hitWindow > 0 || stun > 0);
     if (mirrorShot(p.charged)) return;
     const strength = open ? (p.big ? 1 : 0.49) : 0.21;
     throwback.addScaledVector(p.aim, 7 * strength);
@@ -1512,6 +1588,13 @@ export async function prepare(
     return best;
   }
   function action(k: string) {
+    if (hud.reel && k !== "mute" && k !== "leave" && k !== "pause") {
+      if (k === "skip" && !hud.guest && !hud.paused) {
+        audio.cancelSpeech();
+        finishReel();
+      }
+      return;
+    }
     if (k === "leave") {
       stopParty();
       history.replaceState(null, "", location.pathname);
@@ -1639,6 +1722,10 @@ export async function prepare(
       return;
     }
     if (!playing() || hud.paused || cinematic > 0) return;
+    if (hud.shaken) {
+      if (k === "dash") dashBuffer = 0.29;
+      return;
+    }
     if (
       wax.phase === "split" &&
       (k === "skill" || k === "spell" || k === "ult")
@@ -1681,7 +1768,7 @@ export async function prepare(
     if (k === "dash" && !hud.roll && hud.stamina >= 24) {
       dash.copy(evade(you, velocity, dir(yaw)));
       hud.stamina -= 24;
-      hud.roll = 1.08;
+      hud.roll = hud.shade === hunterId ? 1.23 : 1.08;
       queued = false;
       windup = 0;
       casting = 0;
@@ -1694,17 +1781,21 @@ export async function prepare(
         !curse &&
         !hud.rescue &&
         warningLeft > 0 &&
-        warningLeft < 0.235 &&
+        canCounter() &&
         (hook.phase !== "throw" || hook.slot === 0) &&
         you.distanceTo(target) < range
       ) {
         trial = 0;
         hud.trial = false;
-        stun = 2.25;
-        hitWindow = 2.7;
+        if (hud.shade === hunterId) {
+          if (hunt.stolen) howl("rekindle");
+          hunt.stolen = false;
+        }
+        stun = hud.shade === hunterId ? 0.79 : 2.25;
+        hitWindow = hud.shade === hunterId ? 1.32 : 2.7;
         warningLeft = 0;
         enemyWait = 2.8;
-        hud.skill = 0;
+        if (hud.shade !== hunterId) hud.skill = 0;
         slowTime = 0.34;
         powerUp(hud.gifts.includes("bolt") ? 37 : 22);
         if (hud.gifts.includes("bolt"))
@@ -1740,10 +1831,8 @@ export async function prepare(
       breakBug(you, 6);
       if (hud.mode === "fight" && foe.distanceTo(you) < 6.2 && !curse) {
         warningLeft = 0;
-        stun = 1.7;
+        bindWindow();
         enemyWait = 2.12;
-        hitWindow = 2.2;
-        hud.bound = 3.45;
         powerUp(12);
         if (hud.gifts.includes("twin")) summon(4);
         if (!minor() && hud.wave === 1 && !shout && subTime <= 0) {
@@ -1751,7 +1840,7 @@ export async function prepare(
           shout = true;
         }
         hit(103);
-        if (!playing()) return;
+        if (!playing() || hud.reel) return;
         fx.impact(foe.clone().setY(1.43), dir(yaw + pi), true, false);
         kick = 0.5;
         if (hitWindow > 0)
@@ -1874,7 +1963,17 @@ export async function prepare(
     audio.cue(k === "shatter" ? "r-fracture" : `r-${k}`);
   }
   function howl(
-    k: "snuff" | "claws" | "prowl" | "maul" | "rekindle" | "dawn",
+    k:
+      | "snuff"
+      | "claws"
+      | "prowl"
+      | "maul"
+      | "rekindle"
+      | "dawn"
+      | "unravel"
+      | "falseclaw"
+      | "nightwind"
+      | "lastbreath",
     broadcast = true,
   ) {
     if (broadcast) logEvent(k);
@@ -1894,6 +1993,10 @@ export async function prepare(
       return;
     }
     if (
+      k === "unravel" ||
+      k === "nightwind" ||
+      k === "lastbreath" ||
+      k === "falseclaw" ||
       k === "snuff" ||
       k === "claws" ||
       k === "prowl" ||
@@ -1966,6 +2069,15 @@ export async function prepare(
     if (p.seq <= received) return;
     received = p.seq;
     const old = hud.mode;
+    if (p.hud.reel !== hud.reel) {
+      clearInput();
+      allyHeld = 0;
+      audio.cancelSpeech();
+    }
+    if (p.hud.companionHurt > hud.companionHurt) {
+      sent.held = false;
+      allyHeld = 0;
+    }
     if (p.hud.seed !== hud.seed) {
       itinerary = plan(p.hud.seed);
       yaw = 0;
@@ -2060,6 +2172,10 @@ export async function prepare(
     place(hero.root, snap.hero);
     place(ally.root, snap.ally);
     place(enemy.root, snap.foe);
+    if (hud.reel) {
+      clearInput();
+      return;
+    }
     if (hud.locked) followTarget(other, dt, 10);
     const key = (a: string, b: string) => Number(keys.has(a) || keys.has(b));
     const x = stick.x + key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft"),
@@ -2096,14 +2212,21 @@ export async function prepare(
     cool = Math.max(0, cool - dt);
     bolt = Math.max(0, bolt - dt);
     bind = Math.max(0, bind - dt);
+    otherBuffer = Math.max(0, otherBuffer - dt);
     const wish = new V(i.x, 0, i.y).clampLength(0, 1);
     allyVelocity.lerp(
       wish.multiplyScalar(i.held ? 2.4 : i.pick === 1 ? 6.1 : 3.62),
       1 - Math.exp(-dt * 12),
     );
-    if (i.dash > seen.dash && !cool) {
+    if (hud.companionHurt) {
+      if (i.dash > seen.dash) otherBuffer = 0.29;
+      seen = { ...i };
+      return;
+    }
+    if ((i.dash > seen.dash || otherBuffer > 0) && !cool) {
+      otherBuffer = 0;
       allyRoll = 0.41;
-      cool = 1.08;
+      cool = hud.shade === hunterId ? 1.23 : 1.08;
       allyDash
         .copy(evade(other, allyVelocity, other.clone().sub(foe).normalize()))
         .normalize();
@@ -2113,15 +2236,19 @@ export async function prepare(
       if (
         !hud.rescue &&
         warningLeft > 0 &&
-        warningLeft < 0.235 &&
+        canCounter() &&
         !curse &&
         (hook.phase !== "throw" || hook.slot === 1) &&
         other.distanceTo(target) < range
       ) {
         trial = 0;
         hud.trial = false;
-        stun = 2.25;
-        hitWindow = 2.7;
+        if (hud.shade === hunterId) {
+          if (hunt.stolen) howl("rekindle");
+          hunt.stolen = false;
+        }
+        stun = hud.shade === hunterId ? 0.79 : 2.25;
+        hitWindow = hud.shade === hunterId ? 1.32 : 2.7;
         warningLeft = 0;
         enemyWait = 2.8;
         powerUp(22);
@@ -2162,11 +2289,9 @@ export async function prepare(
     if ((i.ult ?? 0) > (prevInput.ult ?? 0)) ascend();
     if (i.skill > prevInput.skill && !bind && distance < 6.2 && !curse) {
       bind = 8;
-      stun = 1.7;
-      hitWindow = 2.2;
+      bindWindow();
       enemyWait = 2.12;
       warningLeft = 0;
-      hud.bound = 3.45;
       powerUp(12);
       allyCast = 0.46;
       allyStyle = 5;
@@ -2384,19 +2509,7 @@ export async function prepare(
     }
     if (delay > 0) {
       delay = Math.max(0, delay - dt);
-      if (hunt.phase === "snuff") {
-        if (hunt.left > 1.95 && delay <= 1.95) howl("claws");
-        hunt.left = delay;
-        hunt.dark = clamp((hushTime - delay) / 2.47, 0, 1);
-        const dist = you.distanceTo(foe);
-        if (dist < 5.8) {
-          const away =
-            dist < 0.01 ? dir(yaw + pi) : foe.clone().sub(you).normalize();
-          foe.addScaledVector(away, Math.min(7 * dt, 5.8 - dist));
-          inside(foe);
-        }
-        enemy.root.rotation.y = face(you.clone().sub(foe));
-      }
+
       hud.approach = delay;
       if (delay === 0) {
         if (
@@ -2805,6 +2918,43 @@ export async function prepare(
       wispSound("kindle");
     }
   }
+  function canCounter() {
+    return hud.shade !== hunterId
+      ? warningLeft < 0.235
+      : warningLeft < 0.14 && !chainsLeap(hunt, second);
+  }
+  function bindWindow() {
+    if (hud.shade !== hunterId) {
+      stun = 1.7;
+      hitWindow = 2.2;
+      hud.bound = 3.45;
+      return;
+    }
+    // Both captains can bind, but cannot alternate long stuns indefinitely.
+    const glancing = resist > 0 || hunt.stolen;
+    stun = glancing ? 0.24 : 1.1;
+    hitWindow = glancing ? 0.37 : 1.4;
+    hud.bound = stun;
+    resist = 3.4;
+  }
+  function stagger(slot: number, light = false) {
+    if (hud.shade !== hunterId || hud.reel) return;
+    if (slot) {
+      if (allyRecovery) return;
+      allyRecovery = 0.66;
+      hud.companionHurt = light ? 0.12 : 0.24;
+      allyCast = 0;
+      allyVelocity.setScalar(0);
+    } else {
+      if (recovery) return;
+      recovery = 0.66;
+      hud.shaken = light ? 0.12 : 0.24;
+      hud.hurt = light ? 0.21 : 0.49;
+      held = queued = false;
+      holdTime = windup = casting = power = hud.charge = hud.cast = 0;
+      // A projectile already released keeps travelling.
+    }
+  }
   function stepHunt(dt: number) {
     const prey = hunt.slot && roomLink ? other : you;
     const facePoint = hunt.phase === "spring" ? target : prey;
@@ -2814,11 +2964,11 @@ export async function prepare(
         angle(enemy.root.rotation.y, face(diff)) * (1 - Math.exp(-12 * dt));
     if (stun > 0 || hud.bound > 0 || cinematic > 0) {
       if (hunt.phase !== "rest") {
-        opening(hunt, 2.27, !!roomLink);
+        opening(hunt, Math.max(0.28, hitWindow), !!roomLink);
         howl("rekindle");
         magic.bloom(foe, "#ffd58a", 1.29);
       }
-      hunt.left = Math.max(hunt.left, stun, hud.bound, 0.28);
+      hunt.left = Math.max(hunt.left - dt, stun, hud.bound, 0.06);
       hunt.dark = Math.max(0, hunt.dark - dt * 2.5);
       warningLeft = 0;
       hitWindow = Math.max(hitWindow, hunt.left);
@@ -2837,12 +2987,16 @@ export async function prepare(
       second,
     );
     inside(foe);
+    steal(hunt, event);
     if (event === "land") {
       kick = 0.56;
       howl("maul");
       fx.burst(foe, 1.96, true);
       target.copy(foe);
       range = 1.96;
+    } else if (event === "bluff") {
+      howl("falseclaw");
+      note("ردّ بالك… راه كيخدعك", 0.53);
     } else if (event === "growl") {
       teleTime = hunt.span;
       range = huntRadius(second);
@@ -2852,30 +3006,55 @@ export async function prepare(
       note("خرج من الدّائرة!", teleTime);
     } else if (event === "vanish") {
       howl("claws");
-    } else if (event === "bite" || event === "miss") {
+    } else if (
+      event === "bite" ||
+      event === "miss" ||
+      event === "clip" ||
+      event === "follow"
+    ) {
+      const combo = event === "clip" || event === "follow";
       kick = 0.61;
       howl("maul");
       fx.burst(target, range, true);
-      if (event === "bite") {
-        harm(second ? 23 : 17);
-        hud.hurt = 0.51;
+      if (event === "bite" || event === "clip") {
+        harm(combo ? 14 : second ? 28 : 22);
+        note("سرق ليك الضّو! تفادى باش ترجّعو", 1.54);
         panic = 0.74;
         hitStop = 0.043;
-        if (you.distanceTo(target) < range && !rolling)
-          recoil.copy(you).sub(foe).normalize().multiplyScalar(9.5);
+        if (you.distanceTo(target) < range && !rolling) {
+          stagger(0);
+          // A glancing bite shouldn't push a stationary player clear of the sweep.
+          recoil
+            .copy(you)
+            .sub(foe)
+            .normalize()
+            .multiplyScalar(combo ? 2.15 : 9.5);
+        }
+        if (roomLink && other.distanceTo(target) < range && !allyRoll)
+          stagger(1);
         if (hud.hp <= 0) {
           end(false);
           return;
         }
-      } else {
+      } else if (!combo) {
         howl("rekindle");
         magic.bloom(foe, "#ffd58a", 1.29);
         powerUp(10);
         note("رجع الضّو! ضرب دابا", hunt.left);
       }
-      hitWindow = hunt.left;
+      if (combo) {
+        target.copy(foe);
+        range = sweepRadius;
+        teleTime = hunt.span;
+        danger.position.copy(target).y = 0.061;
+        danger.scale.setScalar(range);
+        howl("claws");
+        note("بعد عليه! غادي يدور", teleTime);
+      }
+      hitWindow = combo ? 0 : hunt.left;
     }
-    warningLeft = hunt.phase === "spring" ? hunt.left : 0;
+    warningLeft =
+      hunt.phase === "spring" || hunt.phase === "sweep" ? hunt.left : 0;
     if (warningLeft) {
       inner.scale.setScalar(1 - warningLeft / teleTime);
       warnMat.opacity = 0.86 + 0.12 * Math.sin(time * 24);
@@ -2907,6 +3086,7 @@ export async function prepare(
         chip(b, false);
         if (result === "bite" && cinematic <= 0) {
           harm(5);
+          stagger(b.slot, true);
           hud.hurt = 0.19;
           kick = 0.19;
           if (hud.hp <= 0) {
@@ -3141,11 +3321,95 @@ export async function prepare(
       warnMat.opacity = 0.78 + 0.19 * Math.sin(time * 23);
     }
   }
+  function finishReel() {
+    const kind = hud.reel;
+    if (!kind) return;
+    hud.reel = "";
+    hud.shot = 0;
+    hud.subtitle = "";
+    subTime = 0;
+    reply = undefined;
+    clearInput();
+    seen = { ...remote };
+    audio.hush(false);
+    if (kind === "arrival") {
+      yaw = face(you.clone().sub(foe));
+      pitch = 0.02;
+      wake();
+    } else end(kind !== "taken", true);
+  }
+  function reelStep(dt: number) {
+    const start = hud.shot;
+    const t = (hud.shot += dt);
+    const cue = (at: number) => start < at && t >= at;
+    seen = { ...remote };
+    hud.hurt = 0;
+    if (hud.reel === "arrival") {
+      hunt.left = Math.max(0, hushTime - t);
+      hunt.dark = clamp(t / 2.6, 0, 1);
+      hero.root.rotation.y +=
+        angle(hero.root.rotation.y, face(foe.clone().sub(you))) *
+        (1 - Math.exp(-dt * 6));
+      if (cue(1.89)) howl("nightwind");
+      if (cue(2.92)) {
+        say("hunter", true);
+        hud.speaker = shades[hunterId].name;
+      }
+      if (cue(7.88)) howl("claws");
+      if (cue(8.13)) hud.subtitle = "";
+      if (cue(9.2)) {
+        howl("maul");
+        kick = 0.63;
+        target.copy(foe);
+        range = 2;
+        fx.burst(foe, 2, true);
+      }
+      if (cue(10.62)) howl("prowl");
+    } else {
+      hunt.left = Math.max(0, duration(hud.reel) - t);
+      if (hud.reel === "taken") {
+        hunt.dark = clamp(0.4 + t * 0.45, 0, 1);
+        if (cue(0.9)) howl("snuff");
+      } else {
+        hunt.dark = 1 - ease((t - 0.58) / 1.92);
+        if (cue(0.52)) {
+          howl("dawn");
+          wolf.fall();
+          fx.burst(foe, 2.45);
+        }
+        if (cue(1.78)) howl("rekindle");
+        if (hud.reel === "survived") {
+          if (cue(0.17)) howl("lastbreath");
+          if (cue(2.46)) {
+            say("alive", true);
+            hud.speaker = "نورة";
+          }
+        }
+      }
+    }
+    if (t >= duration(hud.reel)) finishReel();
+  }
   function step(dt: number) {
     elapsed += dt;
+    if (hud.reel) {
+      reelStep(dt);
+      return;
+    }
+    recovery = Math.max(0, recovery - dt);
+    allyRecovery = Math.max(0, allyRecovery - dt);
+    resist = Math.max(0, resist - dt);
+    hud.shaken = Math.max(0, hud.shaken - dt);
+    hud.companionHurt = Math.max(0, hud.companionHurt - dt);
+    if (dashBuffer > 0) {
+      dashBuffer -= dt;
+      if (!hud.shaken && !hud.roll) {
+        dashBuffer = 0;
+        action("dash");
+      }
+    }
     if (hud.mode === "fight") {
       extra(dt);
-      if (!playing()) return;
+      if (!playing() || hud.reel) return;
     }
     for (const key of ["skill", "cast", "roll", "hurt"] as const)
       hud[key] = Math.max(0, hud[key] - dt);
@@ -3171,7 +3435,7 @@ export async function prepare(
       const contact = flight;
       flight = undefined;
       land(contact);
-      if (!playing()) return;
+      if (!playing() || hud.reel) return;
     }
     if (windup > 0 && (windup -= dt) <= 0) {
       windup = 0;
@@ -3189,7 +3453,9 @@ export async function prepare(
     const running =
       keys.has("ShiftLeft") || Math.hypot(stick.x, stick.y) > 0.89;
     const speed =
-      cinematic > 0 ? 0 : (held ? 2.4 : running ? 6.1 : 3.62) * strength;
+      cinematic > 0 || hud.shaken
+        ? 0
+        : (held ? 2.4 : running ? 6.1 : 3.62) * strength;
     const wish = dir(yaw)
       .multiplyScalar(y)
       .addScaledVector(dir(yaw + pi / 2), x)
@@ -3210,6 +3476,7 @@ export async function prepare(
     boundPlayer(you, previousZ);
     treasure(you);
     partnerStep(dt);
+    if (hud.reel) return;
     if (!playing()) return;
     if (Math.abs(you.x) >= size(hud.room) && velocity.x * you.x > 0)
       velocity.x = 0;
@@ -3245,13 +3512,13 @@ export async function prepare(
     throwback.multiplyScalar(Math.exp(-dt * 8.5));
     inside(foe);
     if (pack.length) stepPack(dt);
-    if (hud.mode !== "fight") return;
+    if (hud.mode !== "fight" || hud.reel) return;
     if (hud.shade === candleId) stepWax(dt);
     else if (hud.shade === hunterId) stepHunt(dt);
     else if (hud.shade === thiefId) stepMask(dt);
     else if (hud.shade === jailerId) chains(dt);
     else spiritStep(dt);
-    if (hud.mode !== "fight") return;
+    if (hud.mode !== "fight" || hud.reel) return;
     const near = foe.distanceTo(you);
     const separation = hud.shade === hunterId ? 2.41 : 1.65;
     if (wax.phase !== "split" && near < separation && rolling <= 0) {
@@ -3398,7 +3665,8 @@ export async function prepare(
       side = dir(a + pi / 2);
     const overhead =
       hunt.phase === "snuff"
-        ? ease((hushTime - hunt.left) / 1.74)
+        ? ease((hushTime - hunt.left) / 1.74) *
+          (1 - ease((hud.shot - 8.3) / 1.3))
         : hunt.phase === "drop"
           ? ease(hunt.left / hunt.span)
           : 0;
@@ -3474,6 +3742,8 @@ export async function prepare(
       camera.position.set(0, 1.58, base() - 5).lerp(oldEye, 1 - fade);
       point.set(0, 2.5, base() - 11).lerp(oldAim, 1 - fade);
     }
+    if (hud.reel && !reduced)
+      frameHunt(hud, camera.position, point, subject(), foe, tall);
     camera.lookAt(point);
     const closePounce =
       hunt.phase === "spring" ? clamp((3.7 - zoom) * 0.44, 0, 1) : 0;
@@ -3567,8 +3837,10 @@ export async function prepare(
     time += dt;
     panic = Math.max(0, panic - dt * 0.87);
     enemyHurt = Math.max(0, enemyHurt - dt * 4.6);
-    if (hud.guest) guestFrame(dt);
-    else if (playing()) {
+    if (hud.guest) {
+      guestFrame(dt);
+      if (hud.reel) hud.shot = Math.min(duration(hud.reel), hud.shot + dt);
+    } else if (playing()) {
       const iterations = Math.max(1, Math.ceil(dt * 60));
       for (let j = 0; j < iterations && playing(); j++) step(dt / iterations);
     }
@@ -3585,6 +3857,8 @@ export async function prepare(
       angle(hero.root.rotation.y, face(dash)),
       heavy,
       cinematic > 0 ? 1 - cinematic / 1.18 : 0,
+      0,
+      hud.reel === "taken" && hud.shot > 0.34,
     );
     ally.root.visible = !!roomLink && playing();
     if (ally.root.visible)
@@ -3595,14 +3869,19 @@ export async function prepare(
         allyCast > 0
           ? Math.max(0, 1 - allyCast / (allyHeavy ? 0.54 : 0.365))
           : 0,
-        0,
+        hud.companionHurt * 2.8,
         hud.guest ? Math.min(1, allyHeld / 0.65) : Number(remote.held),
         0,
         allyStyle,
         0,
         allyHeavy,
       );
-    const clone = fight && (hud.echo > 0 || echoFade > 0 || hud.ascend > 0);
+    wakeGold(hero, dt, playing() && !hud.reel && !rolling && !reduced);
+    aftermath(hero, hud);
+    if (ally.root.visible) aftermath(ally, hud, true);
+    ash(hud, hero, foe);
+    const clone =
+      !hud.reel && fight && (hud.echo > 0 || echoFade > 0 || hud.ascend > 0);
     shadow.root.visible = clone;
     if (clone) {
       const side = dir(hero.root.rotation.y + pi / 2);
@@ -3636,7 +3915,8 @@ export async function prepare(
             audio.cue("grit", 0.61, 0.79 + Math.random() * 0.4, 0.023);
           fx.ripple(f.point, 0.19 + speed * 0.19);
         }
-    exposed.visible = hud.guest ? hud.exposed : hitWindow > 0;
+    exposed.visible =
+      !hunt.stolen && !hud.reel && (hud.guest ? hud.exposed : hitWindow > 0);
     exposed.rotation.z = time * 2.7;
     foe.y =
       fight &&
@@ -3655,8 +3935,19 @@ export async function prepare(
       enemyHurt,
       camera,
     );
-    wolf.update(dt, time, hunt, enemy.root, enemyHurt);
-    audio.hush(hunt.phase === "snuff" || hunt.phase === "drop");
+    wolf.update(
+      dt,
+      time,
+      hunt,
+      enemy.root,
+      enemyHurt,
+      (hud.reel === "victory" || hud.reel === "survived") && hud.shot > 0.55,
+    );
+    audio.hush(
+      hunt.phase === "snuff" ||
+        hunt.phase === "drop" ||
+        (!!hud.reel && (hud.reel === "taken" || hud.shot < 2.35)),
+    );
     if (hunt.phase === "snuff") {
       yaw +=
         angle(yaw, face(subject().clone().sub(foe))) *
@@ -3717,19 +4008,20 @@ export async function prepare(
       danger.visible &&
       !curse &&
       warningLeft > 0 &&
-      warningLeft < 0.235 &&
+      canCounter() &&
       (hook.phase !== "throw" || hook.slot === Number(hud.guest)) &&
       subject().distanceTo(target) < range &&
       hud.stamina >= 24 &&
       hud.roll === 0;
-    if (!hud.guest) hud.exposed = fight && hitWindow > 0;
+    if (!hud.guest) hud.exposed = !hunt.stolen && fight && hitWindow > 0;
     beacon.visible = hud.mode === "title" || hud.mode === "explore";
     beacon.rotation.z = time * 0.2;
     hero.root.visible = hud.mode !== "haven";
     const here = subject(),
       cache = itinerary[hud.room];
     beacon.position.z = base() - 12.37;
-    beacon.visible = beacon.visible && !hud.open && !delay && !hud.rescue;
+    beacon.visible =
+      !hud.reel && beacon.visible && !hud.open && !delay && !hud.rescue;
     decorate(
       time,
       dt,
@@ -3738,7 +4030,7 @@ export async function prepare(
       here,
       cache.side * (size(hud.room) - 0.65),
       cache.z,
-      hud.cache && playing(),
+      hud.cache && playing() && !hud.reel,
       hud.mode === "haven",
       hud.haunt,
       hud.visit,

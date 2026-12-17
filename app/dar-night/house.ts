@@ -23,7 +23,7 @@ export const shades = [
   {
     name: "سارق الضوّ",
     skin: 0,
-    hp: 1880,
+    hp: 2480,
     color: 0x568877,
     damage: 12,
     tempo: 1.03,

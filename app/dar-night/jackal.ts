@@ -54,6 +54,35 @@ export function jackal(scene: T.Scene, body: T.Group, glow: T.Texture) {
     }
     return flare(head, glow, 0xff4c09, s * 0.195, 0.11, 0.565, 0.94, 1.18);
   });
+  // Six curls of stolen light share a dynamic strip mesh, including the
+  // charcoal interior and the luminous edge facing the player.
+  const veil = new T.BufferGeometry();
+  const count = 28;
+  const vertex = new T.BufferAttribute(new Float32Array(count * 6 * 9), 3);
+  const tint: number[] = [],
+    indices: number[] = [];
+  for (let v = 0; v < 6; v++)
+    for (let i = 0; i < count; i++) {
+      const k = (v * count + i) * 3;
+      tint.push(0.001, 0.002, 0.01, 0.004, 0.006, 0.025, 0.02, 0.64, 0.61);
+      if (i)
+        for (let j = k; j <= k + 1; j++)
+          indices.push(j - 3, j - 2, j, j - 2, j + 1, j);
+    }
+  veil.setAttribute("position", vertex);
+  veil.setAttribute("color", new T.Float32BufferAttribute(tint, 3));
+  veil.setIndex(indices);
+  const shroud = mesh(
+    all,
+    veil,
+    new T.MeshBasicMaterial({
+      side: T.DoubleSide,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  shroud.frustumCulled = false;
   const lamp = flare(spine, glow, 0x12ffee, 0, -0.623, 1.36, 1.59, 1.12);
   const core = flare(spine, glow, 0xeaffee, 0, -0.623, 1.364, 0.43, 1.44);
   const charge = flare(jaw, glow, 0xff3e0a, 0, -0.008, 0.623, 1);
@@ -97,20 +126,28 @@ export function jackal(scene: T.Scene, body: T.Group, glow: T.Texture) {
     h: Hunt,
     enemy: T.Group,
     hurt: number,
+    dissolved = false,
   ) {
     const dead = death >= 0;
+    if (dissolved && !dead) {
+      all.visible = false;
+      return;
+    }
     if (dead) {
       death += dt;
       if (death >= 1.26) {
         reset();
         return;
       }
-    } else if (h.phase === "quiet" || (h.phase === "snuff" && h.left > 1.19)) {
+    } else if (h.phase === "quiet" || (h.phase === "snuff" && h.left > 6.37)) {
       if (all.visible) reset();
       return;
     }
     const descent = h.phase === "drop" ? progress(h) : 0;
     const floating = h.phase === "snuff";
+    const descentTime = floating ? curve((3.64 - h.left) / 0.87) : 0;
+    const sweep = h.phase === "sweep" ? curve((progress(h) - 0.36) / 0.64) : 0;
+    const bluff = h.phase === "feint" ? Math.sin(progress(h) * pi) : 0;
     const leap = air(h),
       flight = Math.sin(leap * pi);
     const settle =
@@ -122,7 +159,7 @@ export function jackal(scene: T.Scene, body: T.Group, glow: T.Texture) {
     const coil =
       h.phase === "spring"
         ? curve(progress(h) * 1.82) * (1 - curve(leap * 4))
-        : 0;
+        : bluff * 0.98;
     const lost =
       h.phase === "rest" ? curve(progress(h) * 4) * curve(h.left / 0.28) : 0;
     const sink = curve(death / 1.12);
@@ -136,21 +173,62 @@ export function jackal(scene: T.Scene, body: T.Group, glow: T.Texture) {
       speed = T.MathUtils.damp(speed, stalk, 12, dt);
       cycle += Math.min(delta, 0.22) * 3.42;
       body.position.copy(enemy.position);
-      body.rotation.y = enemy.rotation.y - h.side * speed * 0.89;
+      body.rotation.y =
+        enemy.rotation.y - h.side * speed * 0.89 + sweep * pi * 2 * h.side;
     }
     all.visible = true;
     const height = floating
-      ? 3.16
+      ? 3.16 * (1 - descentTime)
       : h.phase === "drop"
         ? 3.16 * (1 - descent * descent)
         : flight * 1.47;
     body.position.y = height - 1.27 * sink;
     const rise = Math.sin(t * 3.9);
+    shroud.visible = floating || h.stolen || dead;
+    if (shroud.visible) {
+      shroud.position.copy(body.position);
+      shroud.material.opacity = dead
+        ? 1 - sink
+        : floating
+          ? curve((6.37 - h.left) / 0.75) * (1 - descentTime)
+          : 0.87;
+      for (let v = 0; v < 6; v++)
+        for (let i = 0; i < count; i++) {
+          const u = i / (count - 1),
+            ang = t * 2.7 + (v * pi) / 3 + u * 3.86;
+          const r =
+            1.27 + u * 0.83 + 0.18 * Math.sin(ang * 3 + u * 5) + sink * 2;
+          // Let the ribbons dip around the muzzle, keeping both eyes readable.
+          const front = curve((Math.sin(ang + body.rotation.y) - 0.35) / 0.55);
+          const y =
+            0.32 +
+            u * (2.03 - 1.16 * front) +
+            0.19 * Math.sin(ang * 3 + t + u) +
+            sink * 4;
+          const w =
+            Math.sin(u * pi) *
+            (0.092 + 0.041 * Math.cos(v + t * 6)) *
+            (1 - 0.46 * front);
+          const k = (v * count + i) * 3;
+          for (let j = 0; j < 3; j++) {
+            const x = r + j * w * 0.4;
+            vertex.setXYZ(
+              k + j,
+              x * Math.cos(ang),
+              y + w * (j === 0 ? -1 : j === 1 ? 0.72 : 1),
+              x * Math.sin(ang),
+            );
+          }
+        }
+      vertex.needsUpdate = true;
+    }
     spine.position.y =
       1.308 +
       0.026 * rise +
       0.041 * Math.cos(2 * cycle) * speed -
       0.35 * coil -
+      0.31 * Math.sin(pi * sweep) -
+      0.25 * Math.sin(pi * descentTime) -
       0.3 * settle -
       0.29 * lost -
       0.54 * sink;
@@ -231,9 +309,12 @@ export function jackal(scene: T.Scene, body: T.Group, glow: T.Texture) {
       paw.rotateX(flight * (front ? -0.43 : 0.69));
     }
 
-    const light = (floating ? curve((1.19 - h.left) / 0.43) : 1) * (1 - sink);
+    const light = (floating ? curve((6.37 - h.left) / 0.76) : 1) * (1 - sink);
     for (const eye of eyes)
       eye.material.opacity = (1.01 + 0.21 * rise + coil) * light;
+    body.scale.setScalar(
+      floating ? 0.01 + 0.99 * curve((6.37 - h.left) / 0.86) : 1,
+    );
     fur.emissive.setRGB(
       0.009 + 0.42 * hurt + 0.054 * coil,
       0.006 + 0.096 * hurt,
@@ -241,7 +322,7 @@ export function jackal(scene: T.Scene, body: T.Group, glow: T.Texture) {
     );
     charge.material.opacity = (coil + flight) * 0.96;
     lamp.material.opacity =
-      (floating ? 0 : 0.79 + lost + 0.12 * rise) * (1 - sink);
+      (floating || h.stolen ? 0 : 0.79 + lost + 0.12 * rise) * (1 - sink);
     core.material.opacity = lamp.material.opacity;
     lamp.getWorldPosition(pos);
     sparks.count = dead || floating || lost > 0.01 ? 54 : 24;

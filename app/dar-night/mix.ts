@@ -1,5 +1,9 @@
 import { words, type Line } from "./lines";
 const scores = {
+  nightwind: 0.61,
+  lastbreath: 0.72,
+  unravel: 0.79,
+  falseclaw: 0.9,
   kindle: 0.68,
   splitwax: 0.82,
   douse: 0.84,
