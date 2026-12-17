@@ -1,6 +1,8 @@
 export type Leader = "noura" | "driss" | "hiba";
 export type Phase = "play" | "draft" | "win" | "loss";
 export type Input = {
+  ax?: number;
+  ay?: number;
   x: number;
   y: number;
   dash: number;
@@ -9,6 +11,7 @@ export type Input = {
   held: boolean;
   charged: boolean;
   special: number;
+  ult?: number;
   pick: number;
 };
 export type Point = { x: number; y: number };

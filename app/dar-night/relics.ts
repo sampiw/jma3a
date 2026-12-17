@@ -177,10 +177,11 @@ export function relics(
     root.visible = age >= 0;
     lamp.intensity = 0;
     if (!root.visible) return;
+    const z = court ? 40 * Math.round(origin.z / 40) : 0;
     root.position.set(
       court ? T.MathUtils.clamp(origin.x, -6, 6) : 0,
       0,
-      court ? T.MathUtils.clamp(origin.z, -8, 7) : -2.7,
+      court ? T.MathUtils.clamp(origin.z, z - 8, z + 7) : -2.7,
     );
     const opening = ease((age - 1.87) / 0.9),
       rise = ease((age - 2.31) / 0.99);
@@ -235,6 +236,6 @@ export function relics(
         ),
       );
     eye.x = T.MathUtils.clamp(eye.x, -8.6, 8.6);
-    eye.z = Math.min(11.7, eye.z);
+    eye.z = Math.min(z + 11.7, eye.z);
   };
 }

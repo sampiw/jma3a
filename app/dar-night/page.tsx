@@ -26,6 +26,7 @@ import {
   Eye,
   Flame,
 } from "lucide-react";
+import { rooms, shades, charms } from "./house";
 import { empty, prepare } from "./play";
 import s from "./night.module.css";
 
@@ -234,7 +235,7 @@ export default function Night() {
       )}
       {v.mode !== "loading" && v.mode !== "release" && v.mode !== "ending" && (
         <div className={s.tools}>
-          {active ? (
+          {active && !v.guest ? (
             <button aria-label="Pause" onClick={() => act("pause")}>
               <Pause />
             </button>
@@ -271,16 +272,117 @@ export default function Night() {
             <strong>عرس الجنون</strong>
           </a>
           <h2>الليلة اللّولة　·　العهد المسكون</h2>
-          <button className={s.start} onClick={() => act("begin")}>
-            <Flame size={18} /> دخل للدار <ArrowLeft size={18} />
-          </button>
+          {v.fail && (
+            <p role="alert">تعذّر الاتصال. تأكّد من الرابط وعاود جرّب.</p>
+          )}
+          {!v.invite && (
+            <button className={s.start} onClick={() => act("begin")}>
+              <Flame size={18} /> دخل للدار <ArrowLeft size={18} />
+            </button>
+          )}
+          <div className={s.menuRow}>
+            <button onClick={() => act("pair")}>
+              {v.invite ? "دخل عند صاحبك" : "لعب بجوج"}
+            </button>
+            <button onClick={() => act(v.invite ? "leave" : "haven")}>
+              {v.invite ? "رجوع" : "خيمة يامنة　✦ " + v.memory.souls}
+            </button>
+          </div>
           <button className={s.listen} aria-pressed={song} onClick={listen}>
             <AudioLines size={15} />
             {song ? "حبس الموسيقى" : "سمع أغنية آ نورة"}
           </button>
         </section>
       )}
-      {(picking || pact) && (
+      {(v.mode === "wait" || v.offline) && (
+        <div className={s.overlay}>
+          <h2>
+            {v.offline
+              ? "تقطّع الاتصال…"
+              : v.guest
+                ? "كندخلو للدار…"
+                : "عيّط لصاحبك"}
+          </h2>
+          {v.code && !v.guest && (
+            <>
+              <strong dir="ltr" data-room={v.code}>
+                {v.code}
+              </strong>
+              <p>
+                نورة ودريس، بجوج بقلب واحد. نورة كتختار البركات ودريس كيساندها
+                بالرعد.
+              </p>
+              <button
+                className={s.start}
+                onClick={async (e) => {
+                  const url =
+                      location.origin + location.pathname + "?room=" + v.code,
+                    button = e.currentTarget;
+                  try {
+                    await navigator.clipboard.writeText(url);
+                    button.textContent = "تنسخ الرابط";
+                  } catch {
+                    window.prompt("نسخ الرابط", url);
+                  }
+                }}
+              >
+                نسخ رابط الدعوة
+              </button>
+            </>
+          )}
+          <button className={s.listen} onClick={() => act("leave")}>
+            رجع للبداية
+          </button>
+        </div>
+      )}
+      {v.mode === "haven" && (
+        <section className={s.haven}>
+          <div>
+            <small>
+              ملجأ الرّواح　✦ {v.memory.souls}　·　الموتات {v.memory.deaths}
+            </small>
+            <h2>لالّة يامنة</h2>
+            <p>{v.subtitle || "اللي شريتي هنا كيبقى معاك فكلّ ليلة."}</p>
+            {!v.guest &&
+              charms.map((item, i) => {
+                const owned = !!(v.memory.owned & (1 << i));
+                return (
+                  <button
+                    key={item.name}
+                    data-charm={i}
+                    disabled={owned || v.memory.souls < item.cost}
+                    onClick={() => act("buy-" + i)}
+                  >
+                    <span>
+                      {item.name}
+                      <em>{item.desc}</em>
+                    </span>
+                    <strong>{owned ? "عندك" : "✦ " + item.cost}</strong>
+                  </button>
+                );
+              })}
+            {!v.guest && (
+              <button
+                className={s.start}
+                onClick={() => act(v.visit ? "continue" : "begin")}
+              >
+                {v.visit ? "كمّل الرحلة" : "بدا ليلة جديدة"}{" "}
+                <ArrowLeft size={16} />
+              </button>
+            )}
+            <button className={s.listen} onClick={() => act("leave")}>
+              رجع للبداية
+            </button>
+          </div>
+        </section>
+      )}
+      {v.guest && (picking || pact) && (
+        <div className={s.overlay}>
+          <h2>تسنّى نورة تختار…</h2>
+          <p>{v.subtitle}</p>
+        </div>
+      )}
+      {!v.guest && (picking || pact) && (
         <section className={s.draft} key={v.mode + v.wave}>
           <div className={s.ornament}>
             {pact
@@ -370,9 +472,26 @@ export default function Night() {
       )}
       {active && (
         <>
+          <div className={s.progress} data-area={v.room}>
+            {rooms[v.room].name}　<bdi dir="ltr">{v.room + 1} / 6</bdi>　✦{" "}
+            {v.code ? v.souls : v.memory.souls}
+          </div>
+          {v.visit && !v.guest && !v.paused && (
+            <button className={s.trade} onClick={() => act("trade")}>
+              ✦　هضر مع يامنة
+            </button>
+          )}
           <div className={s.stats}>
             <div>
-              <strong>{v.contract ? "نورة · ملعونة" : "نورة"}</strong>
+              <strong>
+                {v.code
+                  ? v.guest
+                    ? "دريس · نورة"
+                    : "نورة · دريس"
+                  : v.contract
+                    ? "نورة · ملعونة"
+                    : "نورة"}
+              </strong>
               <span>
                 {v.hp} / {v.maxHp}
               </span>
@@ -387,8 +506,16 @@ export default function Night() {
           {v.mode === "fight" ? (
             <div className={s.boss}>
               <b>
-                {v.trial ? "الحاجز مسدود" : bosses[v.wave].name}{" "}
-                <small dir="ltr">{v.wave + 1} / 3</small>
+                {v.trial
+                  ? "الحاجز مسدود"
+                  : v.shade >= 0
+                    ? shades[v.shade].name
+                    : bosses[v.wave].name}{" "}
+                <small dir="ltr">
+                  {v.shade >= 0
+                    ? v.guard + 1 + " / " + rooms[v.room].guards
+                    : v.wave + 1 + " / 3"}
+                </small>
               </b>
               <i>
                 <em style={{ width: v.boss + "%" }} />
@@ -404,8 +531,28 @@ export default function Night() {
             </div>
           ) : (
             <div className={s.quest}>
-              تبع الصوت حتّى توصل للباب <span>{v.meters} م</span>
+              {v.rescue ? (
+                <>
+                  {v.inside ? "بقا وسط الضوّ" : "تبع الضوّ لخضر"}　
+                  <span dir="ltr">{Math.floor(v.rescued * 100)}%</span>
+                </>
+              ) : (
+                <>
+                  {v.open
+                    ? "دوز لـ" + rooms[Math.min(5, v.room + 1)].name
+                    : rooms[v.room].name}{" "}
+                  <span>{v.approach > 0 ? "ردّ بالك" : v.meters + " م"}</span>
+                </>
+              )}
             </div>
+          )}
+          {v.rescue && !v.inside && (
+            <b
+              className={s.arrow}
+              style={{ transform: "rotate(" + -v.bearing + "rad)" }}
+            >
+              ▲
+            </b>
           )}
           {fighting && !v.paused && (
             <>
@@ -461,8 +608,8 @@ export default function Night() {
                     "spell",
                     v.spell,
                     7,
-                    schools[v.school].short,
-                    sigils[v.school],
+                    v.guest ? "الرعد" : schools[v.school].short,
+                    v.guest ? CloudLightning : sigils[v.school],
                     "R",
                   )}
                 {fighting && hot("ult", 0, 1, "الخاتم", Eclipse, "T")}
@@ -532,13 +679,26 @@ export default function Night() {
               <output dir="ltr">{monster}%</output>
             </label>
           )}
-          <button
-            className={s.start}
-            onClick={() => act(v.paused ? "pause" : "begin")}
-          >
-            {v.paused ? <Play size={18} /> : <RotateCcw size={18} />}
-            {v.paused ? "كمّل" : "عاود الليلة"}
-          </button>
+          {!v.guest && (
+            <button
+              className={s.start}
+              onClick={() =>
+                act(v.paused ? "pause" : v.mode === "loss" ? "haven" : "begin")
+              }
+            >
+              {v.paused ? <Play size={18} /> : <RotateCcw size={18} />}
+              {v.paused
+                ? "كمّل"
+                : v.mode === "loss"
+                  ? "رجع لملجأ الرّواح"
+                  : "عاود الليلة"}
+            </button>
+          )}
+          {v.code && (
+            <button className={s.listen} onClick={() => act("leave")}>
+              خرج من البيت
+            </button>
+          )}
           {win && (
             <a href="/dar-night/wedding" className={s.start}>
               كمّل لعرس الجنون <ArrowLeft size={16} />

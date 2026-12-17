@@ -23,7 +23,7 @@ const encode = (data: unknown) =>
     typeof v === "number" ? Math.round(v * 1000) / 1000 : v,
   );
 async function send<W>(
-  wedding: boolean,
+  wedding: boolean | "house",
   code: string,
   input: Input,
   world: W | null,
@@ -31,7 +31,10 @@ async function send<W>(
   signal?: string,
 ): Promise<Reply<W> & { signal?: string }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const timer = setTimeout(
+    () => controller.abort(),
+    typeof wedding === "string" && !code ? 30000 : 7000,
+  );
   try {
     const res = await fetch("/api/dar-lghoula", {
       method: "POST",
@@ -51,8 +54,15 @@ export async function enter<W = World>(
   code: string,
   leader: Leader,
   validateWedding?: (w: unknown) => w is W,
+  mode?: "house",
 ): Promise<RoomLink<W>> {
-  const room = await send<W>(!!validateWedding, code, idle(), null, leader);
+  const room = await send<W>(
+    mode ?? !!validateWedding,
+    code,
+    idle(),
+    null,
+    leader,
+  );
   if (code && room.slot === 0)
     throw new Error("Open the invite on your friend’s device.");
   let pc: RTCPeerConnection | undefined, pipe: RTCDataChannel | undefined;
@@ -79,11 +89,21 @@ export async function enter<W = World>(
           return;
         const i = p.input;
         if (
-          ![i.x, i.y, i.skill, i.dash, i.pick, i.attack, i.special].every(
-            Number.isFinite,
-          ) ||
+          ![
+            i.x,
+            i.y,
+            i.skill,
+            i.dash,
+            i.pick,
+            i.attack,
+            i.special,
+            i.ult ?? 0,
+          ].every(Number.isFinite) ||
           typeof i.held !== "boolean" ||
           typeof i.charged !== "boolean" ||
+          ![i.ax ?? 0, i.ay ?? 0].every(
+            (v) => Number.isFinite(v) && Math.abs(v) <= 1,
+          ) ||
           Math.abs(i.x) > 1 ||
           Math.abs(i.y) > 1 ||
           !Number.isInteger(i.pick)
@@ -170,7 +190,7 @@ export async function enter<W = World>(
         if (performance.now() > refresh) {
           refresh = performance.now() + 1200;
           void send(
-            !!validateWedding,
+            mode ?? !!validateWedding,
             room.code,
             input,
             world,
@@ -181,7 +201,7 @@ export async function enter<W = World>(
         return latest;
       }
       const reply = await send(
-        !!validateWedding,
+        mode ?? !!validateWedding,
         room.code,
         input,
         world,

@@ -1064,3 +1064,185 @@
     animation: none;
   }
 }
+
+.menuRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.menuRow button,
+.haven button:not(.start) {
+  color: #ffe3b0;
+  padding: 8px 16px;
+  border: 1px solid #ebc27f61;
+  border-radius: 20px;
+  background: #100d14dc;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 750;
+}
+.progress {
+  position: absolute;
+  top: max(73px, 9.5vh);
+  right: max(2.5vw, env(safe-area-inset-right));
+  font-weight: 700;
+  font-size: 12px;
+  text-shadow: 0 1px 4px #000;
+  color: #f8d398;
+  pointer-events: none;
+}
+.haven {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: linear-gradient(
+    90deg,
+    #040612f5 1%,
+    #0e0915dc 31%,
+    transparent 61%
+  );
+  display: flex;
+  align-items: safe center;
+  justify-content: flex-end;
+  padding: 18px 4vw;
+  color: #ffe4bc;
+}
+.haven > div {
+  width: min(420px, 39vw);
+  text-align: right;
+  display: grid;
+  gap: clamp(5px, 1.4vh, 18px);
+}
+.haven small {
+  letter-spacing: 0;
+}
+.haven h2 {
+  font:
+    bold clamp(28px, 6vh, 68px) "Traditional Arabic",
+    serif;
+}
+.haven p {
+  min-height: 3em;
+  font-size: clamp(13px, 2.2vh, 19px);
+}
+.haven button[data-charm] {
+  display: flex;
+  text-align: right;
+  justify-content: space-between;
+  align-items: center;
+  border-radius: 9px;
+  background: linear-gradient(90deg, #512d245c, #100917ec);
+}
+.haven button[data-charm]:disabled {
+  color: #cabfae;
+  border-color: #ffeabc26;
+  cursor: default;
+}
+.haven button strong {
+  color: var(--gold);
+  white-space: nowrap;
+}
+.haven em {
+  display: block;
+  font: 500 12px/1.6 system-ui;
+}
+.haven .listen {
+  justify-self: center;
+}
+.root .overlay:has([data-room]) {
+  z-index: 6;
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .root .title {
+    gap: 4px;
+    padding-top: 44px;
+  }
+  .root .title h1 {
+    font-size: clamp(32px, 10vh, 55px);
+  }
+  .root .title .wedding {
+    min-height: 60px;
+    padding: 4px 10px;
+  }
+  .title .listen {
+    margin-top: 0;
+    padding: 5px 9px;
+  }
+  .menuRow button {
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+  .progress {
+    top: 56px;
+    font-size: 10px;
+  }
+  .haven {
+    padding-block: 8px;
+  }
+  .haven > div {
+    width: 43vw;
+    gap: 3px;
+  }
+  .haven button[data-charm] {
+    padding: 3px 10px;
+    font-size: 13px;
+  }
+  .haven .listen {
+    margin-top: 0;
+    padding: 4px 10px;
+  }
+  .haven p {
+    min-height: 2.5em;
+  }
+}
+@media (orientation: portrait) {
+  .title .menuRow {
+    position: absolute;
+    bottom: 3%;
+  }
+  .progress {
+    top: 59px;
+    font-size: 10px;
+  }
+  .haven {
+    background: linear-gradient(
+      0deg,
+      #050711fa 20%,
+      #050711bb 52%,
+      transparent 81%
+    );
+    align-items: safe flex-end;
+  }
+  .haven > div {
+    width: 100%;
+  }
+}
+
+.arrow {
+  position: absolute;
+  left: 49%;
+  top: 36%;
+  font: 900 26px system-ui;
+  color: #75ffcb;
+  text-shadow:
+    0 0 13px #11674c,
+    0 1px 3px #041310;
+  pointer-events: none;
+}
+.trade {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  border: 1px solid #eabc6c;
+  background: #211015de;
+  color: #ffe0a3;
+  box-shadow: 0 3px 22px #b8772c4a;
+  border-radius: 25px;
+  font-size: 14px;
+  cursor: pointer;
+  font-weight: 800;
+  z-index: 2;
+}

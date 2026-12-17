@@ -4,6 +4,58 @@ import { Stride, envelope } from "../app/dar-night/motion";
 
 describe("Dar Lghoula foot placement", () => {
   it.each([30, 60, 120])(
+    "keeps ground contact at a walk and allows flight in a sprint at %i Hz",
+    (hz) => {
+      const gait = new Stride(),
+        p = new Vector3();
+      gait.advance(p, 0, 0, 0);
+      for (const speed of [1.55, 6.1]) {
+        let flight = 0,
+          heel = false,
+          toe = false;
+        for (let i = 0; i < 2 * hz; i++) {
+          p.z += speed / hz;
+          gait.advance(p, 0, 1 / hz, 0);
+          if (i < hz / 2) continue;
+          if (gait.feet.every((f) => !f.planted)) flight++;
+          for (const f of gait.feet) {
+            if (!f.planted) continue;
+            heel ||= f.tilt < -0.05;
+            toe ||= f.tilt > 0.1;
+            expect(Math.abs(f.z)).toBeLessThan(0.41);
+          }
+        }
+        expect(flight > 0).toBe(speed > 2);
+        expect(heel && toe).toBe(true);
+      }
+      for (let i = 0; i < hz; i++) {
+        gait.advance(p, 0, 1 / hz, 0);
+        expect(gait.feet.some((f) => f.land)).toBe(false);
+      }
+      for (const f of gait.feet) {
+        expect(f.point.z).toBeCloseTo(p.z);
+        expect(f.y).toBeCloseTo(0.083);
+        expect(f.tilt).toBeCloseTo(0);
+      }
+    },
+  );
+  it("resets both feet immediately when moving to a new spawn", () => {
+    const gait = new Stride(),
+      p = new Vector3();
+    for (let i = 0; i < 60; i++) {
+      p.x += 0.09;
+      gait.advance(p, 0, 1 / 60, 0);
+      for (const f of gait.feet)
+        expect(f.x * f.side + 0.096).toBeGreaterThan(0);
+    }
+    gait.advance(p.set(0, 0, 8), Math.PI, 1 / 60, 0);
+    for (const f of gait.feet) {
+      expect(f.point.z).toBeCloseTo(8);
+      expect(f.y).toBeCloseTo(0.083);
+      expect(f.land).toBe(false);
+    }
+  });
+  it.each([30, 60, 120])(
     "plants each supporting foot through the stride at %i Hz",
     (hz) => {
       const gait = new Stride(),

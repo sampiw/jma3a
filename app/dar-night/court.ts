@@ -19,6 +19,7 @@ export function court(
   atlas: T.Texture,
   wardrobe: T.Texture,
   glow: T.Texture,
+  connect?: (stage: T.Group, floor: T.ShaderMaterial) => void,
 ) {
   scene.background = new T.Color(0x202c4a);
   const fog = (scene.fog = new T.FogExp2(0x263654, 0.038));
@@ -93,61 +94,81 @@ export function court(
       n = side % 2 ? 7 : 5,
       span = width / n;
     const level = side === 0 ? 7.65 : 8.3;
-    box(g, dark, 0, 4, z - 1, width + 0.5, 8, 0.2);
+    if (connect && side % 2 === 0) {
+      for (const s of [-1, 1]) box(g, dark, s * 6.6, 4, z - 1, 9, 8, 0.2);
+      box(g, dark, 0, 6.5, z - 1, 4.4, 3.1, 0.2);
+    } else box(g, dark, 0, 4, z - 1, width + 0.5, 8, 0.2);
     for (let j = 0; j < n; j++) {
       const x = (j - (n - 1) / 2) * span,
         gate = j === (n - 1) / 2 && side === 0;
-      wall(g, gate ? door : arch, x, 2.54, z, span + 0.015, 5.08);
-      if (gate) {
+      if (connect && side % 2 === 0 && j === (n - 1) / 2) {
         for (const s of [-1, 1]) {
-          box(g, brass, s * 0.45, 2.05, z + 0.04, 0.12, 0.2, 0.11);
-          mesh(
-            g,
-            new T.TorusGeometry(0.153, 0.027, 6, 20),
-            brass,
-            s * 0.45,
-            1.94,
-            z + 0.116,
-          );
+          box(g, brass, x + s * 2.14, 2.43, z, 0.095, 4.88, 0.24);
+          box(g, wood, x + s * 2.03, 2.45, z - 0.14, 0.15, 4.96, 0.26);
         }
-        for (let j = 0; j < 4; j++)
-          box(
-            g,
-            rock,
-            0,
-            0.057 + j * 0.111,
-            z + 0.28 * (4 - j),
-            4.9 - j * 0.12,
-            0.117,
-            0.57,
-          );
+        box(g, brass, x, 4.76, z, 4.32, 0.08, 0.21);
       } else {
-        wall(g, wood, x, 1.98, z - 0.53, span * 0.74, 3.97);
-        wall(g, tiles, x, 0.575, z - 0.48, span, 0.99);
-        for (const s of [-1, 1]) {
-          box(g, cedar, x + s * span * 0.29, 1.98, z - 0.435, 0.13, 3.97, 0.13);
-          for (let k = 0; k < 5; k++)
+        wall(g, gate ? door : arch, x, 2.54, z, span + 0.015, 5.08);
+        if (gate) {
+          for (const s of [-1, 1]) {
+            box(g, brass, s * 0.45, 2.05, z + 0.04, 0.12, 0.2, 0.11);
+            mesh(
+              g,
+              new T.TorusGeometry(0.153, 0.027, 6, 20),
+              brass,
+              s * 0.45,
+              1.94,
+              z + 0.116,
+            );
+          }
+          for (let j = 0; j < 4; j++)
             box(
               g,
-              ember,
-              x + s * (0.2 + k * 0.094),
-              3.21,
-              z - 0.466,
-              0.019,
-              0.43,
-              0.048,
+              rock,
+              0,
+              0.057 + j * 0.111,
+              z + 0.28 * (4 - j),
+              4.9 - j * 0.12,
+              0.117,
+              0.57,
             );
-          for (let k = 0; k < 5; k++)
+        } else {
+          wall(g, wood, x, 1.98, z - 0.53, span * 0.74, 3.97);
+          wall(g, tiles, x, 0.575, z - 0.48, span, 0.99);
+          for (const s of [-1, 1]) {
             box(
               g,
               cedar,
-              x + s * 0.391,
-              3.03 + k * 0.091,
-              z - 0.419,
-              0.52,
-              0.027,
-              0.025,
+              x + s * span * 0.29,
+              1.98,
+              z - 0.435,
+              0.13,
+              3.97,
+              0.13,
             );
+            for (let k = 0; k < 5; k++)
+              box(
+                g,
+                ember,
+                x + s * (0.2 + k * 0.094),
+                3.21,
+                z - 0.466,
+                0.019,
+                0.43,
+                0.048,
+              );
+            for (let k = 0; k < 5; k++)
+              box(
+                g,
+                cedar,
+                x + s * 0.391,
+                3.03 + k * 0.091,
+                z - 0.419,
+                0.52,
+                0.027,
+                0.025,
+              );
+          }
         }
       }
       wall(
@@ -231,7 +252,9 @@ export function court(
         banners.push(banner);
       }
     }
-    for (const h of [0.04, 4.94, level])
+    for (const h of connect && side % 2 === 0
+      ? [4.94, level]
+      : [0.04, 4.94, level])
       box(g, cedar, 0, h, z + 0.052, width, 0.172, 0.59);
     for (let k = 0; k < 88; k++)
       box(g, cedar, width * (k / 88 - 0.5), 4.82, z + 0.22, 0.103, 0.207, 0.49);
@@ -386,7 +409,7 @@ export function court(
  vec2 dh=v.xz-hero.xz,de=v.xz-enemy.xz;
  col+=vec3(.018,.29,.27)*exp(-dot(dh,dh)*.65)*(.27+water)*(.45+beat);
  col+=vec3(.49,.032,.006)*exp(-dot(de,de)*.34)*(.34+water);
- for(int i=0;i<${lamps.length};i++){vec3 toLamp=vec3(lamps[i].x,2.8,lamps[i].y)-v;float d2=dot(toLamp,toLamp);
+ for(int i=0;i<${lamps.length};i++){vec3 toLamp=vec3(lamps[i].x,2.8,lamps[i].y+40.*floor(v.z/40.+.5))-v;float d2=dot(toLamp,toLamp);
  float hot=pow(max(0.,dot(r,normalize(toLamp))),50.);col+=vec3(1.,.36,.095)*(t.r*12./d2*exp(-d2*.024)+hot*(.035+water*.82)*min(1.,50./d2));}
  col=mix(col,vec3(.015,.033,.072),1.-exp(-pow(length(v-cameraPosition)*.033,2.)));
  gl_FragColor=vec4(col,1.);
@@ -394,7 +417,8 @@ export function court(
  #include <colorspace_fragment>
  }`,
   });
-  mesh(scene, new T.PlaneGeometry(24, 28), floor).rotation.x = -pi / 2;
+  if (connect) connect(stage, floor);
+  else mesh(scene, new T.PlaneGeometry(24, 28), floor).rotation.x = -pi / 2;
   const moon = new T.DirectionalLight(0xc1dcff, 2.12);
   moon.position.set(4, 9, -8);
   scene.add(moon, new T.HemisphereLight(0xaccbff, 0x807080, 1.28));
@@ -457,11 +481,19 @@ export function court(
     wave = 1,
     tint = "#55e1ef",
   ) => {
+    const dz = connect ? 40 * Math.round(hero.z / 40) : 0;
+    if (connect) {
+      lantern.position.z = dz - 10.2;
+      for (const o of [...banners, ...glows, ...haze]) {
+        o.userData.homeZ ??= o.position.z;
+        o.position.z = o.userData.homeZ + dz;
+      }
+    }
     sky.position.copy(hero);
     motes.position.set(
       0.6 * Math.sin(t * 0.35),
       Math.cos(t * 0.44) * 0.58,
-      0.5 * Math.sin(t * 0.52),
+      dz + 0.5 * Math.sin(t * 0.52),
     );
     glows.forEach((s, i) => {
       s.material.opacity =

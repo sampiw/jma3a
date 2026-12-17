@@ -500,49 +500,83 @@ export function actor(
       : envelope(cast, 0.115, 0.318, 0.405, 0.91);
     const gather = spirit ? 0 : envelope(cast, 0, 0.12, 0.14, 0.32);
     const recover = spirit ? 0 : envelope(cast, 0.42, 0.64, 0.69, 1);
+    // Ease out of the travel pose as the existing action takes over.
+    const travel = spirit
+      ? 0
+      : 1 -
+        Math.min(
+          1,
+          Math.max(
+            dodge,
+            rise,
+            chargeBlend,
+            hurt,
+            kneel,
+            envelope(cast, 0, 0.1, 0.79, 1),
+          ),
+        );
+    const blend = (action: number, locomotion: number) =>
+      T.MathUtils.lerp(action, locomotion, travel);
     const armDrive = -Math.cos(cycle - pi * 0.24) * stride;
+    const swingPhase = -Math.cos(cycle - 0.21);
     const bob = Math.cos(2 * cycle - pi * 0.76);
     const air = spirit ? 0.11 * Math.sin(t * 2.6) : 0;
     const breath = 0.5 + 0.5 * Math.sin(t * 2.6);
     const thrust = extend * (dual ? 1.32 : 1);
     const coil = chargeBlend + gather * 0.66;
     const bank = dodge * Math.sin(dashAngle);
+    // In a walk the pelvis rises over the planted leg. A runner
+    // compresses at mid-stance and rises between footfalls.
+    const jog = T.MathUtils.smoothstep(gait.speed, 1.75, 3.48);
+    const height = T.MathUtils.lerp(
+      -0.035 - 0.022 * Math.cos(2 * cycle - 0.38),
+      -0.061 - (0.037 + 0.016 * run) * Math.cos(2 * cycle - 1.42),
+      jog,
+    );
     hips.position.y =
       0.932 +
       air +
       0.01 * breath +
-      stride * (-0.056 - (0.018 + 0.014 * run) * bob) -
+      stride * blend(-0.056 - (0.018 + 0.014 * run) * bob, height) -
       0.255 * dodge -
       0.115 * hurt -
       0.068 * coil -
       0.035 * thrust;
     hips.position.x =
-      -0.039 * stride * Math.sin(cycle + 0.54) +
+      stride *
+        blend(
+          -0.039 * Math.sin(cycle + 0.54),
+          -(0.032 - 0.018 * jog) * Math.sin(cycle + 0.21),
+        ) +
       bank * 0.125 +
       0.036 * dir * extend;
     hips.position.z =
-      0.042 * stride + 0.074 * thrust - 0.042 * coil - 0.091 * hurt;
+      blend(0.042, 0.013) * stride +
+      0.074 * thrust -
+      0.042 * coil -
+      0.091 * hurt;
     spine.rotation.order = "YXZ";
     spine.rotation.x =
       0.042 +
       0.028 * breath +
-      stride * (0.08 + 0.176 * run) * gait.forward +
-      0.149 * gait.lean +
+      stride * blend(0.08 + 0.176 * run, 0.024 + 0.141 * run) * gait.forward +
+      blend(0.149, 0.071) * gait.lean +
       0.56 * dodge -
       0.49 * hurt +
       0.182 * thrust -
       0.135 * coil -
       0.067 * recover;
     spine.rotation.y =
-      -0.19 * armDrive * gait.forward +
+      blend(-0.19 * armDrive, swingPhase * stride * (0.095 + 0.095 * run)) *
+        gait.forward +
       dir * (0.6 * coil - 0.8 * extend + 0.14 * recover) * (dual ? 0.38 : 1) +
       0.071 * Math.sin(t * 1.9) * (1 - stride) +
       0.4 * bank +
       0.13 * gait.across;
     spine.rotation.z =
       -trail * 0.21 -
-      0.071 * armDrive -
-      0.21 * gait.across * stride -
+      blend(0.071, 0.026) * armDrive -
+      blend(0.21, 0.12) * gait.across * stride -
       0.48 * bank +
       dir * (0.18 * thrust - 0.11 * gather) +
       0.17 * hurt;
@@ -635,11 +669,22 @@ export function actor(
       const pumping = side * armDrive * gait.forward;
       const swing =
         (1 - 0.87 * Math.max(extend, chargeBlend, gather)) * (1 - dodge);
+      // Open the elbow behind the hip. Fold it on the forward stroke.
+      const drive = side * swingPhase * gait.forward;
+      const rest = -0.08 + 0.072 * side * Math.sin(t * 2.2);
+      const shoulder =
+        0.11 +
+        0.28 * jog +
+        drive * (0.32 + 0.39 * run) -
+        side * swingPhase * gait.across * 0.09;
+      const elbow =
+        0.37 + 0.76 * jog + 0.15 * run - drive * (0.18 + 0.11 * run);
       upper.rotation.order = "ZXY";
       upper.rotation.x =
-        -0.08 +
-        0.072 * side * Math.sin(t * 2.2) +
-        pumping * (0.4 + run * 0.29) * swing -
+        blend(
+          rest + pumping * (0.4 + run * 0.29) * swing,
+          T.MathUtils.lerp(rest, shoulder, stride),
+        ) -
         1.49 * active +
         0.56 * wind +
         0.43 * extend * (lead ? 0 : 1) +
@@ -651,7 +696,7 @@ export function actor(
         side *
         (0.175 +
           0.055 * breath +
-          0.068 * stride +
+          blend(0.068, -0.015) * stride +
           0.31 * wind +
           dodge * 0.69 +
           active * (dual ? 0.2 : 0.018) +
@@ -659,7 +704,11 @@ export function actor(
           0.22 * hurt);
       upper.rotation.y = side * (0.15 + 0.26 * wind - 0.26 * active);
       arm.rotation.x =
-        -(0.39 + 0.76 * stride + 0.26 * run - 0.21 * pumping) * swing -
+        -blend(
+          0.39 + 0.76 * stride + 0.26 * run - 0.21 * pumping,
+          T.MathUtils.lerp(0.39, elbow, stride),
+        ) *
+          swing -
         1.19 * wind -
         0.16 * active -
         0.32 * dodge -
@@ -692,7 +741,10 @@ export function actor(
       );
       aura.material.opacity = 0.65 + charge * 0.35;
     }
-    const drive = stride * (0.77 + 0.23 * run) + dodge * 0.69 + thrust * 0.28;
+    const drive =
+      stride * blend(0.77 + 0.23 * run, 0.22 + 0.68 * run) +
+      dodge * 0.69 +
+      thrust * 0.28;
     airSpeed += (drive - coatPull) * dt * 69;
     airSpeed *= Math.exp(-dt * 9.2);
     coatPull += airSpeed * dt;

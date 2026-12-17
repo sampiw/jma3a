@@ -13,6 +13,7 @@ const token = (
 const db = url && token ? new Redis({ url, token }) : null;
 const count = z.number().int().min(0).max(1e8),
   axis = z.number().min(-1).max(1);
+import { houseState } from "@/app/dar-night/party";
 import { weddingState } from "@/app/dar-night/wedding/state";
 const common = z.object({
   signal: z.string().max(12000).optional(),
@@ -21,16 +22,20 @@ const common = z.object({
   input: z.object({
     x: axis,
     y: axis,
+    ax: axis.optional(),
+    ay: axis.optional(),
     dash: count,
     skill: count,
     attack: count.default(0),
     held: z.boolean().default(false),
     charged: z.boolean().default(false),
     special: count.default(0),
+    ult: count.optional(),
     pick: z.number().int().min(-1).max(2),
   }),
 });
 const schema = z.union([
+  common.extend({ wedding: z.literal("house"), world: houseState.nullable() }),
   common.extend({ wedding: z.literal(true), world: weddingState.nullable() }),
   common.extend({
     wedding: z.literal(false).optional(),
@@ -98,7 +103,13 @@ export async function POST(req: NextRequest) {
       string | { slot: number; online: boolean; peer: string }
     >(
       swap,
-      [(data.wedding ? "dar:wed:" : "dar:v1:") + code],
+      [
+        (data.wedding === "house"
+          ? "dar:house:"
+          : data.wedding
+            ? "dar:wed:"
+            : "dar:v1:") + code,
+      ],
       [
         id,
         Date.now(),

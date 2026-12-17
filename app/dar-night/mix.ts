@@ -1,5 +1,8 @@
 import { words, type Line } from "./lines";
 const scores = {
+  hinge: 0.59,
+  murmurs: 0.41,
+  mirror: 0.52,
   volt: 0.42,
   shell: 0.29,
   pulse: 0.69,
