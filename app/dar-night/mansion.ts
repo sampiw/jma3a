@@ -13,6 +13,7 @@ import {
   pi,
   batch,
 } from "./art";
+import { burn, wick } from "./lamps";
 import { actor } from "./actors";
 import { rooms, origin, size } from "./house";
 
@@ -35,6 +36,8 @@ export function mansion(
     flame = lit(0xffce78),
     cloth = tile(robe, 2),
     scarlet = solid(0x7f0b28);
+  const dim = { value: 0 };
+  wick(flame, dim);
   const glass = new T.MeshStandardMaterial({
     color: 0x19203e,
     metalness: 0.62,
@@ -435,6 +438,18 @@ export function mansion(
   batch(stand);
   const omen = actor(scene, robe, glow);
   omen.phantom();
+  const glimmers: { item: T.Sprite; x: number; z: number; base: number }[] = [];
+  for (const part of [...decor, ...links]) {
+    part.traverse((o) => {
+      if (o instanceof T.Sprite)
+        glimmers.push({
+          item: o,
+          x: o.position.x,
+          z: o.position.z,
+          base: o.material.opacity,
+        });
+    });
+  }
   const lantern = new T.PointLight(0xff9238, 12, 8);
   scene.add(lantern);
   const opening = rooms.map(() => 0);
@@ -450,7 +465,13 @@ export function mansion(
     sanctuary: boolean,
     haunt: number,
     visit: boolean,
+    dark = 0,
   ) => {
+    if (dark !== dim.value) {
+      dim.value = dark;
+      for (const { item, x, z, base } of glimmers)
+        item.material.opacity = base * burn(x, z, dark);
+    }
     for (let i = 0; i < rooms.length; i++) {
       const d = pos.z - origin(i);
       frames[i].visible = Math.abs(d) < 32;
@@ -498,6 +519,7 @@ export function mansion(
       : room === 2
         ? 0
         : (haunt > 0 ? Math.sin(t * 16) ** 2 : 0.91) * (6 + Math.sin(t * 5));
+    lantern.intensity *= 1 - dark;
     chest.visible = hasLoot && !sanctuary;
     chest.position.set(lootX, 0, z + lootZ);
     gem.position.y = 1.1 + 0.13 * Math.sin(t * 2.8);

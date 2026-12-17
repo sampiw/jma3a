@@ -67,7 +67,7 @@ export const size = (room: number) => [7.6, 5.8, 8.56, 8.1, 7.9, 8.56][room];
 export function plan(seed: number) {
   const rng = () =>
     (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-  return rooms.map((r, i) => {
+  const map = rooms.map((r, i) => {
     const order = i >= 3 ? [0, 1, 2, 3, 4] : [0, 1, 2, 3];
     for (let j = order.length - 1; j > 0; j--) {
       const k = Math.floor(rng() * (j + 1));
@@ -85,6 +85,10 @@ export function plan(seed: number) {
       loot: Math.floor(rng() * 3),
     };
   });
+  // Every run gets a chance at the pact by the end of the candle corridor.
+  if (!map[0].guards.includes(1) && !map[1].guards.includes(1))
+    map[1].guards[1] = 1;
+  return map;
 }
 export const charms = [
   { name: "خرزة الحماية", desc: "كتنقص ضرر كل ضربة بجوج", cost: 8 },

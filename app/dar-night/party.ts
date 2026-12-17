@@ -1,3 +1,7 @@
+import { waxState } from "./wax";
+import { huntState } from "./hunt";
+import { maskState, broodState } from "./masquerade";
+import { hookState } from "./shackle";
 import { z } from "zod";
 import type { Hud } from "./play";
 const n = z.number().finite(),
@@ -6,6 +10,7 @@ const n = z.number().finite(),
 const pose = z.tuple([n, n, n]);
 const gift = z.enum(["bolt", "mirror", "coal", "web", "twin", "heart"]);
 const ui = z.object({
+  bloodfire: flag.default(false),
   rescue: flag,
   visit: flag,
   memory: z.object({
@@ -75,6 +80,11 @@ export const houseState = z.object({
   ally: pose,
   foe: pose,
   target: pose,
+  hook: hookState.optional(),
+  mask: maskState.optional(),
+  hunt: huntState.optional(),
+  wax: waxState.optional(),
+  brood: broodState.optional(),
   warning: n,
   span: n,
   curse: flag,

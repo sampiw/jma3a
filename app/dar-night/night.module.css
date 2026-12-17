@@ -1246,3 +1246,15 @@
   font-weight: 800;
   z-index: 2;
 }
+
+.boons .bloodfire {
+  color: #ffbf83;
+  background: #250f14de;
+  border-color: #fb652e;
+  border-radius: 2px;
+}
+.boons .bloodfire[data-active="true"] {
+  color: #fff5dc;
+  background: #8c2c17;
+  box-shadow: 0 0 13px #f640126b;
+}

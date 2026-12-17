@@ -1,5 +1,24 @@
 import { words, type Line } from "./lines";
 const scores = {
+  kindle: 0.68,
+  splitwax: 0.82,
+  douse: 0.84,
+  bloodburst: 0.62,
+  snuff: 0.86,
+  claws: 0.7,
+  prowl: 0.77,
+  maul: 0.79,
+  rekindle: 0.76,
+  veil: 0.7,
+  fracture: 0.81,
+  razor: 0.76,
+  crawl: 0.46,
+  pounce: 0.41,
+  chip: 0.56,
+  drag: 0.74,
+  castiron: 0.82,
+  snap: 0.86,
+  falliron: 0.8,
   hinge: 0.59,
   murmurs: 0.41,
   mirror: 0.52,
@@ -65,7 +84,8 @@ export function sound() {
     mute = false,
     level = 35,
     serial = 0,
-    fighting = false;
+    fighting = false,
+    hushed = false;
   let lastRoar = -10,
     sequence = 0;
   function cancelSpeech() {
@@ -99,7 +119,11 @@ export function sound() {
             ? weights.duel
             : 0
           : weights[name] * (fighting ? 0.5 : 1);
-      vol.gain.setTargetAtTime(target, ctx.currentTime, 0.37);
+      vol.gain.setTargetAtTime(
+        hushed ? 0 : target,
+        ctx.currentTime,
+        hushed ? 0.16 : 0.37,
+      );
     }
   }
   function start() {
@@ -175,7 +199,13 @@ export function sound() {
       amp.gain.value = gain * weight(name);
       src
         .connect(amp)
-        .connect(name === "spirit" ? monster : speech ? master : bed);
+        .connect(
+          name === "spirit" || name === "r-prowl"
+            ? monster
+            : speech
+              ? master
+              : bed,
+        );
       if (speech) {
         voice?.stop();
         voice = src;
@@ -215,6 +245,12 @@ export function sound() {
     cancelSpeech,
     cue,
     tone,
+    hush: (b: boolean) => {
+      if (hushed !== b) {
+        hushed = b;
+        mix();
+      }
+    },
     fight: (b: boolean) => {
       fighting = b;
       mix();
@@ -224,6 +260,7 @@ export function sound() {
       cancelSpeech();
       lastRoar = -10;
       fighting = false;
+      hushed = false;
       mix();
     },
     say: (n: number) => cue(n === 1 ? "noura" : n === 2 ? "door" : "spirit"),

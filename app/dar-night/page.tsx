@@ -562,6 +562,16 @@ export default function Night() {
                 ))}
               </div>
               <div className={s.boons}>
+                {v.bloodfire && (
+                  <span
+                    className={s.bloodfire}
+                    data-active={v.charge >= 1 && v.hp > 4}
+                  >
+                    {v.hp > 4
+                      ? "عافية العهد • المشحونة −٤ ♥"
+                      : "عافية العهد • خامدة"}
+                  </span>
+                )}
                 {v.ascend > 0 && <span>ليلة بلا قمر</span>}
                 {v.bound > 0 && <span>الخيوط</span>}
                 {v.fire > 0 && <span>فجّر الجمر</span>}

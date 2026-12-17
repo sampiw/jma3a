@@ -14,6 +14,7 @@ import {
   batch,
   line,
 } from "./art";
+import { burn, wick } from "./lamps";
 export function court(
   scene: T.Scene,
   atlas: T.Texture,
@@ -23,16 +24,19 @@ export function court(
 ) {
   scene.background = new T.Color(0x202c4a);
   const fog = (scene.fog = new T.FogExp2(0x263654, 0.038));
+  const skyLight = { value: 1 };
   const sky = mesh(
     scene,
     new T.SphereGeometry(97, 48, 28),
     new T.ShaderMaterial({
+      uniforms: { skyLight },
       side: T.BackSide,
       depthWrite: false,
       vertexShader: `
  varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `
  varying vec3 v;
+ uniform float skyLight;
  float noise2d(vec2 p){return fract(sin(dot(p,vec2(43.1,79.6)))*1234.775);}
  float grid(vec2 p){vec2 i=floor(p);vec2 a=fract(p);a=a*a*(3.-2.*a);return mix(mix(noise2d(i),noise2d(i+vec2(1.,0.)),a.x),mix(noise2d(i+vec2(0.,1.)),noise2d(i+1.),a.x),a.y);}
  void main(){
@@ -43,7 +47,7 @@ export function court(
  col+=vec3(.37,.42,.6)*pow(max(0.,n-.32),1.4);
  col+=vec3(.44,.65,.95)*(.5*exp(-moon*6.)+.92*exp(-moon*27.));
  col+=2.*vec3(1.,.95,.8)*(1.-smoothstep(.050,.051,moon))*(.64+grid(d.xy*115.)*.4);
- col*=.95-.75*smoothstep(.5,.78,n);
+ col*=skyLight*(.95-.75*smoothstep(.5,.78,n));
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -71,6 +75,12 @@ export function court(
     flame = lit(0xffcb74),
     ember = lit(0xff9239),
     green = solid(0x244037);
+  const dim = { value: 0 },
+    pools: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = [];
+  if (connect) {
+    wick(flame, dim);
+    wick(ember, dim);
+  }
   const glows: T.Sprite[] = [],
     banners: T.Mesh<T.PlaneGeometry>[] = [];
   const cloth = tile(wardrobe, 2),
@@ -237,6 +247,7 @@ export function court(
             opacity: 0.52,
           }),
         );
+        pools.push(pool as T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>);
         pool.position.copy(pt);
         pool.rotation.y = g.rotation.y;
         pool.translateZ(-0.43);
@@ -386,6 +397,7 @@ export function court(
   }
   batch(stage);
 
+  const strength = new Float32Array(lamps.length).fill(1);
   const floor = new T.ShaderMaterial({
     uniforms: {
       atlas: { value: atlas },
@@ -393,10 +405,12 @@ export function court(
       enemy: { value: new V() },
       beat: { value: 0 },
       lamps: { value: lamps },
+      dim,
+      strength: { value: strength },
     },
     vertexShader: `varying vec3 v;void main(){v=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);}`,
     fragmentShader: `uniform sampler2D atlas;uniform vec3 hero,enemy;uniform float beat;varying vec3 v;
- uniform vec2 lamps[${lamps.length}];
+ uniform vec2 lamps[${lamps.length}]; uniform float dim;uniform float strength[${lamps.length}];
  vec3 rock(vec2 uv){return texture2D(atlas,vec2(.669,.004)+fract(uv)*vec2(.328,.491)).rgb;}
  void main(){
  vec2 uv=v.xz*.305;vec3 t=rock(uv);float h=t.g;
@@ -410,8 +424,9 @@ export function court(
  col+=vec3(.018,.29,.27)*exp(-dot(dh,dh)*.65)*(.27+water)*(.45+beat);
  col+=vec3(.49,.032,.006)*exp(-dot(de,de)*.34)*(.34+water);
  for(int i=0;i<${lamps.length};i++){vec3 toLamp=vec3(lamps[i].x,2.8,lamps[i].y+40.*floor(v.z/40.+.5))-v;float d2=dot(toLamp,toLamp);
- float hot=pow(max(0.,dot(r,normalize(toLamp))),50.);col+=vec3(1.,.36,.095)*(t.r*12./d2*exp(-d2*.024)+hot*(.035+water*.82)*min(1.,50./d2));}
+ float hot=pow(max(0.,dot(r,normalize(toLamp))),50.);col+=strength[i]*vec3(1.,.36,.095)*(t.r*12./d2*exp(-d2*.024)+hot*(.035+water*.82)*min(1.,50./d2));}
  col=mix(col,vec3(.015,.033,.072),1.-exp(-pow(length(v-cameraPosition)*.033,2.)));
+ col*=mix(vec3(1.),vec3(.34,.51,.82),dim);
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -421,7 +436,8 @@ export function court(
   else mesh(scene, new T.PlaneGeometry(24, 28), floor).rotation.x = -pi / 2;
   const moon = new T.DirectionalLight(0xc1dcff, 2.12);
   moon.position.set(4, 9, -8);
-  scene.add(moon, new T.HemisphereLight(0xaccbff, 0x807080, 1.28));
+  const fill = new T.HemisphereLight(0xaccbff, 0x807080, 1.28);
+  scene.add(moon, fill);
   const lantern = new T.PointLight(0xff953d, 47, 11, 1.7);
   lantern.position.set(0, 3.42, -10.2);
   const accent = new T.PointLight(0x55e1ef, 5.1, 4.5, 1.9),
@@ -480,7 +496,12 @@ export function court(
     panic: number,
     wave = 1,
     tint = "#55e1ef",
+    dark = 0,
   ) => {
+    dim.value = dark;
+    skyLight.value = 1 - 0.988 * dark;
+    moon.intensity = 2.12 * (1 - dark * 0.59);
+    fill.intensity = 1.28 * (1 - dark * 0.835);
     const dz = connect ? 40 * Math.round(hero.z / 40) : 0;
     if (connect) {
       lantern.position.z = dz - 10.2;
@@ -496,8 +517,16 @@ export function court(
       dz + 0.5 * Math.sin(t * 0.52),
     );
     glows.forEach((s, i) => {
+      const f = burn(s.position.x, s.position.z, dark);
+      if (i < lamps.length) {
+        strength[i] = f;
+        pools[i].material.opacity = 0.52 * f;
+      }
       s.material.opacity =
-        0.83 + 0.095 * Math.sin(8 * t + i * 1.6) + 0.048 * Math.sin(23 * t + i);
+        f *
+        (0.83 +
+          0.095 * Math.sin(8 * t + i * 1.6) +
+          0.048 * Math.sin(23 * t + i));
     });
     haze.forEach((h, j) => {
       h.position.x = Math.sin(t * 0.21 + j * 7.3) * 8;
@@ -513,14 +542,24 @@ export function court(
         );
       a.needsUpdate = true;
     }
-    lantern.intensity = 48 + 2 * Math.sin(t * 17) + panic * 28;
+    lantern.intensity =
+      (48 + 2 * Math.sin(t * 17) + panic * 28) * burn(0, -10.2, dark);
     lantern.color.setHex(panic > 0 ? 0xff3b19 : 0xff9c4c);
     accent.position.copy(hero).add(new V(0.75, 1.49, 0.62));
-    accent.intensity = 1.72 + power * 12;
+    accent.intensity = 1.72 + power * 12 + dark * 1.62;
     accent.color.set(tint);
     haunt.color.setHex([0x7299ed, 0xff4617, 0xed1848][wave]);
     haunt.position.copy(enemy).y = 2;
-    haunt.intensity = active ? 15 + Math.sin(t * 8) * 2 : 0;
+    if (dark > 0) {
+      const azimuth = Math.atan2(hero.x - enemy.x, hero.z - enemy.z) + 0.84;
+      haunt.color.setHex(0x79bcff);
+      haunt.position.x += Math.sin(azimuth) * 2.12 * dark;
+      haunt.position.z += Math.cos(azimuth) * 2.12 * dark;
+      haunt.position.y += 0.68 * dark;
+    }
+    haunt.intensity = active
+      ? (15 + Math.sin(t * 8) * 2) * (1 - 0.31 * dark)
+      : 0;
     shade[0].position.copy(hero);
     shade[0].position.y = 0.034;
     shade[1].visible = active;
@@ -530,6 +569,7 @@ export function court(
     floor.uniforms.enemy.value.copy(enemy);
     if (!active) floor.uniforms.enemy.value.x = 99;
     floor.uniforms.beat.value = power;
-    fog.density = 0.031 + panic * 0.014;
+    fog.density = 0.031 + panic * 0.014 + dark * 0.014;
+    fog.color.setHex(0x263654).multiplyScalar(1 - 0.78 * dark);
   };
 }
