@@ -25,6 +25,7 @@ import {
   resolveHit,
   contract,
 } from "./ritual";
+import { relics, ease } from "./relics";
 export type Mode =
   | "loading"
   | "title"
@@ -32,6 +33,8 @@ export type Mode =
   | "fight"
   | "choose"
   | "offer"
+  | "ending"
+  | "release"
   | "upgrade"
   | "win"
   | "loss"
@@ -317,6 +320,11 @@ export async function prepare(
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.065, 138),
     glow = haloMap();
+  const jewels = relics(scene, glow, true),
+    oldEye = new V(),
+    oldAim = new V();
+  let farewell = 0,
+    returnTime = 0;
   const env = court(scene, atlas, wardrobe, glow),
     hero = actor(scene, wardrobe, glow),
     enemy = actor(scene, wardrobe, glow, true);
@@ -578,7 +586,8 @@ export async function prepare(
     foe.set(0, 0, -6.1);
     you.set(-0.92, 0, 7.6);
     hero.root.rotation.y = pi;
-    enemy.root.rotation.y = 0;
+    enemy.root.rotation.set(0, 0, 0);
+    farewell = returnTime = 0;
     enemy.root.visible = false;
     danger.visible = false;
     yaw = 0;
@@ -676,17 +685,22 @@ export async function prepare(
       audio.cue("r-crumble", 0.88);
       fx.burst(foe, 4);
       magic.bloom(foe, "#fff8b0", 1.4);
-      enemy.root.visible = false;
+      oldEye.copy(camera.position);
+      camera.getWorldDirection(oldAim).multiplyScalar(4).add(oldEye);
+      farewell = 0;
+      hitStop = 0.078;
+      slowTime = 0.32;
+      enemy.root.visible = true;
       audio.tone(110, 440, 3, 0.21);
       if (hud.wave < 2) {
-        hud.mode = "upgrade";
+        hud.mode = "release";
         hud.options = draw(hud.gifts);
         say(hud.wave === 0 ? "fallen" : "crack", true);
       } else {
-        hud.mode = "win";
+        hud.mode = "ending";
         hud.unlocked = remember("seal", true);
         say("sealed", true);
-        audio.cue("r-knock", 0.72, 1, 3.55);
+        audio.cue("r-knock", 0.72, 1, lengths.sealed - 0.23);
       }
     } else {
       hud.mode = "loss";
@@ -1070,10 +1084,14 @@ export async function prepare(
         hud.school = schoolKeys[i];
         hud.mode = "explore";
         hud.mana = hud.unlocked ? 50 : 25;
-        subtitle("نورة… واخّا سمعتي صوتي، إيّاك تحلّي الباب.", 1, 4.73);
+        subtitle("نورة… واخّا سمعتي صوتي، عنداك تحلّي الباب.", 1, 3.7);
         reportNow();
       } else {
         hud.gifts = [...hud.gifts, hud.options[i]];
+        returnTime = 0.8;
+        oldEye.copy(camera.position);
+        camera.getWorldDirection(oldAim).multiplyScalar(2.2).add(oldEye);
+        enemy.root.rotation.x = 0;
         hud.wave++;
         wake();
       }
@@ -1480,6 +1498,21 @@ export async function prepare(
     const recoil = hud.hurt * 0.089 + slam * 0.046;
     camera.position.x += Math.cos(time * 172) * recoil;
     camera.position.y += Math.sin(time * 143) * recoil;
+    const revealing = hud.mode === "release" || hud.mode === "upgrade";
+    jewels(revealing ? farewell : -1, foe, point, camera.position, tall);
+    if (revealing || returnTime > 0) {
+      const mix = revealing
+        ? ease(farewell / 0.88)
+        : ease(1 - returnTime / 0.8);
+      camera.position.lerp(oldEye, 1 - mix);
+      point.lerp(oldAim, 1 - mix);
+      returnTime = Math.max(0, returnTime - dt);
+    }
+    if (hud.mode === "ending" || hud.mode === "win") {
+      const fade = ease(farewell / 4.8);
+      camera.position.set(0, 1.58, -5).lerp(oldEye, 1 - fade);
+      point.set(0, 2.5, -11).lerp(oldAim, 1 - fade);
+    }
     camera.lookAt(point);
     const fov =
       (tall ? 66 : 55) +
@@ -1538,6 +1571,22 @@ export async function prepare(
         hud.choice = "";
         if (decision) action(decision);
         else reportNow();
+      }
+    }
+    if (hud.mode === "ending") {
+      farewell += real;
+      if (farewell >= lengths.sealed + 0.75) {
+        hud.mode = "win";
+        reportNow();
+      }
+    }
+    if (hud.mode === "release" || hud.mode === "upgrade") {
+      farewell += real;
+      if (hud.mode === "release" && farewell >= 3.6) {
+        hud.mode = "upgrade";
+        hud.pactWait = Math.max(0, subTime - farewell - 0.18);
+        audio.cue("r-pact", 0.42);
+        reportNow();
       }
     }
     time += dt;
@@ -1613,6 +1662,11 @@ export async function prepare(
         0,
         hud.wave,
       );
+    if (hud.mode === "release" || hud.mode === "ending") {
+      enemy.root.rotation.x = -0.86 * ease(farewell / 1.25);
+      foe.y = -2.7 * ease((farewell - 0.4) / 1.22);
+      enemy.root.visible = farewell < 1.62;
+    }
     danger.visible = fight && warningLeft > 0 && !curse;
     sanctuary.visible = fight && warningLeft > 0 && curse;
     hud.counter =

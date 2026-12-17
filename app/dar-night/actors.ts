@@ -433,9 +433,14 @@ export function actor(
     chargeBlend = 0,
     flutter = 0,
     coatPull = 0,
+    kneel = 0,
+    leanTurn = 0,
+    previousYaw = root.rotation.y,
     airSpeed = 0;
   function reset() {
     gait.reset();
+    kneel = leanTurn = 0;
+    previousYaw = root.rotation.y;
     trail = chargeBlend = flutter = coatPull = airSpeed = 0;
   }
   function animate(
@@ -451,6 +456,7 @@ export function actor(
     heavy = false,
     ritual = 0,
     wave = 0,
+    down = false,
   ) {
     const {
       cycle,
@@ -462,7 +468,26 @@ export function actor(
     const sweep =
       !dual && (combo === 3 || combo === 4) ? Math.sin(pi * cast) : 0;
     const rise = envelope(ritual, 0, 0.29, 0.56, 1);
-    trail = T.MathUtils.damp(trail, clamp(turn, -1, 1), 8, dt);
+    const dyaw = root.rotation.y - previousYaw;
+    previousYaw = root.rotation.y;
+    leanTurn = T.MathUtils.damp(
+      leanTurn,
+      clamp(
+        (Math.atan2(Math.sin(dyaw), Math.cos(dyaw)) / Math.max(0.01, dt)) *
+          0.11,
+        -1,
+        1,
+      ),
+      11,
+      dt,
+    );
+    kneel = T.MathUtils.damp(kneel, down ? 1 : 0, down ? 6 : 9, dt);
+    trail = T.MathUtils.damp(
+      trail,
+      clamp(turn * 0.45 + leanTurn * 0.76, -1, 1),
+      8,
+      dt,
+    );
     chargeBlend = T.MathUtils.damp(
       chargeBlend,
       charge,
@@ -475,7 +500,7 @@ export function actor(
       : envelope(cast, 0.115, 0.318, 0.405, 0.91);
     const gather = spirit ? 0 : envelope(cast, 0, 0.12, 0.14, 0.32);
     const recover = spirit ? 0 : envelope(cast, 0.42, 0.64, 0.69, 1);
-    const armDrive = Math.cos(cycle - pi * 0.22) * stride;
+    const armDrive = -Math.cos(cycle - pi * 0.24) * stride;
     const bob = Math.cos(2 * cycle - pi * 0.76);
     const air = spirit ? 0.11 * Math.sin(t * 2.6) : 0;
     const breath = 0.5 + 0.5 * Math.sin(t * 2.6);
@@ -486,7 +511,7 @@ export function actor(
       0.932 +
       air +
       0.01 * breath +
-      stride * (-0.082 - (0.032 + 0.021 * run) * bob) -
+      stride * (-0.056 - (0.018 + 0.014 * run) * bob) -
       0.255 * dodge -
       0.115 * hurt -
       0.068 * coil -
@@ -509,7 +534,7 @@ export function actor(
       0.135 * coil -
       0.067 * recover;
     spine.rotation.y =
-      -0.32 * armDrive * gait.forward +
+      -0.19 * armDrive * gait.forward +
       dir * (0.6 * coil - 0.8 * extend + 0.14 * recover) * (dual ? 0.38 : 1) +
       0.071 * Math.sin(t * 1.9) * (1 - stride) +
       0.4 * bank +
@@ -552,10 +577,29 @@ export function actor(
         wave === 0 ? -0.85 * extend : wave === 2 ? extend * 0.52 : 0;
       if (wave === 0) spine.rotation.x += 0.28 * extend;
     }
+    // Set the pelvis from the stance foot before solving either knee.
+    if (!spirit) {
+      for (const foot of gait.feet)
+        if (foot.planted && stride > 0.08) {
+          const z = foot.z - hips.position.z,
+            x = foot.x - hips.position.x;
+          hips.position.y = Math.min(
+            hips.position.y,
+            foot.y + Math.sqrt(Math.max(0.48, 0.867 ** 2 - x * x - z * z)),
+          );
+        }
+      hips.position.y -= 0.398 * kneel;
+      spine.rotation.x += 0.52 * kneel;
+      head.rotation.x += 0.38 * kneel;
+      spine.rotation.z -= 0.14 * kneel;
+      spine.rotation.y -= leanTurn * 0.22;
+      head.rotation.y += leanTurn * 0.32;
+    }
     for (const { side, hip, knee, ankle } of legs) {
       const foot = gait.feet[side === 1 ? 1 : 0];
       const footZ =
         foot.z +
+        (side > 0 ? 0.33 : -0.54) * kneel +
         side * dodge * 0.28 * Math.cos(dashAngle) +
         side * dir * (0.16 * thrust - 0.074 * coil) -
         hips.position.z;
@@ -595,18 +639,19 @@ export function actor(
       upper.rotation.x =
         -0.08 +
         0.072 * side * Math.sin(t * 2.2) +
-        pumping * (0.48 + run * 0.32) * swing -
+        pumping * (0.4 + run * 0.29) * swing -
         1.49 * active +
         0.56 * wind +
         0.43 * extend * (lead ? 0 : 1) +
         0.38 * dodge +
         side * bank * 0.63 +
-        0.34 * hurt;
+        0.34 * hurt -
+        kneel * (side > 0 ? 0.69 : 0.29);
       upper.rotation.z =
         side *
         (0.175 +
           0.055 * breath +
-          0.17 * stride +
+          0.068 * stride +
           0.31 * wind +
           dodge * 0.69 +
           active * (dual ? 0.2 : 0.018) +
@@ -672,7 +717,8 @@ export function actor(
             (0.092 * Math.abs(u) +
               0.038 * Math.sin(t * 6 + u * 4) +
               0.236 * coatPull +
-              0.13 * dodge);
+              0.13 * dodge +
+              0.35 * kneel);
         const z =
           -0.144 -
           0.044 * q -

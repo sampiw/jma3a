@@ -274,3 +274,33 @@
   top: auto;
   max-width: 86%;
 }
+.cinema {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-block: 4.6vh solid #060409;
+  animation: bars 0.65s ease-out both;
+}
+@keyframes bars {
+  from {
+    border-width: 0;
+  }
+}
+.skip {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: 4%;
+  border-radius: 22px;
+  color: #ffe1a0;
+  background: #0e0a10cc;
+  border: 1px solid #d8ac675c;
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 13px;
+  z-index: 9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinema {
+    animation: none;
+  }
+}

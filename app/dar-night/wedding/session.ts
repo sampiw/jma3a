@@ -25,6 +25,8 @@ export const initial = {
   message: "",
   locked: true,
   unlocked: false,
+  skip: false,
+  voted: false,
   paused: false,
   muted: false,
   music: 0.53,
@@ -74,18 +76,28 @@ export async function session(
     keys.clear();
     stick.x = stick.y = 0;
     local.x = local.y = 0;
-    local.held = false;
+    local.held = hud.voted && hud.skip;
     pointer = -1;
     downAt = -1;
   }
   function change() {
     if (game.phase === prior && game.run === played) return;
+    if (game.phase === "guests" || game.phase === "bride")
+      flag("night.seen." + game.phase, true);
     if (game.phase === "win") hud.unlocked = flag("night.bride", true);
+    hud.skip =
+      game.phase === "change"
+        ? flag("night.seen.guests")
+        : game.phase === "entrance" && flag("night.seen.bride");
+    hud.voted = false;
     prior = game.phase;
     played = game.run;
     local.pick = -1;
     clear();
-    if (!hud.pair) remote.pick = -1;
+    if (!hud.pair) {
+      remote.pick = -1;
+      remote.held = false;
+    }
     report();
   }
   function start() {
@@ -196,20 +208,39 @@ export async function session(
   }
   function assistant(dt: number) {
     const [a, b] = game.heroes;
+    if (game.phase === "change" || game.phase === "entrance") {
+      remote.held = true;
+      return;
+    }
     if (game.phase === "gift") {
       remote.pick = 0;
       return;
     }
     if (!combat(game.phase) && game.phase !== "hall") return;
     const safe = game.enemies.find((e) => e.tell > 0 && e.move === 2);
-    const x = safe ? safe.tx : a.x + (a.hp ? 1.95 : 0),
-      y = safe ? safe.ty : a.y + (a.hp ? 0.5 : 0);
+    const near = game.enemies.reduce<typeof safe>(
+      (m, e) =>
+        !m ||
+        Math.hypot(e.x - b.x, e.y - b.y) < Math.hypot(m.x - b.x, m.y - b.y)
+          ? e
+          : m,
+      undefined,
+    );
+    const close = near && Math.hypot(near.x - b.x, near.y - b.y) < 4.45;
+    const aid = !a.hp,
+      chase =
+        near &&
+        !game.veil &&
+        !close &&
+        Math.hypot(near.x - a.x, near.y - a.y) < 8;
+    const x = aid ? a.x : safe ? safe.tx : chase ? near!.x : a.x + 1.75,
+      y = aid ? a.y : safe ? safe.ty : chase ? near!.y : a.y + 0.45;
     const d = Math.hypot(x - b.x, y - b.y);
     remote.x = d > 0.4 ? (x - b.x) / d : 0;
     remote.y = d > 0.4 ? (y - b.y) / d : 0;
     if (!combat(game.phase) || !b.hp) return;
-    if ((botTime -= dt) <= 0) {
-      botTime = 0.74;
+    if ((botTime -= dt) <= 0 && close && a.hp) {
+      botTime = 0.91;
       remote.attack++;
       if (!b.skill) remote.skill++;
       if (b.power === 100) remote.special++;
@@ -311,7 +342,17 @@ export async function session(
       view!.lock();
     }
     if (hud.ui === "game" && !hud.paused) {
-      if (k === "pick") local.pick = v;
+      if (k === "pick" && game.phase === "gift") local.pick = v;
+      if (k === "skip" && hud.skip) {
+        hud.voted = true;
+        local.held = true;
+      }
+      // Voting uses a held input during the two non-interactive scenes.
+      // Never let a queued attack or keyboard repeat count as a vote.
+      if (game.phase === "change" || game.phase === "entrance") {
+        report();
+        return;
+      }
       if (k === "dash") local.dash++;
       if (k === "skill") local.skill++;
       if (k === "special") local.special++;

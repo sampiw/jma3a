@@ -169,7 +169,9 @@ export function orchestra() {
         theme.currentTime = phase === "win" ? 22.5 : 0;
       if (phase === "hall") play("zag", 0.52);
       if (phase === "change") play("reverse", 0.87);
-      if (phase === "gift") play("coins", 0.88);
+      if (phase === "release") {
+        play("coins", 0.84, 0.92, Math.max(0, 2.17 - s.age));
+      }
       if (phase === "entrance") play("veilFX", 0.8);
       if (phase === "win") play("zag", 0.78);
     }

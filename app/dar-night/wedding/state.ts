@@ -50,6 +50,7 @@ export const weddingState = z.object({
     "change",
     "guests",
     "wave",
+    "release",
     "gift",
     "entrance",
     "bride",
@@ -92,7 +93,10 @@ export const weddingState = z.object({
   combos: n,
   seed: n,
   omen: z.boolean(),
+  veil: z.boolean(),
   rage: z.boolean(),
+  trail: z.array(z.object({ ...p, delay: n, slot: index })).max(8),
+  fall: z.object({ ...p, id: n }),
   run: n,
 });
 export type World = z.infer<typeof weddingState>;
@@ -119,6 +123,7 @@ export const titles: Record<Phase, string> = {
   change: "العرس المسكون",
   guests: "حرّر الضياف",
   wave: "فرقة العيطة",
+  release: "",
   gift: "صندوق جدّاتي",
   entrance: "مولات اللّثام",
   bride: "مولات اللّثام",

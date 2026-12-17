@@ -56,6 +56,8 @@ function Seal({ kind }: { kind: School }) {
   );
 }
 export default function Night() {
+  const music = useRef<HTMLAudioElement>(null);
+  const [song, setSong] = useState(false);
   const [v, show] = useState(empty),
     [full, setFull] = useState(false),
     [monster, setMonster] = useState(35);
@@ -82,6 +84,37 @@ export default function Night() {
       document.removeEventListener("fullscreenchange", sync);
     };
   }, []);
+  useEffect(() => {
+    const a = music.current;
+    if (!a) return;
+    if (v.mode !== "title") {
+      a.pause();
+      a.currentTime = 0;
+      return;
+    }
+    a.muted = v.muted;
+    const resume = () => {
+      if (!document.hidden && song) void a.play().catch(() => setSong(false));
+      else a.pause();
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => document.removeEventListener("visibilitychange", resume);
+  }, [v.mode, v.muted, song]);
+  function listen() {
+    const a = music.current;
+    if (!a) return;
+    if (!a.paused) {
+      a.pause();
+      setSong(false);
+      return;
+    }
+    if (v.muted) game.current?.action("mute");
+    a.volume = 0.72;
+    void a
+      .play()
+      .then(() => setSong(true))
+      .catch(() => setSong(false));
+  }
   const act = (k: string) => game.current?.action(k);
   function joystick(e: PointerEvent<HTMLDivElement>) {
     if (!game.current) return;
@@ -176,6 +209,12 @@ export default function Night() {
   );
   return (
     <div className={s.root} dir="rtl" onContextMenu={(e) => e.preventDefault()}>
+      <audio ref={music} loop preload="none" src="/dar-night/lobby.mp3" />
+      {(v.mode === "release" || v.mode === "ending") && (
+        <div className={s.farewell}>
+          <strong>{v.subtitle}</strong>
+        </div>
+      )}
       <canvas ref={ref} aria-label="دار الغولة" />
       <div
         className={s.lens}
@@ -193,7 +232,7 @@ export default function Night() {
           <a href="/">رجع للألعاب</a>
         </div>
       )}
-      {v.mode !== "loading" && (
+      {v.mode !== "loading" && v.mode !== "release" && v.mode !== "ending" && (
         <div className={s.tools}>
           {active ? (
             <button aria-label="Pause" onClick={() => act("pause")}>
@@ -235,7 +274,10 @@ export default function Night() {
           <button className={s.start} onClick={() => act("begin")}>
             <Flame size={18} /> دخل للدار <ArrowLeft size={18} />
           </button>
-          <div className={s.tip}>دير السماعات وقلب التليفون بالعرض</div>
+          <button className={s.listen} aria-pressed={song} onClick={listen}>
+            <AudioLines size={15} />
+            {song ? "حبس الموسيقى" : "سمع أغنية آ نورة"}
+          </button>
         </section>
       )}
       {(picking || pact) && (

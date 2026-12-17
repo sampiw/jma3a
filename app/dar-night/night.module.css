@@ -988,3 +988,79 @@
     padding-top: 40px;
   }
 }
+.listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  padding: 6px 14px;
+  color: #f6cf8f;
+  background: #130e14cc;
+  border-radius: 22px;
+  border: 1px solid #cbb68766;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.listen[aria-pressed="true"] {
+  color: #92f7ec;
+  border-color: #92f7ec88;
+}
+.farewell {
+  position: absolute;
+  inset: 0;
+  border-block: 5vh solid #06050a;
+  pointer-events: none;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 4% 4vh;
+  text-align: center;
+}
+.farewell strong {
+  color: #ffebcc;
+  padding: 5px 17px;
+  border-radius: 15px;
+  background: #0f0b16ca;
+}
+.draft {
+  animation: chooseGifts 0.48s ease-out both;
+}
+@keyframes chooseGifts {
+  from {
+    opacity: 0;
+    clip-path: inset(8% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .draft {
+    animation: none;
+  }
+}
+@view-transition {
+  navigation: auto;
+}
+@keyframes fadeInHall {
+  from {
+    opacity: 0;
+    filter: brightness(0.3);
+  }
+}
+.root canvas {
+  animation: fadeInHall 1s ease both;
+}
+.overlay {
+  animation: fadeInHall 0.55s ease both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .root canvas,
+  .overlay {
+    animation: none;
+  }
+}

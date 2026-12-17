@@ -31,6 +31,12 @@ export function hall(scene: T.Scene, atlas: T.Texture, glow: T.Texture) {
     roof = tile(atlas, 2),
     rug = tile(atlas, 3);
   for (const m of [wall, throne, roof, velvet]) {
+    if (m !== roof) {
+      m.bumpMap = m.map;
+      m.bumpScale = m === velvet ? 0.008 : 0.048;
+      m.roughnessMap = m.map;
+      m.roughness = m === velvet ? 1 : 0.87;
+    }
     m.emissiveMap = m.map;
     m.emissive.setHex(0xffb472);
     m.emissiveIntensity = m === throne ? 0.8 : 0.32;
@@ -246,17 +252,32 @@ export function hall(scene: T.Scene, atlas: T.Texture, glow: T.Texture) {
     vertexShader: `varying vec3 v; void main(){v=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);}`,
     fragmentShader: `uniform sampler2D atlas;uniform float night;uniform vec3 a,b;varying vec3 v;
  void main(){
- vec2 uv=v.xz;vec3 c=texture2D(atlas,vec2(.669,.004)+fract(uv/4.)*vec2(.328,.491)).rgb;
- if(abs(v.x)<1.84)c=texture2D(atlas,vec2(.002,.004)+vec2(v.x/3.68+.5,fract(v.z/4.))*vec2(.328,.491)).rgb;
+ vec2 uv=v.xz;
  vec3 eye=normalize(cameraPosition-v);
- vec3 r=reflect(-eye,normalize(vec3(.021*c.b,1.,.012*c.g)));
+ vec2 tile=fract(uv*2.);
+ vec2 edge=min(tile,1.-tile);
+ float grout=smoothstep(.0,.024,min(edge.x,edge.y));
+ float fade=1.-smoothstep(2.,9.,distance(v,cameraPosition));
+ vec2 st=vec2(.669,.004)+fract(uv/4.)*vec2(.328,.491);
+ vec3 c=texture2D(atlas,st).rgb;
+ // Subtle view-dependent relief in the mortar. Clamp the offset at grazing angles.
+ float h=grout*(.7+.3*c.g);
+ st=clamp(st-eye.xz/max(.38,eye.y)*(.0015*(1.-h)*fade),vec2(.669,.004),vec2(.997,.495));
+ c=texture2D(atlas,st).rgb*mix(1.,.62+.38*grout,fade);
+ vec2 bevel=(1.-smoothstep(vec2(0.),vec2(.029),edge))*sign(tile-.5);
+ vec3 n=normalize(vec3(bevel.x*.34*fade,1.,bevel.y*.34*fade));
+ if(abs(v.x)<1.84){
+ c=texture2D(atlas,vec2(.002,.004)+vec2(v.x/3.68+.5,fract(v.z/4.))*vec2(.328,.491)).rgb;
+ n=normalize(vec3(.018*sin(v.x*162.),1.,.014*cos(v.z*123.)));
+ }
+ vec3 r=reflect(-eye,n);
  vec3 light=vec3(.0);
  for(int s=-1;s<=1;s++)for(int j=-1;j<=1;j++){
  vec3 p=vec3(float(s)*9.,s==0?4.8:1.55,float(j)*7.);
  light+=vec3(1.,.48,.12)*pow(max(0.,dot(normalize(p-v),r)),54.)*.85;
  }
  float shade=exp(-dot(v.xz-a.xz,v.xz-a.xz)*2.7)+exp(-dot(v.xz-b.xz,v.xz-b.xz)*2.7);
- c=(c*mix(vec3(.46,.32,.21),vec3(.17,.13,.24),night)+light*(.18+c.g*.36)*(1.-night*.66))*(1.-.8*min(1.,shade));
+ c=(c*mix(vec3(.46,.32,.21),vec3(.17,.13,.24),night)+light*(abs(v.x)<1.84?.095:.19+c.g*.38)*(1.-night*.66))*(1.-.8*min(1.,shade));
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>

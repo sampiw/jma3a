@@ -204,7 +204,14 @@ export default function Party() {
           كيحضّرو العرس…
         </div>
       ) : (
-        <div className={s.tools}>
+        <div
+          className={s.tools}
+          style={
+            inGame && (phase === "release" || (phase === "win" && g.age < 3.1))
+              ? { display: "none" }
+              : undefined
+          }
+        >
           {inGame && !over ? (
             <button aria-label="Pause" onClick={() => act("pause")}>
               <Pause />
@@ -323,45 +330,59 @@ export default function Party() {
       )}
       {inGame && (
         <>
+          {(phase === "release" ||
+            phase === "change" ||
+            phase === "entrance") && <div className={w.cinema} />}
+          {v.skip && !v.paused && (
+            <button className={w.skip} onClick={() => act("skip")}>
+              {v.voted ? "كنتسنّاو صاحبك…" : "دوز المشهد ‹"}
+            </button>
+          )}
           {!over && (
             <>
-              <div className={s.stats + " " + w.hp}>
-                {[h, other].map((p, j) => (
-                  <section key={j}>
-                    <div>
-                      <strong style={{ color: palette[p.role] }}>
-                        {names[p.role]}
-                        {j === 1 ? (v.pair ? " · صاحبك" : " · مرافق") : ""}
-                      </strong>
-                      <span>{p.hp}</span>
-                    </div>
-                    <i>
-                      <em
-                        style={{
-                          width: p.hp + "%",
-                          background: palette[p.role],
-                        }}
-                      />
-                    </i>
-                  </section>
-                ))}
-              </div>
-              <div className={w.task}>
-                <b>{titles[phase]}</b>
-                {battle && !boss && <span>　{g.enemies.length}</span>}
-                {boss && (
-                  <div className={w.bar}>
-                    <i style={{ width: (boss.hp / boss.life) * 100 + "%" }} />
+              {(battle || phase === "hall") && (
+                <>
+                  <div className={s.stats + " " + w.hp}>
+                    {[h, other].map((p, j) => (
+                      <section key={j}>
+                        <div>
+                          <strong style={{ color: palette[p.role] }}>
+                            {names[p.role]}
+                            {j === 1 ? (v.pair ? " · صاحبك" : " · مرافق") : ""}
+                          </strong>
+                          <span>{p.hp}</span>
+                        </div>
+                        <i>
+                          <em
+                            style={{
+                              width: p.hp + "%",
+                              background: palette[p.role],
+                            }}
+                          />
+                        </i>
+                      </section>
+                    ))}
                   </div>
-                )}
-                {phase === "hall" && (
-                  <div>
-                    {Math.hypot(h.x, h.y + 7) < 3.55
-                      ? "سمع آش كيقولوا…"
-                      : Math.ceil(Math.hypot(h.x, h.y + 7)) + " م"}
+                  <div className={w.task}>
+                    <b>{titles[phase]}</b>
+                    {battle && !boss && <span>　{g.enemies.length}</span>}
+                    {boss && (
+                      <div className={w.bar}>
+                        <i
+                          style={{ width: (boss.hp / boss.life) * 100 + "%" }}
+                        />
+                      </div>
+                    )}
+                    {phase === "hall" && (
+                      <div>
+                        {Math.hypot(h.x, h.y + 7) < 3.55
+                          ? "سمع آش كيقولوا…"
+                          : Math.ceil(Math.hypot(h.x, h.y + 7)) + " م"}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
               {speech && phase !== "gift" && (
                 <div
                   className={w.line}
@@ -384,17 +405,26 @@ export default function Party() {
                     ? "صاحبك يقدر يفيّقك　" + Math.floor(100 * h.revive) + "٪"
                     : !other.hp
                       ? "قرّب لصاحبك وبقا حداه"
-                      : g.enemies.some((e) => e.move === 2 && e.tell > 0)
-                        ? "دخل للدّائرة الخضرا!"
-                        : other.ultimate > 0 && h.power === 100
-                          ? "طلق الخاتم دابا!"
-                          : g.enemies.some(
-                                (e) => e.mark > 0 && e.markedBy !== i,
-                              )
-                            ? "ضرب باش تفجّر السّحر!"
-                            : g.combos
-                              ? "ضربات بجوج × " + g.combos
-                              : "شدّ الضربة باش تشحنها"}
+                      : g.veil
+                        ? "دخل للدائرة الذهبية باش تحيّد السحر"
+                        : g.trail.length
+                          ? "بعد على خطاويك! جرّ العروسة ليهم"
+                          : g.enemies.every(
+                                (e) => Math.hypot(e.x - h.x, e.y - h.y) > 4.65,
+                              ) &&
+                              !g.enemies.some((e) => e.move === 2 && e.tell)
+                            ? "قرّب ولا بقا ضاغط باش تضرب من بعيد"
+                            : g.enemies.some((e) => e.move === 2 && e.tell > 0)
+                              ? "دخل للدّائرة الخضرا!"
+                              : other.ultimate > 0 && h.power === 100
+                                ? "طلق الخاتم دابا!"
+                                : g.enemies.some(
+                                      (e) => e.mark > 0 && e.markedBy !== i,
+                                    )
+                                  ? "ضرب باش تفجّر السّحر!"
+                                  : g.combos
+                                    ? "ضربات بجوج × " + g.combos
+                                    : "شدّ الضربة باش تشحنها"}
                 </div>
               )}
               {!v.paused && (battle || phase === "hall") && h.hp > 0 && (
@@ -470,7 +500,14 @@ export default function Party() {
               {speech && <p>{speech[1]}</p>}
             </section>
           )}
-          {(over || v.paused) && (
+          {phase === "win" && g.age < 3.1 && (
+            <div className={s.farewell}>
+              <strong>{speech?.[1]}</strong>
+            </div>
+          )}
+          {(phase === "loss" ||
+            (phase === "win" && g.age >= 3.1) ||
+            v.paused) && (
             <div className={s.overlay}>
               <small>عرس الجنون　·　{v.pair ? "بجوج" : "مع مرافق"}</small>
               <h2>{over ? titles[phase] : "خود نَفَس"}</h2>

@@ -78,7 +78,7 @@ export class Stride {
     const run = clamp((this.speed - 2.55) / 3.55, 0, 1),
       weight = clamp(this.speed / 1.25, 0, 1);
     // One stride spans two contacts. Shorter ground contact at a sprint leaves a flight phase.
-    const length = 1.32 + 1.84 * clamp(this.speed / 6.1, 0, 1),
+    const length = 1.38 + 1.97 * clamp(this.speed / 6.1, 0, 1),
       stance = lerp(0.53, 0.251, Math.sqrt(run));
     const moving = this.speed > 0.13 && dodge < 0.1;
     if (moving) this.phase = (this.phase + (dt * this.speed) / length) % 1;
@@ -93,6 +93,7 @@ export class Stride {
         if (!f.planted || f.point.distanceTo(home) > 0.34)
           f.point.lerp(home, 1 - Math.exp(-dt * 15));
         if (f.point.distanceTo(home) > 0.62 || !this.speed) f.point.copy(home);
+        f.tilt = damp(f.tilt, 0, 20, dt);
         f.y = damp(f.y, 0.083, 24, dt);
         f.tilt = damp(f.tilt, 0, 20, dt);
         f.planted = false;
@@ -126,10 +127,10 @@ export class Stride {
         f.y =
           0.083 +
           lift *
-            (0.143 + 0.203 * run) *
+            (0.098 + 0.158 * run) *
             weight *
             (1 + 0.29 * Math.cos(Math.PI * a));
-        f.tilt = lift * (0.54 + 0.37 * run) * weight * (1 - a);
+        f.tilt = lift * (0.46 + 0.32 * run) * weight * (1 - a);
       }
       const local = this.work.copy(f.point).sub(pos);
       f.x = clamp(local.dot(this.right) - 0.096 * f.side, -0.33, 0.33);
