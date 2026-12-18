@@ -8,6 +8,7 @@ const n = z.number().finite(),
 export const maskState = z.object({
   phase: z.enum(["appear", "copy", "strike", "broken"]),
   left: n.nonnegative(),
+  echo: n.default(-1),
   slot,
   shards: n.int().min(0).max(3),
   roll: unit,
@@ -18,6 +19,7 @@ export type Mask = z.infer<typeof maskState>;
 export const freeMask = (): Mask => ({
   phase: "appear",
   left: 2.55,
+  echo: -1,
   slot: 0,
   shards: 0,
   roll: 0,
@@ -79,6 +81,17 @@ export class Echo {
   }
 }
 
+// -1 waits for a copied cast. Zero means the one counterspell was spent.
+export function counterspell(mask: Mask, dt: number) {
+  if (mask.phase !== "copy" || mask.echo === 0) return;
+  if (mask.echo < 0) {
+    if (!mask.cast && mask.left > 2.15) return;
+    mask.echo = 0.78;
+    return "aim";
+  }
+  mask.echo = Math.max(0, mask.echo - dt);
+  if (!mask.echo) return "hit";
+}
 export function challenge(mask: Mask, charged: boolean) {
   if (mask.phase !== "copy") return "direct";
   if (charged) return "shatter";

@@ -127,7 +127,7 @@ export function mansion(
       }
     panels.push(gates);
     const tint = lit(r.color);
-    if (i !== 2) {
+    if (i !== 2 && i !== 0) {
       // The closed chambers have coffered ceilings. Leave the riad open to the moon.
       box(fixed, cedar, 0, 8.2, 0, 22, 0.43, 26);
       for (let q = -3; q <= 3; q++) {
@@ -453,6 +453,7 @@ export function mansion(
   const lantern = new T.PointLight(0xff9238, 12, 8);
   scene.add(lantern);
   const opening = rooms.map(() => 0);
+  let gate = 0;
   return (
     t: number,
     dt: number,
@@ -466,7 +467,16 @@ export function mansion(
     haunt: number,
     visit: boolean,
     dark = 0,
+    crossing = false,
   ) => {
+    gate = T.MathUtils.damp(
+      gate,
+      (crossing && pos.z < 20) || (gate > 0.1 && pos.z > 5.8 && pos.z < 20)
+        ? 1
+        : 0,
+      5,
+      dt,
+    );
     if (dark !== dim.value) {
       dim.value = dark;
       for (const { item, x, z, base } of glimmers)
@@ -474,7 +484,8 @@ export function mansion(
     }
     for (let i = 0; i < rooms.length; i++) {
       const d = pos.z - origin(i);
-      frames[i].visible = Math.abs(d) < 32;
+      frames[i].visible =
+        (i === 0 && d > 0) || (i === room + 1 && open) || Math.abs(d) < 32;
       decor[i].visible = Math.abs(d) < 20;
       if (links[i]) links[i].visible = Math.abs(d + 20) < 31;
       opening[i] = T.MathUtils.damp(
@@ -485,7 +496,13 @@ export function mansion(
       );
       panels[i].forEach((g, k) => {
         const gap =
-          k > 1 ? (i > 0 && i <= room ? 1 : opening[i - 1] || 0) : opening[i];
+          k > 1 && i === 0
+            ? gate
+            : k > 1
+              ? i > 0 && i <= room
+                ? 1
+                : opening[i - 1] || 0
+              : opening[i];
         g.position.x = (k % 2 ? 1 : -1) * (1.1 + gap * 2.2);
         g.visible = gap < 0.99;
       });

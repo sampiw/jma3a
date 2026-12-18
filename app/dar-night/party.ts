@@ -15,6 +15,9 @@ const ui = z.object({
   shaken: n.nonnegative().default(0),
   companionHurt: n.nonnegative().default(0),
   bloodfire: flag.default(false),
+  fork: flag.default(false),
+  west: n.int().min(0).max(4).default(3),
+  east: n.int().min(0).max(4).default(1),
   rescue: flag,
   visit: flag,
   memory: z.object({

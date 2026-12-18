@@ -40,11 +40,13 @@ export function court(
  float noise2d(vec2 p){return fract(sin(dot(p,vec2(43.1,79.6)))*1234.775);}
  float grid(vec2 p){vec2 i=floor(p);vec2 a=fract(p);a=a*a*(3.-2.*a);return mix(mix(noise2d(i),noise2d(i+vec2(1.,0.)),a.x),mix(noise2d(i+vec2(0.,1.)),noise2d(i+1.),a.x),a.y);}
  void main(){
- vec3 d=normalize(v);float moon=distance(d,normalize(vec3(.22,.428,-1.)));
+ float approach=smoothstep(9.,32.,cameraPosition.z);
+ vec3 d=normalize(v);float moon=distance(d,normalize(vec3(mix(.22,-.109,approach),.428,-1.)));
  vec2 p=d.xz/(.15+abs(d.y))*3.;
  float n=grid(p)*.45+grid(p*2.5)*.28+grid(p*5.)*.16+grid(p*13.)*.09+grid(p*22.)*.04;
  vec3 col=mix(vec3(.16,.24,.36),vec3(.013,.025,.084),smoothstep(.02,.64,d.y));
  col+=vec3(.37,.42,.6)*pow(max(0.,n-.32),1.4);
+ col*=mix(vec3(1.),vec3(.42,.56,.89),approach);
  col+=vec3(.44,.65,.95)*(.5*exp(-moon*6.)+.92*exp(-moon*27.));
  col+=2.*vec3(1.,.95,.8)*(1.-smoothstep(.050,.051,moon))*(.64+grid(d.xy*115.)*.4);
  col*=skyLight*(.95-.75*smoothstep(.5,.78,n));
@@ -105,7 +107,7 @@ export function court(
       span = width / n;
     const level = side === 0 ? 7.65 : 8.3;
     if (connect && side % 2 === 0) {
-      for (const s of [-1, 1]) box(g, dark, s * 6.6, 4, z - 1, 9, 8, 0.2);
+      for (const s of [-1, 1]) box(g, dark, s * 6.6, 3.8, z - 1, 9, 8.6, 0.2);
       box(g, dark, 0, 6.5, z - 1, 4.4, 3.1, 0.2);
     } else box(g, dark, 0, 4, z - 1, width + 0.5, 8, 0.2);
     for (let j = 0; j < n; j++) {
@@ -278,6 +280,7 @@ export function court(
     [-12, 21, 15],
     [8, 19, 12],
   ]) {
+    if (connect && z > 16) continue;
     const b = group(stage, x, 0, z);
     box(b, plaster, 0, h / 2, 0, 3, h, 3);
     for (let k = -1; k < 2; k++) {
@@ -411,7 +414,7 @@ export function court(
     vertexShader: `varying vec3 v;void main(){v=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);}`,
     fragmentShader: `uniform sampler2D atlas;uniform vec3 hero,enemy;uniform float beat;varying vec3 v;
  uniform vec2 lamps[${lamps.length}]; uniform float dim;uniform float strength[${lamps.length}];
- vec3 rock(vec2 uv){return texture2D(atlas,vec2(.669,.004)+fract(uv)*vec2(.328,.491)).rgb;}
+ vec3 rock(vec2 uv){vec2 span=vec2(.328,.491);return textureGrad(atlas,vec2(.669,.004)+fract(uv)*span,dFdx(uv)*span,dFdy(uv)*span).rgb;}
  void main(){
  vec2 uv=v.xz*.305;vec3 t=rock(uv);float h=t.g;
  vec2 grad=vec2(rock(uv+vec2(.003,0.)).g-h,rock(uv+vec2(0.,.003)).g-h);
@@ -450,8 +453,8 @@ export function court(
     opacity: 1,
     depthWrite: false,
   });
-  const shade = [0, 1].map(() => {
-    const o = mesh(scene, new T.PlaneGeometry(2.3, 1.75), shadowMat);
+  const shade = [0, 1, 2].map(() => {
+    const o = mesh(scene, new T.PlaneGeometry(2.4, 1.86), shadowMat);
     o.rotation.x = -pi / 2;
     return o;
   });
@@ -497,14 +500,16 @@ export function court(
     wave = 1,
     tint = "#55e1ef",
     dark = 0,
+    partner?: T.Vector3,
   ) => {
     dim.value = dark;
     skyLight.value = 1 - 0.988 * dark;
     moon.intensity = 2.12 * (1 - dark * 0.59);
     fill.intensity = 1.28 * (1 - dark * 0.835);
-    const dz = connect ? 40 * Math.round(hero.z / 40) : 0;
+    const dz = connect ? Math.min(0, 40 * Math.round(hero.z / 40)) : 0;
     if (connect) {
-      lantern.position.z = dz - 10.2;
+      const outside = T.MathUtils.smoothstep(hero.z, 10, 17);
+      lantern.position.z = dz - 10.2 + outside * 27.1;
       for (const o of [...banners, ...glows, ...haze]) {
         o.userData.homeZ ??= o.position.z;
         o.position.z = o.userData.homeZ + dz;
@@ -517,6 +522,9 @@ export function court(
       dz + 0.5 * Math.sin(t * 0.52),
     );
     glows.forEach((s, i) => {
+      // The closed cedar gate occludes the courtyard's transparent lights.
+      s.visible = !connect || hero.z < 21;
+      if (i < pools.length) pools[i].visible = s.visible;
       const f = burn(s.position.x, s.position.z, dark);
       if (i < lamps.length) {
         strength[i] = f;
@@ -529,6 +537,7 @@ export function court(
           0.048 * Math.sin(23 * t + i));
     });
     haze.forEach((h, j) => {
+      h.visible = !connect || hero.z < 21;
       h.position.x = Math.sin(t * 0.21 + j * 7.3) * 8;
       h.scale.set(11, 2.8, 1);
     });
@@ -560,6 +569,8 @@ export function court(
     haunt.intensity = active
       ? (15 + Math.sin(t * 8) * 2) * (1 - 0.31 * dark)
       : 0;
+    shade[2].visible = !!partner;
+    if (partner) shade[2].position.copy(partner).y = 0.034;
     shade[0].position.copy(hero);
     shade[0].position.y = 0.034;
     shade[1].visible = active;
@@ -569,7 +580,7 @@ export function court(
     floor.uniforms.enemy.value.copy(enemy);
     if (!active) floor.uniforms.enemy.value.x = 99;
     floor.uniforms.beat.value = power;
-    fog.density = 0.031 + panic * 0.014 + dark * 0.014;
+    fog.density = 0.031 - 0.01 * T.MathUtils.smoothstep(hero.z, 15, 38) + panic * 0.014 + dark * 0.014;
     fog.color.setHex(0x263654).multiplyScalar(1 - 0.78 * dark);
   };
 }

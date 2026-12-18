@@ -1,4 +1,7 @@
 import * as T from "three";
+import { counterspell } from "./masquerade";
+import { castle } from "./castle";
+import { seals } from "./seal";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mirage } from "./mirage";
 import {
@@ -65,7 +68,9 @@ import {
   buy,
   blank,
   memories,
-  guidingLight,
+  routes,
+  takeArch,
+  bridgeBounds,
   passage,
 } from "./house";
 import { mansion } from "./mansion";
@@ -118,6 +123,9 @@ export const empty = {
   shot: 0,
   shaken: 0,
   companionHurt: 0,
+  fork: false,
+  west: 3,
+  east: 1,
   bloodfire: false,
   remembered: false,
   unlocked: false,
@@ -643,7 +651,7 @@ export async function prepare(
     doorTime = 0,
     visitTime = 0,
     lossTime = 0,
-    risk = 0;
+    gateSound = false;
   const base = () => origin(hud.room);
   const inside = (p: T.Vector3) =>
     p.set(
@@ -733,6 +741,7 @@ export async function prepare(
     holdTime = 0;
     hud.charge = 0;
   }
+  let lobbyPlaying = false;
   function reset(title = false) {
     dashBuffer = otherBuffer = resist = recovery = allyRecovery = 0;
     trial = 0;
@@ -767,7 +776,11 @@ export async function prepare(
     )
       hud.seed = 1;
     // The shared hunter link replays this route. Regular runs keep their random seed.
-    if (new URLSearchParams(location.search).get("encounter") === "hunter")
+    if (
+      ["hunter", "castle"].includes(
+        new URLSearchParams(location.search).get("encounter") || "",
+      )
+    )
       hud.seed = 38;
     if (
       process.env.NODE_ENV !== "production" &&
@@ -786,7 +799,8 @@ export async function prepare(
     keeper.reset();
     apparition.reset();
     itinerary = plan(hud.seed);
-    delay = arrival = doorTime = visitTime = lossTime = risk = 0;
+    delay = arrival = doorTime = visitTime = lossTime = 0;
+    gateSound = false;
     reply = undefined;
     hp = bosses[0].life;
     pending = [];
@@ -944,9 +958,7 @@ export async function prepare(
       b.z = base() - 15 - 4 * i;
     }
     hud.visit = hud.room === (hud.seed % 2 ? 1 : 3) || hud.room === 4;
-    hud.subtitle = "";
     hud.choice = "";
-    subTime = 0;
     reply = undefined;
     hud.haunt = 0;
     doorTime = 0;
@@ -958,7 +970,7 @@ export async function prepare(
     logEvent("hinge");
     audio.cue("r-hinge");
     audio.tone(73, 32, 2, 0.18);
-    note("تحلّ الباب… تبع الضوّ", 2.3);
+    note("تحلّ الباب… دوز!", 2.3);
     reportNow();
   }
   function end(win: boolean, finished = false) {
@@ -1005,7 +1017,7 @@ export async function prepare(
         logEvent("death");
         audio.cue("r-crumble", 0.88);
       }
-      deposit(minor() ? 2 : 5);
+      deposit(minor() ? 6 : 5);
       if (!finished) {
         audio.cue("after", 1, 0.83);
         fx.burst(foe, 4);
@@ -1028,19 +1040,23 @@ export async function prepare(
                 s.material.opacity = 1.2 * (1 - u ** 5);
               };
             });
-        hud.hp = Math.min(hud.maxHp, hud.hp + 14);
-        powerUp(12);
+        hud.hp = Math.min(hud.maxHp, hud.hp + 24);
+        if (hud.room > 0) {
+          const memory = memories[hud.room];
+          if (memory) story(memory);
+        }
+        powerUp(24);
         hud.mode = "explore";
         hud.guard++;
         hud.shade = -1;
         enemy.root.visible = false;
         enemy.root.scale.setScalar(1);
-        delay = 3.35;
-        hud.approach = 3.35;
+        delay = Math.max(3.35, subTime + 0.1);
+        hud.approach = delay;
         reply = undefined;
-        note("جوج رواح ✦　+١٤ فالصحّة", 2.15);
+        note("٦ ✦　+٢٤ فالصحّة", 2.15);
         if (hud.guard >= rooms[hud.room].guards && rooms[hud.room].boss < 0)
-          delay = 2.3;
+          delay = Math.max(2.3, subTime - 2.3);
         reportNow();
         return;
       }
@@ -1109,7 +1125,8 @@ export async function prepare(
     hud.locked = true;
     hud.shade = itinerary[hud.room].guards[hud.guard] ?? -1;
     hp = life();
-    risk = 0;
+    hud.fork = false;
+    hud.rescue = false;
     hud.approach = 0;
     hud.haunt = 0;
     positionPartner();
@@ -1276,6 +1293,8 @@ export async function prepare(
           hud.speaker = shades[thiefId].name;
           if (mask.phase !== "broken") {
             mask.phase = "appear";
+            warningLeft = 0;
+            mask.echo = -1;
             mask.left = 1.05;
             mask.shards = 0;
           }
@@ -1650,10 +1669,23 @@ export async function prepare(
       audio.cancelSpeech();
       if (hud.mode === "choose") {
         hud.school = schoolKeys[i];
+        const link = new URLSearchParams(location.search).get("encounter");
+        if (!link || link === "castle") {
+          hud.rescue = true;
+          hud.trace = hud.rescued = 0;
+          gateSound = false;
+          you.set(-0.72, 0, 39);
+          other.set(0.9, 0, 39);
+          hero.reset();
+          ally.reset();
+          pitch = -0.117;
+          yaw = 0;
+          zoom = 0;
+        }
         hud.mode = "explore";
         hud.mana = (hud.unlocked ? 50 : 25) + (hud.memory.owned & 2 ? 25 : 0);
         arrival = 0;
-        subtitle("نورة… واخّا سمعتي صوتي، عنداك تحلّي الباب.", 1, 3.7);
+        subtitle("نورة… واخّا تسمعتي صوتي، عنداك تحلّي الباب.", 1, 3.76);
         reportNow();
       } else {
         hud.gifts = [...hud.gifts, hud.options[i]];
@@ -1865,7 +1897,43 @@ export async function prepare(
     other = ally.root.position;
   ally.rig.cloth.color.setHex(0xffb564);
   ally.rig.capeMat.emissive.setHex(0xff8240);
+  const palace = castle(scene, atlas, glow),
+    aura = seals(hero.root, ally.root, apparition.double);
   ally.root.visible = false;
+  // Ground contact under each planted boot, one draw for both players.
+  const bootGeometry = new T.PlaneGeometry(0.75, 1.05).rotateX(-pi / 2);
+  const contact = new T.InstancedMesh(
+    bootGeometry,
+    new T.MeshBasicMaterial({
+      map: glow,
+      color: 0x030310,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.86,
+    }),
+    4,
+  );
+  contact.frustumCulled = false;
+  scene.add(contact);
+  const imprint = new T.Object3D();
+  function groundFeet() {
+    let i = 0;
+    for (const player of [hero, ally]) {
+      if (!player.root.visible || (player === hero ? rolling : allyRoll) > 0)
+        continue;
+      imprint.rotation.y = player.root.rotation.y;
+      for (const foot of player.feet) {
+        const weight = 1 - T.MathUtils.smoothstep(foot.y, 0.08, 0.37);
+        if (weight <= 0) continue;
+        imprint.position.copy(foot.point).y = 0.047;
+        imprint.scale.setScalar(weight);
+        imprint.updateMatrix();
+        contact.setMatrixAt(i++, imprint.matrix);
+      }
+    }
+    contact.count = i;
+    contact.instanceMatrix.needsUpdate = true;
+  }
   const allyVelocity = new V(),
     allyDash = new V();
   let roomLink: RoomLink<Packet> | undefined,
@@ -2059,6 +2127,10 @@ export async function prepare(
     else if (k === "rush") {
       audio.cue("rush");
       fx.burst(other, 1);
+    } else if (k === "echoShot") {
+      fx.beam(foe.clone().setY(1.4), target.clone().setY(0.3), true, 0.14);
+      fx.burst(target, range, true);
+      audio.cue("slam", 0.38, 1.6);
     } else if (k === "slam") {
       fx.burst(target, range, true);
       audio.cue("slam", 0.8);
@@ -2077,6 +2149,12 @@ export async function prepare(
     if (p.hud.companionHurt > hud.companionHurt) {
       sent.held = false;
       allyHeld = 0;
+    }
+    if (p.hud.fork && !hud.fork) yaw = 0;
+    if (hud.rescue && !p.hud.rescue) {
+      pitch = 0.035;
+      gateSound = true;
+      arrival = 2.2;
     }
     if (p.hud.seed !== hud.seed) {
       itinerary = plan(p.hud.seed);
@@ -2106,7 +2184,7 @@ export async function prepare(
       if (p.hud.shade === hunterId && hud.mode === "fight") pitch = 0.02;
       if (hud.mode === "explore") {
         yaw = 0;
-        pitch = 0.06;
+        pitch = hud.rescue ? -0.117 : 0.06;
       }
     }
     Object.assign(hook, p.hook ?? freeHook());
@@ -2158,6 +2236,7 @@ export async function prepare(
     reportNow();
   }
   function guestFrame(dt: number) {
+    arrival += dt;
     const snap = remoteFrame;
     if (!snap) return;
     const place = (o: T.Group, q: Packet["hero"]) => {
@@ -2507,19 +2586,41 @@ export async function prepare(
       rescueStep(dt);
       return;
     }
+    if (hud.fork) {
+      yaw = 0;
+      hud.meters = Math.ceil(Math.hypot(Math.abs(you.x) - 3.55, you.z + 7.6));
+      if (
+        forkView > 0.95 &&
+        velocity.length() > 0.2 &&
+        Math.hypot(Math.abs(you.x) - 3.55, you.z + 7.6) < 1.58
+      ) {
+        const west = you.x < 0;
+        takeArch(itinerary, west);
+        hud.fork = false;
+        magic.bloom(you, west ? "#c595ff" : "#ffbc45", 1.55);
+        nextPassage();
+        note("ورا الباب… " + shades[itinerary[1].guards[0]].name, 2);
+      }
+      return;
+    }
     if (delay > 0) {
       delay = Math.max(0, delay - dt);
 
       hud.approach = delay;
       if (delay === 0) {
-        if (
-          hud.guard === Math.ceil(room.guards / 2) &&
-          memories[hud.room] &&
-          hud.rescued === 0
-        )
-          startRescue();
-        else if (hud.guard === room.guards && room.boss < 0) nextPassage();
-        else wake();
+        if (hud.guard === room.guards && room.boss < 0) {
+          if (hud.room === 0) {
+            hud.fork = true;
+            const [left, right] = routes(itinerary);
+            hud.west = itinerary[left].guards[0];
+            hud.east = itinerary[right].guards[0];
+            yaw = 0;
+            pitch = 0.035;
+            gateSound = false;
+            audio.cue("r-pact");
+            note("اختار منين غادي دوز", 3);
+          } else nextPassage();
+        } else wake();
       }
       return;
     }
@@ -2604,8 +2705,12 @@ export async function prepare(
   function guideVisual() {
     guide.visible = hud.rescue;
     if (!guide.visible) return;
-    const path = guidingLight(hud.room, hud.trace);
-    guide.position.set(path.x, 0, base() + path.z);
+    guide.scale.set(0.68, 1, 0.68);
+    guide.position.set(
+      0.44 * Math.sin(time * 1.3),
+      0,
+      Math.max(8, subject().z - 3.15),
+    );
     star.rotation.y = time * 2.5;
     star.position.y = halo.position.y = 0.91 + 0.19 * Math.cos(time * 2.8);
     halo.material.opacity = hud.inside ? 1.37 : 0.66;
@@ -2620,84 +2725,41 @@ export async function prepare(
     const rel = guide.position.clone().sub(subject());
     hud.bearing = face(rel) - yaw - pi;
   }
-  function startRescue() {
-    hud.trace = hud.rescued = 0;
-    hud.rescue = true;
-    hud.approach = 0;
-    hud.locked = false;
-    risk = 6;
-    warningLeft = 0;
-    curse = false;
-    panic = 1;
-    yaw = face(you.clone().setZ(you.z - base()));
-    pitch = 0.21;
-    audio.cue("r-murmurs");
-    story(memories[hud.room]!);
-    note("بقا وسط الضوّ لخضر وتفادى الحمرا", 5);
-  }
+  // Light follows distance along the causeway. No timer or forced wait.
   function rescueStep(dt: number) {
+    const old = hud.trace;
     hud.trace += dt;
-    const pos = guidingLight(hud.room, hud.trace);
-    const near = (p: T.Vector3) =>
-      Math.hypot(p.x - pos.x, p.z - base() - pos.z) < 2.58;
-    hud.inside = near(you) || (!!roomLink && near(other));
-    if (hud.inside) {
-      const prev = hud.rescued;
-      hud.rescued += dt / (22 + 2.4 * hud.room);
-      if (Math.floor(hud.rescued * 4) !== Math.floor(prev * 4)) {
-        audio.cue("r-pulse", 0.42, 1 + hud.rescued * 0.41);
-        powerUp(7);
-        magic.bloom(guide.position, "#7affc8", 0.66);
-      }
+    if (old < 3.95 && hud.trace >= 3.95) story("guide");
+    const d = you.z;
+    hud.rescued = clamp((39 - d) / 29, 0, 1);
+    hud.inside = Math.abs(you.x) < 1.55;
+    if (d < 19 && !gateSound) {
+      gateSound = true;
+      audio.cue("r-hinge");
+      logEvent("hinge");
     }
-    if (hud.rescued >= 1) {
-      hud.rescue = false;
-      hud.inside = false;
-      hud.rescued = 1;
-      hud.haunt = 0;
-      warningLeft = 0;
-      pitch = 0.06;
-      delay = 2.38;
-      hud.approach = delay;
-      deposit(4);
-      hud.hp = Math.min(hud.maxHp, hud.hp + 20);
-      audio.cue("r-crumble", 0.73, 1.18);
-      note("فكّيتي الرّوح　✦ +٤", 2.3);
-      return;
+    if (d > 10) return;
+    hud.rescue = false;
+    hud.rescued = 1;
+    hud.inside = false;
+    if (roomLink && other.z > 10.55) {
+      other.copy(you);
+      other.x += you.x > 0 ? -1.4 : 1.4;
+      ally.reset();
     }
-    if (warningLeft > 0) {
-      warningLeft = Math.max(0, warningLeft - dt);
-      inner.scale.setScalar(1 - warningLeft / teleTime);
-      if (!warningLeft) {
-        logEvent("slam");
-        audio.cue("slam", 0.58);
-        fx.burst(target, range, true);
-        if (
-          (you.distanceTo(target) < range && !rolling) ||
-          (roomLink && other.distanceTo(target) < range && !allyRoll)
-        ) {
-          hud.hurt = 0.43;
-          panic = 0.87;
-          harm(8);
-          if (hud.hp <= 0) {
-            hud.rescue = false;
-            end(false);
-            return;
-          }
-        }
-      }
-    } else if ((risk -= dt) < 0) {
-      risk = 3.5 - 0.27 * hud.room;
-      warningLeft = teleTime = 1.46 - 0.068 * hud.room;
-      range = 1.83 + 0.13 * hud.room;
-      target.copy(roomLink && near(other) && !near(you) ? other : you);
-      danger.position.copy(target).y = 0.077;
-      danger.scale.setScalar(range);
-      audio.tone(84, 226, teleTime, 0.092, 0, "triangle");
-      if (hud.room === 4 || hud.room === 5) hud.haunt = 1.33;
-    }
+    powerUp(14);
+    magic.bloom(you, "#7affc8", 1.2);
+    audio.cue("r-pulse");
+    note("تحرّرات الرّوح　✦ +١٤ فالخاتم", 2);
+    arrival = 2.2;
+    pitch = 0.035;
   }
   function boundPlayer(p: T.Vector3, previousZ: number) {
+    if (hud.rescue) {
+      bridgeBounds(p);
+      p.y = 0;
+      return;
+    }
     passage(p, previousZ, hud.room, hud.open && doorTime >= 0.72);
     p.y = 0;
   }
@@ -3162,6 +3224,7 @@ export async function prepare(
         memory.place(foe);
         mask.phase = "copy";
         mask.left = second ? 2.68 : 3.35;
+        mask.echo = -1;
         glass("veil");
         magic.bloom(foe, "#df79ff", 0.93);
         note("ضربة مشحونة ولا الخيوط باش تهرّس القناع", mask.left);
@@ -3171,6 +3234,43 @@ export async function prepare(
     if (mask.phase === "copy") {
       enemy.root.rotation.y = memory.imitate(mask, foe, dt);
       inside(foe);
+      const spell = counterspell(mask, dt);
+      if (spell === "aim") {
+        target.copy(prey);
+        teleTime = mask.echo;
+        range = 1.62;
+        danger.position.copy(target).y = 0.056;
+        danger.scale.setScalar(range);
+        glass("razor");
+        note("ردّي بالك من خيالك!", 0.85);
+      }
+      if (mask.echo > 0 || spell === "hit") {
+        warningLeft = mask.echo;
+        inner.scale.setScalar(1 - mask.echo / teleTime);
+        warnMat.opacity = 0.83 + 0.15 * Math.sin(time * 24);
+        mask.cast = Math.max(0.01, 1 - mask.echo / teleTime);
+        mask.roll = 0;
+        enemy.root.rotation.y = face(target.clone().sub(foe));
+      }
+      if (spell === "hit") {
+        logEvent("echoShot");
+        audio.cue("slam", 0.38, 1.6);
+        fx.beam(foe.clone().setY(1.4), target.clone().setY(0.3), true, 0.14);
+        fx.burst(target, range, true);
+        if (
+          (you.distanceTo(target) < range && !rolling) ||
+          (roomLink && other.distanceTo(target) < range && !allyRoll)
+        ) {
+          harm(second ? 14 : 11);
+          hud.hurt = 0.34;
+          panic = 0.38;
+          kick = 0.43;
+          if (!hud.hp) {
+            end(false);
+            return;
+          }
+        }
+      }
       if (!mask.left) {
         mask.phase = "strike";
         mask.left = teleTime = second ? 0.98 : 1.22;
@@ -3482,6 +3582,7 @@ export async function prepare(
       velocity.x = 0;
     if (
       !hud.open &&
+      !hud.rescue &&
       Math.abs(you.z - base()) >= 10.6 &&
       velocity.z * (you.z - base()) > 0
     )
@@ -3642,6 +3743,7 @@ export async function prepare(
       foe.addScaledVector(v, dt * (rage ? 3.42 : 2.23));
   }
 
+  let forkView = 0;
   function cameraStep(dt: number) {
     const title = hud.mode === "title";
     const focus = subject();
@@ -3679,15 +3781,15 @@ export async function prepare(
         : tall
           ? 3.28
           : 3.04;
-    const aim = overhead
-      ? T.MathUtils.lerp(pitch + (hud.locked ? 0.145 : 0), -0.245, overhead)
-      : title
-        ? tall
-          ? 0.046
-          : -0.034
-        : pitch +
-          (hud.rescue ? 0.13 : 0) +
-          (hud.locked ? 0.145 + burstTime * 0.12 : 0);
+    const aim = hud.rescue
+      ? pitch - 0.086 * ease((focus.z - 24) / 13) + 0.16 * ease((26 - focus.z) / 11)
+      : overhead
+        ? T.MathUtils.lerp(pitch + (hud.locked ? 0.145 : 0), -0.245, overhead)
+        : title
+          ? tall
+            ? 0.046
+            : -0.034
+          : pitch + (hud.locked ? 0.145 + burstTime * 0.12 : 0);
     const offset = title ? (tall ? -0.3 : -0.97) : tall ? 0.34 : 0.595;
     const anchor = focus.clone().addScaledVector(side, offset);
     anchor.y = title ? 1.16 : hud.locked ? 1.46 - overhead * 0.28 : 1.18;
@@ -3704,11 +3806,19 @@ export async function prepare(
       [
         anchor.z - base(),
         back.z,
-        hud.open && Math.abs(anchor.x) < 2.2 && back.z < 0
-          ? 31.5
-          : hud.open && focus.z - base() < -11
-            ? 33
-            : 11.84,
+        hud.rescue ||
+        (hud.room === 0 &&
+          anchor.z > 6 &&
+          Math.abs(anchor.x) < 1.65 &&
+          back.z > 0 &&
+          gateSound &&
+          arrival < 3.45)
+          ? 48
+          : hud.open && Math.abs(anchor.x) < 2.2 && back.z < 0
+            ? 31.5
+            : hud.open && focus.z - base() < -11
+              ? 33
+              : 11.84,
       ],
     ]) {
       if (Math.abs(vel) > 0.001)
@@ -3744,12 +3854,37 @@ export async function prepare(
     }
     if (hud.reel && !reduced)
       frameHunt(hud, camera.position, point, subject(), foe, tall);
+    // Raise the lens at the rail instead of driving through the player's cape.
+    if (hud.mode === "fight" && !hud.reel && zoom < 3.45) {
+      const lift = ease((3.45 - zoom) / 2.48);
+      camera.position.y += lift * 2.28;
+      point.lerp(anchor.clone().addScaledVector(back, -1.08), lift);
+    }
+    forkView = T.MathUtils.damp(forkView, hud.fork ? 1 : 0, 7, dt);
+    if (forkView > 0.003) {
+      const z = Math.max(-1.6, Math.min(11, focus.z + 5.8));
+      camera.position.lerp(
+        new V(
+          focus.x * 0.36,
+          tall ? 6.9 : 4.65,
+          tall ? Math.min(11, z + 3) : z,
+        ),
+        forkView,
+      );
+      point.lerp(
+        new V(focus.x * 0.34, 0.74, Math.max(-7.1, focus.z - 3.7)),
+        forkView,
+      );
+    }
     camera.lookAt(point);
     const closePounce =
       hunt.phase === "spring" ? clamp((3.7 - zoom) * 0.44, 0, 1) : 0;
     const fov =
       (tall ? 66 : 55) +
       closePounce * 13 +
+      (hud.mode === "fight" && !hud.reel
+        ? 13 * ease((3.45 - zoom) / 2.48)
+        : 0) +
       burstTime * 9 +
       clamp(velocity.length() - 3, 0, 3) * 1.5 -
       3 * hud.charge -
@@ -3944,7 +4079,8 @@ export async function prepare(
       (hud.reel === "victory" || hud.reel === "survived") && hud.shot > 0.55,
     );
     audio.hush(
-      hunt.phase === "snuff" ||
+      (lobbyPlaying && (hud.mode === "title" || hud.mode === "choose")) ||
+        hunt.phase === "snuff" ||
         hunt.phase === "drop" ||
         (!!hud.reel && (hud.reel === "taken" || hud.shot < 2.35)),
     );
@@ -4021,7 +4157,12 @@ export async function prepare(
       cache = itinerary[hud.room];
     beacon.position.z = base() - 12.37;
     beacon.visible =
-      !hud.reel && beacon.visible && !hud.open && !delay && !hud.rescue;
+      !hud.fork &&
+      !hud.reel &&
+      beacon.visible &&
+      !hud.open &&
+      !delay &&
+      !hud.rescue;
     decorate(
       time,
       dt,
@@ -4035,6 +4176,7 @@ export async function prepare(
       hud.haunt,
       hud.visit,
       hunt.dark,
+      hud.rescue,
     );
     env(
       time,
@@ -4046,6 +4188,21 @@ export async function prepare(
       hud.wave,
       schools[hud.school].color,
       hunt.dark,
+      ally.root.visible ? (hud.guest ? you : other) : undefined,
+    );
+    palace(time, here, hud.fork, hud.rescue, hunt.dark);
+    groundFeet();
+    aura(
+      time,
+      dt,
+      fight,
+      !!hud.reel || !playing(),
+      hud.charge,
+      hud.cast <= 0.165,
+      casting,
+      rolling,
+      allyCast,
+      zoom,
     );
     fx.update(dt);
     cameraStep(dt);
@@ -4092,7 +4249,7 @@ export async function prepare(
     }
     if (finger !== e.pointerId) return;
     if (e.type === "pointermove") {
-      if (!hud.locked) yaw -= (e.clientX - px) * 0.006;
+      if (!hud.locked && !hud.fork) yaw -= (e.clientX - px) * 0.006;
       pitch = clamp(pitch + (e.clientY - py) * 0.004, -0.25, 0.56);
       px = e.clientX;
       py = e.clientY;
@@ -4139,6 +4296,9 @@ export async function prepare(
     action,
     stick,
     volume,
+    lobbySong(playing: boolean) {
+      lobbyPlaying = playing;
+    },
     get level() {
       return monsterLevel;
     },

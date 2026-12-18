@@ -1,10 +1,10 @@
 // Rooms share the original courtyard's combat bounds. Travel along -Z.
 export const rooms = [
-  { name: "مدخل الدار", line: null, guards: 2, boss: -1, color: 0xffb860 },
+  { name: "مدخل الدار", line: null, guards: 1, boss: -1, color: 0xffb860 },
   {
     name: "ممرّ الشموع",
     line: "candles",
-    guards: 3,
+    guards: 1,
     boss: -1,
     color: 0xff8834,
   },
@@ -12,12 +12,12 @@ export const rooms = [
   {
     name: "بيت الأسرار",
     line: "library",
-    guards: 4,
+    guards: 1,
     boss: -1,
     color: 0x51eec8,
   },
-  { name: "بيت المرايات", line: "glass", guards: 3, boss: 1, color: 0xbcbaff },
-  { name: "باب العهد", line: "oath", guards: 3, boss: 2, color: 0xff4064 },
+  { name: "بيت المرايات", line: "glass", guards: 1, boss: 1, color: 0xbcbaff },
+  { name: "باب العهد", line: "oath", guards: 1, boss: 2, color: 0xff4064 },
 ] as const;
 export const shades = [
   {
@@ -67,28 +67,43 @@ export const size = (room: number) => [7.6, 5.8, 8.56, 8.1, 7.9, 8.56][room];
 export function plan(seed: number) {
   const rng = () =>
     (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-  const map = rooms.map((r, i) => {
-    const order = i >= 3 ? [0, 1, 2, 3, 4] : [0, 1, 2, 3];
-    for (let j = order.length - 1; j > 0; j--) {
-      const k = Math.floor(rng() * (j + 1));
-      [order[k], order[j]] = [order[j], order[k]];
-    }
-    // A time thief always defends one of the last two rooms.
-    if (i === 4 && !order.slice(0, r.guards).includes(4)) {
-      const k = order.indexOf(4);
-      [order[1], order[k]] = [order[k], order[1]];
-    }
-    return {
-      guards: order.slice(0, r.guards),
-      side: rng() < 0.5 ? -1 : 1,
-      z: 2 + rng() * 4,
-      loot: Math.floor(rng() * 3),
-    };
-  });
-  // Every run gets a chance at the pact by the end of the candle corridor.
-  if (!map[0].guards.includes(1) && !map[1].guards.includes(1))
-    map[1].guards[1] = 1;
-  return map;
+  // Deal the guardian deck once for the whole night. Keep the known
+  // encounter seeds usable for direct links and repeatable playtests.
+  const first =
+    seed === 38
+      ? 0
+      : seed === 5
+        ? 1
+        : seed === 9
+          ? 2
+          : seed === 1
+            ? 3
+            : Math.floor(rng() * 4);
+  const order = [first, first === 1 ? 0 : 1];
+  const middle = [0, 1, 2, 3].filter((id) => !order.includes(id));
+  if (rng() < 0.5) middle.reverse();
+  order.push(...middle, 4);
+  return rooms.map((r) => ({
+    guards: r.guards ? [order.shift()!] : [],
+    side: rng() < 0.5 ? -1 : 1,
+    z: 2 + rng() * 4,
+    loot: Math.floor(rng() * 3),
+  }));
+}
+
+// Either arch can change the order, never the set of remaining encounters.
+export function routes(map: ReturnType<typeof plan>) {
+  const other = [3, 4].find((i) => map[i].guards[0] === 3) ?? 3;
+  return [other, 1] as const;
+}
+export function takeArch(map: ReturnType<typeof plan>, left: boolean) {
+  const i = routes(map)[Number(!left)];
+  [map[1].guards, map[i].guards] = [map[i].guards, map[1].guards];
+}
+export function bridgeBounds(p: { x: number; z: number }) {
+  p.z = Math.max(9.1, Math.min(41.6, p.z));
+  const w = p.z > 19 ? 3.2 : p.z > 16 ? 1.62 + (p.z - 16) * 0.52 : 1.62;
+  p.x = Math.max(-w, Math.min(w, p.x));
 }
 export const charms = [
   { name: "خرزة الحماية", desc: "كتنقص ضرر كل ضربة بجوج", cost: 8 },

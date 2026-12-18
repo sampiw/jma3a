@@ -59,6 +59,8 @@ function Seal({ kind }: { kind: School }) {
 export default function Night() {
   const music = useRef<HTMLAudioElement>(null);
   const [song, setSong] = useState(false);
+  const songStopped = useRef(false);
+  const lobbyActive = useRef(false);
   const [v, show] = useState(empty),
     [full, setFull] = useState(false),
     [monster, setMonster] = useState(35);
@@ -88,33 +90,56 @@ export default function Night() {
   useEffect(() => {
     const a = music.current;
     if (!a) return;
-    if (v.mode !== "title") {
+    // Keep the title theme through the first spell selection. The room
+    // and wedding still have their own music.
+    if (v.mode === "title") lobbyActive.current = true;
+    else if (v.mode !== "choose") lobbyActive.current = false;
+    if (!lobbyActive.current) {
       a.pause();
       a.currentTime = 0;
       return;
     }
+    a.volume = 0.72;
     a.muted = v.muted;
-    const resume = () => {
-      if (!document.hidden && song) void a.play().catch(() => setSong(false));
-      else a.pause();
-    };
+    function resume() {
+      if (!a || songStopped.current || !lobbyActive.current) return;
+      if (document.hidden || a.muted) {
+        a.pause();
+        return;
+      }
+      if (a.paused) void a.play().catch(() => {});
+    }
+    // Retry in the actual gesture handler when audible autoplay is blocked.
+    function gesture(e: Event) {
+      if (
+        e.target instanceof Element &&
+        e.target.closest("[data-song], [aria-label='Audio'], a")
+      )
+        return;
+      resume();
+    }
+    resume();
     document.addEventListener("visibilitychange", resume);
-    return () => document.removeEventListener("visibilitychange", resume);
-  }, [v.mode, v.muted, song]);
+    document.addEventListener("click", gesture, true);
+    document.addEventListener("keydown", gesture, true);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      document.removeEventListener("click", gesture, true);
+      document.removeEventListener("keydown", gesture, true);
+    };
+  }, [v.mode, v.muted]);
   function listen() {
     const a = music.current;
     if (!a) return;
     if (!a.paused) {
+      songStopped.current = true;
       a.pause();
-      setSong(false);
       return;
     }
+    songStopped.current = false;
     if (v.muted) game.current?.action("mute");
-    a.volume = 0.72;
-    void a
-      .play()
-      .then(() => setSong(true))
-      .catch(() => setSong(false));
+    a.muted = false;
+    void a.play().catch(() => setSong(false));
   }
   const act = (k: string) => game.current?.action(k);
   function joystick(e: PointerEvent<HTMLDivElement>) {
@@ -210,7 +235,20 @@ export default function Night() {
   );
   return (
     <div className={s.root} dir="rtl" onContextMenu={(e) => e.preventDefault()}>
-      <audio ref={music} loop preload="none" src="/dar-night/lobby.mp3" />
+      <audio
+        ref={music}
+        loop
+        preload="none"
+        src="/dar-night/lobby.mp3"
+        onPlaying={() => {
+          setSong(true);
+          game.current?.lobbySong(true);
+        }}
+        onPause={() => {
+          setSong(false);
+          game.current?.lobbySong(false);
+        }}
+      />
       {(v.mode === "release" || v.mode === "ending") && (
         <div className={s.farewell}>
           <strong>{v.subtitle}</strong>
@@ -305,7 +343,12 @@ export default function Night() {
               {v.invite ? "رجوع" : "خيمة يامنة　✦ " + v.memory.souls}
             </button>
           </div>
-          <button className={s.listen} aria-pressed={song} onClick={listen}>
+          <button
+            data-song=""
+            className={s.listen}
+            aria-pressed={song}
+            onClick={listen}
+          >
             <AudioLines size={15} />
             {song ? "حبس الموسيقى" : "سمع أغنية آ نورة"}
           </button>
@@ -490,7 +533,8 @@ export default function Night() {
       {active && !v.reel && (
         <>
           <div className={s.progress} data-area={v.room}>
-            {rooms[v.room].name}　<bdi dir="ltr">{v.room + 1} / 6</bdi>　✦{" "}
+            {v.rescue ? "باب الريح" : rooms[v.room].name}　
+            <bdi dir="ltr">{v.room + 1} / 6</bdi>　✦{" "}
             {v.code ? v.souls : v.memory.souls}
           </div>
           {v.visit && !v.guest && !v.paused && (
@@ -530,7 +574,9 @@ export default function Night() {
                     : bosses[v.wave].name}{" "}
                 <small dir="ltr">
                   {v.shade >= 0
-                    ? v.guard + 1 + " / " + rooms[v.room].guards
+                    ? rooms[v.room].guards > 1
+                      ? v.guard + 1 + " / " + rooms[v.room].guards
+                      : ""
                     : v.wave + 1 + " / 3"}
                 </small>
               </b>
@@ -548,9 +594,19 @@ export default function Night() {
             </div>
           ) : (
             <div className={s.quest}>
-              {v.rescue ? (
+              {v.fork ? (
+                <bdi dir="ltr">
+                  <span style={{ color: "#efbeff" }}>
+                    ← {shades[v.west].name}
+                  </span>
+                  　✦　
+                  <span style={{ color: "#ffce70" }}>
+                    {shades[v.east].name} →
+                  </span>
+                </bdi>
+              ) : v.rescue ? (
                 <>
-                  {v.inside ? "بقا وسط الضوّ" : "تبع الضوّ لخضر"}　
+                  دوز من القنطرة　
                   <span dir="ltr">{Math.floor(v.rescued * 100)}%</span>
                 </>
               ) : (

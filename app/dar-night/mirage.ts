@@ -409,5 +409,5 @@ export function mirage(
     }
     shards.instanceMatrix.needsUpdate = true;
   }
-  return { update, brood, reset, fall };
+  return { update, brood, reset, fall, double: thief.root };
 }
