@@ -8,7 +8,7 @@ const smooth=T.MathUtils.smoothstep
 
 // The rigged Grab3D mesh uses meters. Author the hairstyle in millimeters
 // relative to the model's rest pose, then bind it to the head in one step.
-export function styleHair(root) {
+export function styleHair(root,game=false) {
   const head=root.getObjectByName('Head'), frame=new T.Group()
   const body=root.getObjectByName('char1')
   // Tuck the stock bun down into the base of the tie.
@@ -62,6 +62,10 @@ export function styleHair(root) {
     `)
   }
   function lock(points,r,n=32,sides=6,flat=.72,taper=.62,shade=1) {
+    if(game){
+      n=Math.max(10,Math.round(n*.46))
+      sides=r<4?3:5
+    }
     const g=new T.TubeGeometry(curve(points),n,1,sides,false)
     const pos=g.attributes.position, colors=[]
     const tone=.65+rand()*.73,phase=rand()*8
@@ -83,11 +87,11 @@ export function styleHair(root) {
     strands.push(g)
   }
   function wire(pts,r,steps=24) {
-    metal.push(new T.TubeGeometry(curve(pts),steps,r,6,false))
+    metal.push(new T.TubeGeometry(curve(pts),game?Math.ceil(steps*.42):steps,r,game?3:6,false))
   }
   function cuff(p,axis,r,tube=1.1) {
     const q=new T.Quaternion().setFromUnitVectors(new V(0,0,1),axis.clone().normalize())
-    metal.push(new T.TorusGeometry(r,tube,6,22).applyQuaternion(q).translate(...p.toArray()))
+    metal.push(new T.TorusGeometry(r,tube,game?3:6,game?11:22).applyQuaternion(q).translate(...p.toArray()))
   }
   // Side plaits follow the skull from the hairline to the crown.
   for(const side of [-1,1]){
@@ -137,7 +141,7 @@ export function styleHair(root) {
     cuff(p,axis,36+i,Math.abs(i)===2?2.5:1.3)
   }
   // An arched root, overlapping waves and progressively finer flyaways.
-  for(let j=0;j<127;j++){
+  for(let j=0;j<(game?76:127);j++){
     const angle=j*2.39996, edge=j>=62, distance=edge?1.05+rand()*.15:Math.sqrt((j+.5)/62)
     const dx=cos(angle)*distance,dz=sin(angle)*distance,ph=rand()*tau
     const width=edge?.34+rand()*.63:8+rand()*9

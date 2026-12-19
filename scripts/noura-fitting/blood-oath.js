@@ -30,8 +30,9 @@ function silk(color,sheen){
   return new T.MeshPhysicalMaterial({color,side:T.DoubleSide,roughness:.76,sheen:.56,
     sheenColor:new T.Color(sheen),sheenRoughness:.48})
 }
-function lined(){
+function lined(mantle=false){
   const cloth=silk(0x19151d,0x614858)
+  cloth.customProgramCacheKey=()=>mantle?'oath-mantle':'oath-silk'
   cloth.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec2 weave;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nweave=uv;')
     shader.fragmentShader='varying vec2 weave;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
@@ -40,19 +41,40 @@ function lined(){
       float thread=sin(weave.x*1150.+sin(weave.y*38.)*3.)*sin(weave.y*1281.);
       diffuseColor.rgb*=1.+.21*thread*(1.-smoothstep(.001,.005,fwidth(weave.x)));
     `)
+    // At chase distance the embroidered threads are subpixel. Filter the
+    // border in cloth UVs so it stays continuous as the hem ripples.
+    if(mantle)shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec2 uvCape = vec2(weave.x,1.-weave.y);
+      float edge = min(uvCape.x,1.-uvCape.x);
+      float seam = min(edge*.65,1.-uvCape.y);
+      float aa = min(.024,max(.002,fwidth(seam)*.65));
+      float border = 1.-smoothstep(.029-aa,.029+aa,seam);
+      float braid = abs(seam-.015-.005*sin(uvCape.y*101.+uvCape.x*75.));
+      float gold = min(abs(seam-.005),min(abs(seam-.026),braid));
+      float trim = (1.-smoothstep(.001,.003+aa,gold))*.003/(.003+.48*aa);
+      float rim = 1.-abs(dot(normal,normalize(vViewPosition)));
+      outgoingLight += vec3(.006,.009,.021)*(.48+rim*rim*3.);
+      outgoingLight += border*vec3(.082,.003,.011)+trim*vec3(.55,.26,.058);
+      #include <opaque_fragment>
+    `)
   }
   return cloth
 }
 
 // Tailoring in millimetres in the rest frame of the CC0 Grab3D rig.
 export function bloodOath(root){
+  return tailorOath(root)(root)
+}
+
+// Share the fitted mesh across players. Each skeleton gets its own cloth.
+export function tailorOath(root,game=false){
   const body=root.getObjectByName('char1'), skeleton=body.skeleton
   fitLegs(body)
-  const bone=name=>skeleton.getBoneByName(name)
   const silkBlack=silk(0x1b161e,0x634b52), charcoal=silk(0x15121b,0x53434e)
   const velvet=silk(0x66091b,0xa02838),shoe=silk(0x211820,0x392d33)
   const metal=color=>new T.MeshStandardMaterial({color,metalness:.52,roughness:.36,side:T.DoubleSide})
   const gold=metal(0xe9ac5c),silver=metal(0xd3ba97),tarnish=metal(0x68432c)
+  if(game)gold.emissive.setRGB(.095,.041,.008)
   const ruby=new T.MeshPhysicalMaterial({color:0x8a001f,clearcoat:1,roughness:.18,
     emissive:0xbc0014,emissiveIntensity:.24})
   const time={value:0}
@@ -141,6 +163,7 @@ export function bloodOath(root){
     shader.fragmentShader='varying vec3 rest; uniform float clockOath;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       if(abs(rest.x)<219. && rest.y<931. && rest.y>740.+rest.x*.18) discard;
+      if(abs(rest.x)<145. && rest.y>1170. && rest.y<1201.+178.*acos(-rest.x/156.)/3.14159) discard;
       float shoulder=smoothstep(1195.,1240.,rest.y)*(1.-smoothstep(1393.,1414.,rest.y))*(1.-smoothstep(124.,166.,abs(rest.x)));
       float thighs=(1.-smoothstep(205.,230.,abs(rest.x)))*smoothstep(571.,625.,rest.y)*(1.-smoothstep(840.,862.,rest.y));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.607,.289,.155),max(thighs,shoulder));
@@ -175,10 +198,10 @@ export function bloodOath(root){
     piles.get(mat).push({part,g})
   }
   function wire(mat,pts,r,n=pts.length){
-    add(mat,new T.TubeGeometry(new T.CatmullRomCurve3(pts),n,r,6))
+    add(mat,new T.TubeGeometry(new T.CatmullRomCurve3(pts),game?max(6,Math.ceil(n*.38)):n,r,game?3:6))
   }
   function bead(mat,p,w,h=w,d=w){
-    add(mat,new T.SphereGeometry(1,12,8).scale(w,h,d).translate(...p.toArray()))
+    add(mat,new T.SphereGeometry(1,game?5:12,game?4:8).scale(w,h,d).translate(...p.toArray()))
   }
   function cord(fn,count,width,r=1.15){
     for(const k of [-1,1]){
@@ -211,7 +234,7 @@ export function bloodOath(root){
     return new V(x+h*sin(a),y,z+side*(bulge+h*c))
   }
   for(const side of [-1,1]){
-    add(silkBlack,sheet(64,84,(u,v)=>wrap(side,u,v)))
+    add(silkBlack,sheet(game?32:64,game?40:84,(u,v)=>wrap(side,u,v)))
     const band=(u,f,h)=>wrap(side,u,1-.22*(1-u)-.086*sin(PI*u)+f/(247+178*u),h)
     add(velvet,sheet(56,7,(u,v)=>band(u,-42+36*v,5)))
     add(charcoal,sheet(56,8,(u,v)=>band(u,-19+20*v,7)))
@@ -310,7 +333,7 @@ export function bloodOath(root){
       const round=q=>Math.sign(q)*pow(abs(q),mix(.64,1,s(y,30,102)))
       return new V(sign*(x+(w+h)*round(sin(a))+15*max(0,cos(a))*(1-s(y,35,98))),y,z+(d+h)*round(cos(a)))
     }
-    add(shoe,sheet(40,40,(u,v)=>boot(u,246*v)))
+    add(shoe,sheet(game?20:40,game?20:40,(u,v)=>boot(u,246*v)))
     add(charcoal,sheet(40,1,(u,v)=>boot(u,14*v,2)))
     add(shoe,sheet(40,1,(u,v)=>boot(u,0,2).lerp(new V(sign*151,0,26),v)))
     add(charcoal,sheet(40,1,(u,v)=>boot(u,0,2).lerp(new V(sign*151,0,26),v)))
@@ -358,6 +381,13 @@ export function bloodOath(root){
     bind(g,material,'Blood Oath · '+material.color.getHexString())
   }
 
+  return target=>movingCloth(target,gold,velvet,ruby,time,band,game)
+}
+
+function movingCloth(root,gold,velvet,ruby,time,band,game){
+  const body=root.getObjectByName('char1')
+  const bone=name=>body.skeleton.getBoneByName(name)
+  root.updateMatrixWorld(true)
   // The movable fabric shares a single rest frame. Sample the leg bones
   // there each frame so the hems part around the stride.
   const hip=bone('Hips'), frame=new T.Group()
@@ -366,13 +396,17 @@ export function bloodOath(root){
   hip.attach(frame)
   const moving=[]
   function fabric(mat,n,m,fn){
+    if(game){
+      n=max(1,Math.round(n*.49))
+      m=max(1,Math.round(m*.42))
+    }
     const g=sheet(n,m),mesh=new T.Mesh(g,mat)
     g.attributes.position.setUsage(T.DynamicDrawUsage)
     mesh.frustumCulled=false
     frame.add(mesh)
     moving.push(()=>update(g,n,m,fn))
   }
-  let pace=0,phase=0,elapsed=0
+  let pace=0,phase=0,elapsed=0,dodge=0
   const knee=new V(),otherKnee=new V(),left=new V(),right=new V()
   const trailing=new V(),sleeveLag=new V()
   // A single wrap starts and ends under the large right-hand fibula.
@@ -380,8 +414,11 @@ export function bloodOath(root){
   function fall(u,t,h=0){
     const spread=s(t,.03,.79)
     const edge=s(t,0,.39)
-    const start=-.69+.57*spread+.35*t*t+pace*.55*spread
-    const end=TAU-.69-.57*spread-.88*t*t-.31*pace*edge
+    // Open the split above a deeply bent knee during the dash. The waist
+    // stays pinned while the lower panels sweep behind the leading shin.
+    const open=dodge*s(t,.075,.395)
+    const start=mix(-.69+.57*spread+.35*t*t+pace*.55*spread,1.66+.32*t,open)
+    const end=mix(TAU-.69-.57*spread-.88*t*t-.31*pace*edge,4.63-.32*t,open)
     const angle=mix(start,end,u)
     const back=s(u,0,.52)*(1-.45*s(u,.65,1))
     const drift=sin(phase-4*t+2*u)
@@ -389,7 +426,8 @@ export function bloodOath(root){
     const gathers=sin(27*t-12*sin(PI*u)+.43*sin(22*t+7*u))
     const softness=1-.76*pow(abs(sin(angle)),4)*(1-s(t,.17,.35))
     const fold=((4+10*spread)*pleat*edge+gathers*7*(1-spread))*softness
-    const width=155+70*s(t,0,.319)+33*t*t
+    const crouch=game?s(max(knee.y,otherKnee.y),535,740):0
+    const width=155+70*s(t,0,.319)+33*t*t+crouch*45*spread
     const depth=122+52*s(t,0,.35)+26*t
     const lobe=sin(angle),front=cos(angle)
     const extent=468+74*back+41*sin(TAU*u)-84*u
@@ -402,7 +440,7 @@ export function bloodOath(root){
       const bend=k.z-hip.z
       const along=T.MathUtils.clamp((hip.y-drop+abs(bend)*.161)/max(108,hip.y-k.y),0,1)
       const away=abs(x-mix(hip.x,k.x,along))
-      return mix(hip.z,k.z,along)*(1-s(away,67,202))*s(t,.039,.245)
+      return mix(hip.z,k.z,along)*(1-s(away,67+42*crouch,202+48*crouch))*s(t,.039,.245)
     }
     const a=follow(left,knee),b=follow(right,otherKnee)
     const push=max(0,a,b)*s(front,-.06,.38)
@@ -413,7 +451,7 @@ export function bloodOath(root){
     return new V(x,y,z)
   }
   const lining=lined()
-  const flutter=cape(root,lining,gold,velvet,ruby)
+  const flutter=cape(root,game?lined(true):lining,gold,velvet,ruby,game)
   const thread=silk(0x860f1b,0x8b241d)
   thread.emissive.setHex(0x620612)
   thread.emissiveIntensity=.34
@@ -438,6 +476,7 @@ export function bloodOath(root){
       })
       return point
     }
+    if(game)continue
     const trunk=vein(.977,.025,.063,-.33,1,.0037)
     for(let j=0;j<5;j++){
       const [height,f]=trunk(.12+j*.143)
@@ -474,8 +513,9 @@ export function bloodOath(root){
   border((u,f,h)=>sleeve(u,.954+f,h),24,.026)
   const inv=new T.Matrix4()
   const local=(name,target)=>bone(name).getWorldPosition(target).applyMatrix4(inv)
-  return (seconds,speed,dt)=>{
+  return (seconds,speed,dt,evade=0)=>{
     elapsed+=dt
+    dodge=evade
     time.value=elapsed
     phase=TAU*seconds
     pace=speed

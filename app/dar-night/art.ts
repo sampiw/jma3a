@@ -199,6 +199,7 @@ export function cleanup(scene: T.Object3D) {
       o instanceof T.Line
     ) {
       if (o instanceof T.InstancedMesh) o.dispose();
+        if (o instanceof T.SkinnedMesh) o.skeleton.dispose();
       if (!(o instanceof T.Sprite)) o.geometry?.dispose();
       for (const m of [o.material].flat()) {
         if (scene instanceof T.Scene)

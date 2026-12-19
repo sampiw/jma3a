@@ -75,6 +75,7 @@ import {
 } from "./house";
 import { mansion } from "./mansion";
 import { actor } from "./actors";
+import { bloodline } from "./bloodline";
 import { court } from "./court";
 import {
   V,
@@ -323,9 +324,10 @@ export function effects(scene: T.Scene, glow: T.Texture) {
       };
     });
   }
-  function beam(a: T.Vector3, b: T.Vector3, charged: boolean, travel = 0.12) {
+  function beam(a: T.Vector3, b: T.Vector3, charged: boolean, travel = 0.12, hand?: T.Object3D) {
     anim(a, travel + 0.19, (g) => {
       const diff = b.clone().sub(a);
+      const axis = diff.clone().normalize(), reach = diff.length(), line = new V();
       const bolts = [-1, 0, 1].map((k) => {
         const curve = new T.CatmullRomCurve3(
           Array.from({ length: 17 }, (_, j) => {
@@ -364,6 +366,15 @@ export function effects(scene: T.Scene, glow: T.Texture) {
       const orb = flare(g, glow, blue, 0, 0, 0, charged ? 2.3 : 1.2);
       return (u) => {
         const f = Math.min(1, (u * (travel + 0.19)) / travel);
+        // Simulation can release a spell before the rendered hand has
+        // extended. Track the wrist until contact, keeping the hit fixed.
+        if (hand && reach > .01) {
+          hand.getWorldPosition(g.position);
+          line.subVectors(b, g.position);
+          g.scale.setScalar(line.length() / reach);
+          g.quaternion.setFromUnitVectors(axis, line.normalize());
+          if (f === 1) hand = undefined;
+        }
         orb.position.copy(diff).multiplyScalar(f);
         orb.material.opacity = 0.78 * (1 - u);
         for (const { tube, mat } of bolts) {
@@ -406,7 +417,7 @@ export async function prepare(
   signal: AbortSignal,
 ) {
   const loader = new T.TextureLoader();
-  const [atlas, wardrobe, armored, oracle, obsidian, ivory] = await Promise.all(
+  const [atlas, wardrobe, armored, oracle, obsidian, ivory, oath] = await Promise.all(
     [
       loader.loadAsync(path + "riad.webp"),
       loader.loadAsync(path + "wardrobe.webp"),
@@ -414,6 +425,10 @@ export async function prepare(
       new GLTFLoader().loadAsync(path + "veil.glb"),
       new GLTFLoader().loadAsync(path + "hunter.glb"),
       new GLTFLoader().loadAsync(path + "pyre.glb"),
+      new GLTFLoader().loadAsync(path + "oath.glb").catch((error) => {
+        console.warn("Noura model unavailable. Using the original actor.", error);
+        return null;
+      }),
     ],
   );
   if (signal.aborted) {
@@ -423,6 +438,7 @@ export async function prepare(
     cleanup(oracle.scene);
     cleanup(obsidian.scene);
     cleanup(ivory.scene);
+    if (oath) cleanup(oath.scene);
     return;
   }
   atlas.colorSpace = wardrobe.colorSpace = T.SRGBColorSpace;
@@ -1502,8 +1518,8 @@ export async function prepare(
         0.39,
       );
     const travel = 0.06 + Math.min(distance, 13) * 0.008;
-    fx.beam(from, to, big, travel);
-    if (big) fx.beam(hero.palms[1].getWorldPosition(new V()), to, true, travel);
+    fx.beam(from, to, big, travel, palm);
+    if (big) fx.beam(hero.palms[1].getWorldPosition(new V()), to, true, travel, hero.palms[1]);
     flight = {
       to,
       aim: aim.clone(),
@@ -1897,6 +1913,11 @@ export async function prepare(
     other = ally.root.position;
   ally.rig.cloth.color.setHex(0xffb564);
   ally.rig.capeMat.emissive.setHex(0xff8240);
+  const fit = oath && bloodline(oath.scene);
+  const dressHero = fit?.(hero, "hero"),
+    dressAlly = fit?.(ally, "ally"),
+    dressEcho = fit?.(shadow, "echo"),
+    dressMirror = fit?.(apparition.thief, "mirror");
   const palace = castle(scene, atlas, glow),
     aura = seals(hero.root, ally.root, apparition.double);
   ally.root.visible = false;
@@ -2109,7 +2130,8 @@ export async function prepare(
     if (k === "fire" || k === "ally") {
       const shooter = k === "fire" ? hero : ally;
       const to = foe.clone().setY(1.5);
-      fx.beam(shooter.palms[0].getWorldPosition(new V()), to, true, 0.13);
+      const hand = shooter.palms[(k === "fire" ? style : allyStyle) % 2 === 0 ? 1 : 0];
+      fx.beam(hand.getWorldPosition(new V()), to, true, 0.13, hand);
       audio.cue("swish");
       fx.impact(
         to,
@@ -2391,7 +2413,8 @@ export async function prepare(
       allyHeavy = i.charged;
       allyCast = i.charged ? 0.54 : 0.365;
       const to = foe.clone().setY(1.58);
-      fx.beam(ally.palms[0].getWorldPosition(new V()), to, i.charged, 0.12);
+      const hand = ally.palms[allyStyle % 2 === 0 ? 1 : 0];
+      fx.beam(hand.getWorldPosition(new V()), to, i.charged, 0.12, hand);
       audio.cue("swish", 0.67);
       logEvent("ally");
       fx.impact(to, aim.normalize(), i.charged, false);
@@ -4011,9 +4034,12 @@ export async function prepare(
         0,
         allyHeavy,
       );
-    wakeGold(hero, dt, playing() && !hud.reel && !rolling && !reduced);
     aftermath(hero, hud);
     if (ally.root.visible) aftermath(ally, hud, true);
+    const aftermathPose = !!hud.reel && hud.reel !== "arrival";
+    if (hud.mode !== "haven") dressHero?.(dt, aftermathPose);
+    if (ally.root.visible) dressAlly?.(dt, aftermathPose);
+    wakeGold(hero, dt, playing() && !hud.reel && !rolling && !reduced);
     ash(hud, hero, foe);
     const clone =
       !hud.reel && fight && (hud.echo > 0 || echoFade > 0 || hud.ascend > 0);
@@ -4038,6 +4064,7 @@ export async function prepare(
         turn,
         5,
       );
+      dressEcho?.(dt);
     }
     hud.hot = cinematic > 0;
     magic.update(hud, fight, time, dt, burstTime);
@@ -4098,6 +4125,7 @@ export async function prepare(
       mask,
       enemyHurt,
     );
+    if (apparition.double.visible) dressMirror?.(dt);
     apparition.brood(time, pack, you, other, hud.open);
     keeper.update(
       dt,

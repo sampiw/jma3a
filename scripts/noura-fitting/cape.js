@@ -10,7 +10,7 @@ const at=(i,j)=>index(max(0,min(cols,i)),max(0,min(rows,j)))
 // A fan-cut cape. Each gore has its own length, with a longer centre
 // and gathered pleats between two clasps just behind the collarbones.
 // Positions are in millimetres in a fixed frame, independent of hip yaw.
-export function cape(root,material,gold,velvet,ruby){
+export function cape(root,material,gold,velvet,ruby,game=false){
   const body=root.getObjectByName('char1')
   const group=new T.Group()
   group.name='Nape cape'
@@ -74,7 +74,7 @@ export function cape(root,material,gold,velvet,ruby){
         v.x+=.012*(center+span(t)*q(i)-v.x)
       }
     }
-    for(let pass=0;pass<5;pass++){
+    for(let pass=0;pass<(game?3:5);pass++){
       for(const [ia,ib,d,k,f] of constraints){
         const a=p[ia],b=p[ib]
         delta.subVectors(b,a)
@@ -121,6 +121,10 @@ export function cape(root,material,gold,velvet,ruby){
   }
   const passes=[]
   function patch(mat,n,m,fn){
+    if(game){
+      n=max(1,Math.round(n*.56))
+      m=max(1,Math.round(m*.54))
+    }
     const g=new T.PlaneGeometry(1,1,n,m)
     const mesh=new T.Mesh(g,mat)
     mesh.frustumCulled=false
@@ -137,16 +141,18 @@ export function cape(root,material,gold,velvet,ruby){
     })
   }
   patch(material,72,50,surface)
-  patch(gold,48,1,(u,v)=>surface(u,.003+.004*v,2))
-  for(const sign of [1,-1]){
-    const u=d=>sign===1?d:1-d
-    patch(velvet,4,60,(a,t)=>surface(u(.043*a),t,1.7))
-    for(const off of [.002,.037])patch(gold,1,72,(a,t)=>surface(u(off+.004*a),t,3.2))
-    for(const side of [1,-1])patch(gold,1,270,(a,t)=>surface(u(.018+side*.012*sin(PI*t*39)+.003*a),t,3.4))
+  if(!game){
+    patch(gold,48,1,(u,v)=>surface(u,.003+.004*v,2))
+    for(const sign of [1,-1]){
+      const u=d=>sign===1?d:1-d
+      patch(velvet,4,60,(a,t)=>surface(u(.043*a),t,1.7))
+      for(const off of [.002,.037])patch(gold,1,72,(a,t)=>surface(u(off+.004*a),t,3.2))
+      for(const side of [1,-1])patch(gold,1,270,(a,t)=>surface(u(.018+side*.012*sin(PI*t*39)+.003*a),t,3.4))
+    }
+    patch(velvet,100,3,(u,v)=>surface(u,.966+.034*v,1.5))
+    for(const t of [.965,.995])patch(gold,100,1,(u,v)=>surface(u,t+.003*v,3))
+    patch(gold,192,1,(u,v)=>surface(u,.979+.009*cos(u*PI*34)+.002*v,3))
   }
-  patch(velvet,100,3,(u,v)=>surface(u,.966+.034*v,1.5))
-  for(const t of [.965,.995])patch(gold,100,1,(u,v)=>surface(u,t+.003*v,3))
-  patch(gold,192,1,(u,v)=>surface(u,.979+.009*cos(u*PI*34)+.002*v,3))
   // The bloodline seal hangs below the ponytail in the rear camera.
   for(const r of [.052,.072]){
     patch(gold,96,1,(u,v)=>{
