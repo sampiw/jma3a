@@ -25,7 +25,8 @@ nav{bottom:4%;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;width:1
 div{display:flex;border:1px solid #eac89161;border-radius:30px;background:#0a131de6;padding:4px}
 button{cursor:pointer;border:0;background:none;font:inherit;color:inherit;padding:9px 12px;border-radius:24px}
 button:hover{background:#285159}button[aria-pressed=true]{background:#eed3a0;color:#172630}
-output{top:50%}canvas{touch-action:none}
+main{position:fixed;inset:0;overflow:hidden;background:inherit}
+output{top:50%}canvas{display:block;width:100%;height:100%;touch-action:none}
 @media(max-width:700px){nav{width:min(380px,100%)}button{padding:8px clamp(4px,2vw,9px);font-size:clamp(12px,3.5vw,14px)}}
 @media(max-height:510px){header{font-size:16px;top:3%}small{display:none}button{padding:6px 10px}nav{bottom:2%}}
 @media(max-height:510px) and (min-aspect-ratio: 3/2){

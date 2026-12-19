@@ -46,8 +46,11 @@ async function start(){
  const active=(el,on)=>el.setAttribute('aria-pressed',String(on))
  function view(i){
    index=i
-   const [a,y,d,z]=views[i]
-   const dist=d*Math.max(1,(i===1?.74:.545)/cam.aspect)
+   const [a,center,d,z]=views[i]
+   // Clear the two rows of touch controls, even with Safari's bars expanded.
+   const portrait=cam.aspect<1&&innerWidth<=700
+   const y=center-(portrait&&i!==1?.105:0)
+   const dist=d*Math.max(portrait?1.17:1,(i===1?.74:.545)/cam.aspect)
    controls.target.set(0,y,z)
    cam.position.set(dist*Math.sin(a),y+(i===1?.05:.16),z+dist*Math.cos(a))
    if(OATH&&i===2){
@@ -78,9 +81,10 @@ async function start(){
    document.querySelectorAll('[data-motion]').forEach(b=>active(b,b.dataset.motion===mode))
  }
  function resize(){
-   renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,1120/innerHeight))
-   renderer.setSize(innerWidth,innerHeight)
-   cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
+   const {clientWidth:w,clientHeight:h}=renderer.domElement.parentElement
+   renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,1120/h))
+   renderer.setSize(w,h,false)
+   cam.aspect=w/h;cam.updateProjectionMatrix()
    view(index)
  }
  const head=root.getObjectByName('Head')
