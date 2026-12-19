@@ -1824,7 +1824,7 @@ export async function prepare(
       held = false;
       holdTime = hud.charge = 0;
       audio.cue("rush", 0.94, 0.96 + Math.random() * 0.09);
-      fx.burst(you, 0.94);
+      if (!oath) fx.burst(you, 0.94);
       if (
         !curse &&
         !hud.rescue &&
@@ -1913,7 +1913,7 @@ export async function prepare(
     other = ally.root.position;
   ally.rig.cloth.color.setHex(0xffb564);
   ally.rig.capeMat.emissive.setHex(0xff8240);
-  const fit = oath && bloodline(oath.scene);
+  const fit = oath && bloodline(oath.scene, reduced);
   const dressHero = fit?.(hero, "hero"),
     dressAlly = fit?.(ally, "ally"),
     dressEcho = fit?.(shadow, "echo"),
@@ -2148,7 +2148,7 @@ export async function prepare(
     } else if (k === "hinge") audio.cue("r-hinge");
     else if (k === "rush") {
       audio.cue("rush");
-      fx.burst(other, 1);
+      if (!oath) fx.burst(other, 1);
     } else if (k === "echoShot") {
       fx.beam(foe.clone().setY(1.4), target.clone().setY(0.3), true, 0.14);
       fx.burst(target, range, true);
@@ -2333,7 +2333,7 @@ export async function prepare(
         .normalize();
       logEvent("rush");
       audio.cue("rush", 0.7);
-      fx.burst(other, 0.95);
+      if (!oath) fx.burst(other, 0.95);
       if (
         !hud.rescue &&
         warningLeft > 0 &&

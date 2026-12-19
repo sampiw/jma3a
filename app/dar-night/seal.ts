@@ -149,7 +149,7 @@ function weave(body: T.Object3D, map: T.Texture, fake: boolean) {
     ready: boolean,
     nearby: number,
   ) => {
-    root.visible = strength > 0.02 && body.visible;
+    root.visible = strength > 0.02 && body.visible && !body.userData.vanished;
     const delta = body.rotation.y - turn;
     turn = body.rotation.y;
     if (!root.visible) {
@@ -246,7 +246,8 @@ function weave(body: T.Object3D, map: T.Texture, fake: boolean) {
 
 export function seals(hero: T.Object3D, ally: T.Object3D, copy: T.Object3D) {
   const atlas = inscription();
-  const rings = [hero, ally, copy].map((body, i) =>
+  const bodies = [hero, ally, copy];
+  const rings = bodies.map((body, i) =>
     weave(body, atlas, i === 2),
   );
   let strength = 0;
@@ -269,7 +270,8 @@ export function seals(hero: T.Object3D, ally: T.Object3D, copy: T.Object3D) {
         1,
         i === 0 ? charge + cast * 1.4 + dash : i === 1 ? guestCast * 2 : 0.3,
       );
-      update(t, dt, hidden ? 0 : strength, surge, ready || i !== 0, nearby);
+      const idle = bodies[i].userData.idleAura ?? 0;
+      update(t, dt, hidden ? 0 : Math.max(strength, idle * .55), surge, ready || i !== 0, nearby);
     });
   };
 }

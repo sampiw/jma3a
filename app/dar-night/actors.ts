@@ -433,7 +433,7 @@ export function actor(
   // consumes them after the cinematic adjustments have been applied.
   const motion = {
     hips, spine, head, arms, feet: gait.feet,
-    stride: 0, run: 0, cycle: 0, action: 0, lift: 0, dodge: 0, coil: 0,
+    stride: 0, speed: 0, cycle: 0, action: 0, lift: 0, dodge: 0, coil: 0, roll: 0,
     lunge: 0, kneel: 0, across: 0, forward: 1,
   };
   let trail = 0,
@@ -775,10 +775,9 @@ export function actor(
     }
     if (!hips.visible && !spirit) {
       Object.assign(motion, {
-        stride, run, cycle, action: 1 - travel, lift: 0.55 * rise,
-        dodge, coil, kneel, across: gait.across, forward: gait.forward,
-        lunge: dodge * 0.28 * Math.cos(dashAngle) +
-          dir * (0.16 * thrust - 0.074 * coil),
+        stride, speed: gait.speed, cycle, action: roll ? 0 : 1 - travel, lift: 0.55 * rise,
+        dodge, coil, kneel, roll, across: gait.across, forward: gait.forward,
+        lunge: dir * (0.16 * thrust - 0.074 * coil),
       });
       return;
     }

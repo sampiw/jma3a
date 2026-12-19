@@ -1,6 +1,7 @@
 import * as T from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { actor } from "./actors";
+import { handLight, shadowStep } from "./shadow-step";
 import { styleHair } from "../../scripts/noura-fitting/ponytail";
 import { tailorOath } from "../../scripts/noura-fitting/blood-oath";
 import { gait } from "../../scripts/noura-fitting/gait";
@@ -10,7 +11,7 @@ type Role = "hero" | "ally" | "echo" | "mirror";
 
 // Dress one bind pose. Copies share the immutable buffers and textures but
 // have their own joints, cloth constraints, and hand sockets.
-export function bloodline(template: T.Group) {
+export function bloodline(template: T.Group, reduced = false) {
   const hair = styleHair(template, true);
   const cloth = tailorOath(template, true);
   return (player: Player, role: Role) => {
@@ -63,10 +64,15 @@ export function bloodline(template: T.Group) {
     player.rig.hips.visible = false;
     pivot.add(model);
     player.root.add(pivot);
-    let clock = 0;
+    const blink = shadowStep(player.root, model, reduced);
+    const wisp = handLight(player.root, player.palms[0], reduced);
+    let clock = 0, time = 0;
     const at = new T.Vector3();
     return (dt: number, cinematic = false) => {
       const m = player.motion;
+      time += dt;
+      blink(m.roll, dt);
+      player.root.userData.vanished = !model.visible;
       if (role === "mirror" || role === "ally") {
         const gold = player.rig.cloth.color.getHex() === 0xffb564;
         cloak.material.color.setHex(gold ? 0x713614 : 0x19151d);
@@ -76,10 +82,13 @@ export function bloodline(template: T.Group) {
       pivot.position.y = m.lift;
       if (cinematic) m.action = 1;
       const state = pose("", dt, m);
+      const idle = m.roll || cinematic ? 0 : state.idle;
+      player.root.userData.idleAura = idle;
+      wisp(time, idle);
       const speed = Math.max(state.speed, m.dodge);
       clock += dt * (.22 + speed * 1.19);
       if (role === "hero") hair(clock, speed);
-      fabric(clock, speed, dt, m.dodge);
+      fabric(clock, speed, dt);
       for (const [i, foot] of player.feet.entries()) {
         boots[i].getWorldPosition(at);
         foot.land = m.feet[i].land;

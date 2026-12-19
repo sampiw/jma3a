@@ -19,6 +19,52 @@ async function rig() {
 }
 
 describe("Blood Oath character", () => {
+  it("holds a wisp, runs tall with opposing arms, and vanishes only during travel", async () => {
+    const player = actor(new T.Scene(), new T.Texture(), new T.Texture());
+    const update = bloodline(await rig())(player, "hero");
+    const root = player.root;
+    const body = root.getObjectByName("Noura / hero")!;
+    const cloud = root.getObjectByName("Shadow step") as T.Points;
+    const light = root.getObjectByName("Idle wisp")!;
+    const dt = 1 / 30;
+    const tick = (roll = 0) => {
+      player.animate(1, dt, roll, 0, 0, 0, 0);
+      update(dt);
+    };
+    const bone = (name: string) =>
+      root.getObjectByName(name)!.getWorldPosition(new T.Vector3());
+    for (let i = 0; i < 30; i++) tick();
+    expect(light.visible).toBe(true);
+    expect(bone("RightHand").y).toBeGreaterThan(bone("LeftHand").y + .15);
+    let minHip = Infinity, support = 0;
+    for (let i = 0; i < 40; i++) {
+      root.position.z += 6.1 * dt;
+      tick();
+      if (i < 9) continue;
+      minHip = Math.min(minHip, bone("Hips").y);
+      if (player.motion.cycle < .45) {
+        support++;
+        expect(bone("RightFoot").z).toBeGreaterThan(bone("LeftFoot").z);
+        expect(bone("LeftHand").z).toBeGreaterThan(bone("RightHand").z);
+      }
+    }
+    expect(support).toBeGreaterThan(0);
+    expect(minHip).toBeGreaterThan(.81);
+    expect(light.visible).toBe(false);
+    root.position.z += .25;
+    tick(.91);
+    expect(body.visible).toBe(false);
+    expect(cloud.visible).toBe(true);
+    expect(cloud.geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
+    tick(.48);
+    expect(body.visible).toBe(false);
+    tick(.08);
+    expect(body.visible).toBe(true);
+    for (let i = 0; i < 10; i++) tick();
+    expect(cloud.visible).toBe(false);
+    expect(root.userData.vanished).toBe(false);
+  });
+
   it("keeps magic on the animated hands through turns and shares no cloth or pose state", async () => {
     const scene = new T.Scene(), tex = new T.Texture();
     const fit = bloodline(await rig());
