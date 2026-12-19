@@ -2,10 +2,7 @@ import {
   AdditiveBlending,
   Color,
   DynamicDrawUsage,
-  InstancedMesh,
-  MeshBasicMaterial,
-  Object3D,
-  OctahedronGeometry,
+  InstancedBufferAttribute,
   Scene,
   Sprite,
   SpriteNodeMaterial,
@@ -16,17 +13,20 @@ import {
 import {
   Fn,
   If,
+  abs,
   clamp,
   cos,
   cross,
+  exp,
   float,
   hash,
   instanceIndex,
   instancedArray,
+  instancedBufferAttribute,
   length,
-  max,
   mix,
   normalize,
+  positionView,
   sin,
   smoothstep,
   uint,
@@ -62,14 +62,14 @@ interface CpuParticle {
 function paletteForKind(kind: number): [number, number, number] {
   if (kind === 1) {
     // Warm molten golden ember
-    return [2.2, 1.18, 0.24];
+    return [2.4, 1.15, 0.22];
   }
   if (kind === 2) {
     // Astral eclipse violet-indigo spark
-    return [0.95, 0.48, 2.15];
+    return [0.85, 0.42, 2.1];
   }
-  // Drifting warm volcanic desert ash
-  return [0.68, 0.54, 0.44];
+  // Delicate warm volcanic desert ash speck
+  return [0.42, 0.34, 0.3];
 }
 
 export class KoussoufParticles {
@@ -100,13 +100,13 @@ export class KoussoufParticles {
   private impulseFramesRemaining = 0;
   private burstColorTemp = new Color();
 
-  // WebGL2 / fallback InstancedMesh state
-  private fallbackMesh: InstancedMesh | null = null;
-  private fallbackGeo: OctahedronGeometry | null = null;
-  private fallbackMat: MeshBasicMaterial | null = null;
+  // WebGL2 / fallback instanced soft-glow sprite state (zero square confetti!)
+  private fallbackSprite: Sprite | null = null;
+  private fallbackMaterial: SpriteNodeMaterial | null = null;
+  private fallbackPosAttr: InstancedBufferAttribute | null = null;
+  private fallbackColAttr: InstancedBufferAttribute | null = null;
+  private fallbackScaleAttr: InstancedBufferAttribute | null = null;
   private cpuParticles: CpuParticle[] = [];
-  private readonly dummy = new Object3D();
-  private readonly tempColor = new Color();
 
   private vortexActive = false;
   private readonly vortexPos = new Vector3();
@@ -151,7 +151,7 @@ export class KoussoufParticles {
     for (let i = 0; i < COMPUTE_COUNT; i++) {
       const i4 = i * 4;
       const roll = Math.random();
-      const kind = roll < 0.48 ? 0 : roll < 0.84 ? 1 : 2;
+      const kind = roll < 0.46 ? 0 : roll < 0.85 ? 1 : 2;
 
       posLifeArray[i4] = (Math.random() - 0.5) * 44;
       posLifeArray[i4 + 1] = Math.random() * 16 - 1.5;
@@ -159,7 +159,8 @@ export class KoussoufParticles {
       posLifeArray[i4 + 3] = Math.random();
 
       velKindArray[i4] = (Math.random() - 0.5) * 0.65;
-      velKindArray[i4 + 1] = kind === 1 ? 0.55 + Math.random() * 1.15 : 0.15 + Math.random() * 0.45;
+      velKindArray[i4 + 1] =
+        kind === 1 ? 0.55 + Math.random() * 1.15 : 0.15 + Math.random() * 0.45;
       velKindArray[i4 + 2] = (Math.random() - 0.5) * 0.65;
       velKindArray[i4 + 3] = kind;
 
@@ -167,12 +168,13 @@ export class KoussoufParticles {
       colorSizeArray[i4] = r;
       colorSizeArray[i4 + 1] = g;
       colorSizeArray[i4 + 2] = b;
+      // Fine delicate embers & tiny ash specks (~55% smaller than previous scale)
       colorSizeArray[i4 + 3] =
         kind === 1
-          ? 0.08 + Math.random() * 0.11
+          ? 0.036 + Math.random() * 0.044
           : kind === 2
-            ? 0.09 + Math.random() * 0.12
-            : 0.055 + Math.random() * 0.085;
+            ? 0.04 + Math.random() * 0.046
+            : 0.024 + Math.random() * 0.03;
     }
 
     const posLifeBuffer = instancedArray(posLifeArray, 'vec4');
@@ -253,7 +255,9 @@ export class KoussoufParticles {
         If(vDist.lessThan(18.0), () => {
           const vFalloff = float(1.0).sub(vDist.div(18.0));
           const inward = normalize(toVortex);
-          const tangent = normalize(cross(inward, vec3(0.0, 1.0, 0.0)).add(vec3(0.001, 0.0, 0.0)));
+          const tangent = normalize(
+            cross(inward, vec3(0.0, 1.0, 0.0)).add(vec3(0.001, 0.0, 0.0)),
+          );
           const force = vFalloff.mul(uVortexStrength).mul(dt);
           vel.addAssign(inward.mul(force.mul(14.0)));
           vel.addAssign(tangent.mul(force.mul(22.0)));
@@ -270,20 +274,20 @@ export class KoussoufParticles {
       const isEmber = smoothstep(0.5, 1.1, kind).sub(smoothstep(1.5, 2.1, kind));
       const isAstral = smoothstep(1.5, 2.1, kind);
       const naturalColor = mix(
-        mix(vec3(0.68, 0.54, 0.44), vec3(2.2, 1.18, 0.24), isEmber),
-        vec3(0.95, 0.48, 2.15),
+        mix(vec3(0.42, 0.34, 0.3), vec3(2.4, 1.15, 0.22), isEmber),
+        vec3(0.85, 0.42, 2.1),
         isAstral,
       );
       col.assign(mix(col, naturalColor, clamp(dt.mul(1.8), 0.0, 1.0)));
 
       // Wrap & recycle inside 44m volume tracking Tariq through all 4 Acts
       const rel = pos.sub(uPlayerPos);
-      const outOfBounds =
-        life.greaterThan(1.0)
-          .or(rel.x.abs().greaterThan(23.0))
-          .or(rel.z.abs().greaterThan(23.0))
-          .or(rel.y.greaterThan(15.0))
-          .or(rel.y.lessThan(-3.5));
+      const outOfBounds = life
+        .greaterThan(1.0)
+        .or(rel.x.abs().greaterThan(23.0))
+        .or(rel.z.abs().greaterThan(23.0))
+        .or(rel.y.greaterThan(15.0))
+        .or(rel.y.lessThan(-3.5));
 
       If(outOfBounds, () => {
         const timeTick = uint(uTime.mul(60.0));
@@ -291,11 +295,13 @@ export class KoussoufParticles {
         const rz = hash(idx.add(timeTick).add(911)).sub(0.5).mul(42.0);
         const ry = hash(idx.add(timeTick).add(2719)).mul(7.5).sub(1.0);
         pos.assign(uPlayerPos.add(vec3(rx, ry, rz)));
-        vel.assign(vec3(
-          seed.sub(0.5).mul(0.6),
-          float(0.25).add(seed2.mul(0.85)),
-          seed2.sub(0.5).mul(0.6),
-        ));
+        vel.assign(
+          vec3(
+            seed.sub(0.5).mul(0.6),
+            float(0.25).add(seed2.mul(0.85)),
+            seed2.sub(0.5).mul(0.6),
+          ),
+        );
         life.assign(0.0);
         col.assign(naturalColor);
       });
@@ -307,7 +313,7 @@ export class KoussoufParticles {
 
     this.computeNode = computeUpdate().compute(COMPUTE_COUNT);
 
-    // Camera-facing additive sprite rendering reading directly from GPU storage buffers
+    // Camera-facing additive soft-glow ember sprites reading directly from GPU storage buffers
     const posLifeAttr = posLifeBuffer.toAttribute();
     const colSizeAttr = colorSizeBuffer.toAttribute();
 
@@ -323,13 +329,17 @@ export class KoussoufParticles {
 
     const pUv = uv().sub(vec2(0.5, 0.5)).mul(2.0);
     const dist = length(pUv);
-    const core = smoothstep(0.45, 0.0, dist);
-    const halo = smoothstep(1.0, 0.08, dist);
+    const distSq = dist.mul(dist);
+    const hotCore = exp(distSq.mul(-12.0));
+    const softHalo = exp(distSq.mul(-3.6)).mul(smoothstep(1.0, 0.2, dist));
+    const nearCameraFade = smoothstep(0.65, 2.5, abs(positionView.z));
 
     spriteMat.positionNode = posLifeAttr.xyz;
-    spriteMat.scaleNode = colSizeAttr.w.mul(float(0.65).add(lifeFade.mul(0.75)));
-    spriteMat.colorNode = colSizeAttr.rgb.mul(float(0.75).add(core.mul(1.65)));
-    spriteMat.opacityNode = halo.mul(lifeFade).mul(0.92);
+    spriteMat.scaleNode = colSizeAttr.w.mul(float(0.7).add(lifeFade.mul(0.6)));
+    spriteMat.colorNode = colSizeAttr.rgb.mul(float(0.55).add(hotCore.mul(1.85)));
+    spriteMat.opacityNode = clamp(softHalo.mul(0.88).add(hotCore.mul(0.45)), 0.0, 1.0)
+      .mul(lifeFade)
+      .mul(nearCameraFade);
 
     const sprite = new Sprite(spriteMat);
     sprite.count = COMPUTE_COUNT;
@@ -343,20 +353,36 @@ export class KoussoufParticles {
 
   private initFallbackParticles(scene: Scene): void {
     this.cpuParticles = [];
+    const positions = new Float32Array(FALLBACK_COUNT * 3);
+    const colors = new Float32Array(FALLBACK_COUNT * 3);
+    const scales = new Float32Array(FALLBACK_COUNT);
+
     for (let i = 0; i < FALLBACK_COUNT; i++) {
       const roll = Math.random();
-      const kind = roll < 0.45 ? 0 : roll < 0.85 ? 1 : 2;
+      const kind = roll < 0.44 ? 0 : roll < 0.85 ? 1 : 2;
       const [r, g, b] = paletteForKind(kind);
+      // Fine delicate glowing embers & ash specks (~55% smaller than previous scale)
+      const size =
+        kind === 1
+          ? 0.042 + Math.random() * 0.044
+          : kind === 2
+            ? 0.045 + Math.random() * 0.045
+            : 0.028 + Math.random() * 0.03;
+
+      const x = (Math.random() - 0.5) * 38;
+      const y = Math.random() * 12 - 1;
+      const z = (Math.random() - 0.5) * 38;
+
       this.cpuParticles.push({
-        x: (Math.random() - 0.5) * 38,
-        y: Math.random() * 12 - 1,
-        z: (Math.random() - 0.5) * 38,
+        x,
+        y,
+        z,
         vx: (Math.random() - 0.5) * 0.6,
         vy: kind === 1 ? 0.5 + Math.random() * 1.1 : 0.15 + Math.random() * 0.45,
         vz: (Math.random() - 0.5) * 0.6,
         life: Math.random(),
         kind,
-        size: kind === 1 ? 0.09 + Math.random() * 0.09 : 0.06 + Math.random() * 0.07,
+        size,
         r,
         g,
         b,
@@ -364,42 +390,60 @@ export class KoussoufParticles {
         baseG: g,
         baseB: b,
       });
+
+      const i3 = i * 3;
+      positions[i3] = x;
+      positions[i3 + 1] = y;
+      positions[i3 + 2] = z;
+      colors[i3] = r;
+      colors[i3 + 1] = g;
+      colors[i3 + 2] = b;
+      scales[i] = size;
     }
 
-    const geo = new OctahedronGeometry(0.5, 0);
-    const mat = new MeshBasicMaterial({
-      color: 0xffffff,
+    const posAttr = new InstancedBufferAttribute(positions, 3);
+    const colAttr = new InstancedBufferAttribute(colors, 3);
+    const scaleAttr = new InstancedBufferAttribute(scales, 1);
+    posAttr.setUsage(DynamicDrawUsage);
+    colAttr.setUsage(DynamicDrawUsage);
+    scaleAttr.setUsage(DynamicDrawUsage);
+
+    // Crisp camera-facing radial soft-glow sprite shader (runs natively on WebGL 2 via TSL)
+    const spriteMat = new SpriteNodeMaterial({
       transparent: true,
-      opacity: 0.88,
       blending: AdditiveBlending,
       depthWrite: false,
     });
 
-    const mesh = new InstancedMesh(geo, mat, FALLBACK_COUNT);
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 4;
+    const pUv = uv().sub(vec2(0.5, 0.5)).mul(2.0);
+    const dist = length(pUv);
+    const distSq = dist.mul(dist);
+    const hotCore = exp(distSq.mul(-12.0));
+    const softHalo = exp(distSq.mul(-3.6)).mul(smoothstep(1.0, 0.2, dist));
+    const nearCameraFade = smoothstep(0.65, 2.5, abs(positionView.z));
 
-    for (let i = 0; i < FALLBACK_COUNT; i++) {
-      const p = this.cpuParticles[i];
-      this.dummy.position.set(p.x, p.y, p.z);
-      this.dummy.scale.setScalar(p.size);
-      this.dummy.updateMatrix();
-      mesh.setMatrixAt(i, this.dummy.matrix);
-      this.tempColor.setRGB(
-        Math.min(1, p.r * 0.65),
-        Math.min(1, p.g * 0.65),
-        Math.min(1, p.b * 0.65),
-      );
-      mesh.setColorAt(i, this.tempColor);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    const posNode = instancedBufferAttribute<'vec3'>(posAttr, 'vec3');
+    const colNode = instancedBufferAttribute<'vec3'>(colAttr, 'vec3');
+    const scaleNode = instancedBufferAttribute<'float'>(scaleAttr, 'float');
 
-    scene.add(mesh);
-    this.fallbackGeo = geo;
-    this.fallbackMat = mat;
-    this.fallbackMesh = mesh;
+    spriteMat.positionNode = posNode;
+    spriteMat.scaleNode = scaleNode;
+    spriteMat.colorNode = colNode.mul(float(0.55).add(hotCore.mul(1.85)));
+    spriteMat.opacityNode = clamp(softHalo.mul(0.88).add(hotCore.mul(0.45)), 0.0, 1.0).mul(
+      nearCameraFade,
+    );
+
+    const sprite = new Sprite(spriteMat);
+    sprite.count = FALLBACK_COUNT;
+    sprite.frustumCulled = false;
+    sprite.renderOrder = 4;
+    scene.add(sprite);
+
+    this.fallbackPosAttr = posAttr;
+    this.fallbackColAttr = colAttr;
+    this.fallbackScaleAttr = scaleAttr;
+    this.fallbackMaterial = spriteMat;
+    this.fallbackSprite = sprite;
   }
 
   public update(
@@ -444,7 +488,7 @@ export class KoussoufParticles {
       return;
     }
 
-    if (this.fallbackMesh) {
+    if (this.fallbackSprite) {
       this.updateFallbackCpu(clampedDt, time, playerPos, stormIntensity);
     }
   }
@@ -455,8 +499,14 @@ export class KoussoufParticles {
     playerPos: Vec3Like,
     stormIntensity: number,
   ): void {
-    const mesh = this.fallbackMesh;
-    if (!mesh) return;
+    const posAttr = this.fallbackPosAttr;
+    const colAttr = this.fallbackColAttr;
+    const scaleAttr = this.fallbackScaleAttr;
+    if (!posAttr || !colAttr || !scaleAttr) return;
+
+    const posArr = posAttr.array as Float32Array;
+    const colArr = colAttr.array as Float32Array;
+    const scaleArr = scaleAttr.array as Float32Array;
 
     const stormScale = 1 + stormIntensity * 2.0;
     const drag = Math.max(0.84, 1 - dt * 1.25);
@@ -493,7 +543,6 @@ export class KoussoufParticles {
           const ix = dxV / distV;
           const iy = dyV / distV;
           const iz = dzV / distV;
-          // Tangent around Y axis
           const tx = -iz;
           const tz = ix;
           p.vx += (ix * 12 + tx * 20) * f;
@@ -511,7 +560,6 @@ export class KoussoufParticles {
       p.z += p.vz * dt;
       p.life += dt * (0.16 + (i % 7) * 0.025);
 
-      // Decay tint back to natural palette
       const colorLerp = Math.min(1, dt * 2.0);
       p.r += (p.baseR - p.r) * colorLerp;
       p.g += (p.baseG - p.g) * colorLerp;
@@ -536,24 +584,19 @@ export class KoussoufParticles {
 
       const fade =
         Math.min(1, p.life / 0.14) * Math.min(1, Math.max(0, (1 - p.life) / 0.28));
-      const scale = Math.max(0.001, p.size * (0.55 + fade * 0.85));
-
-      this.dummy.position.set(p.x, p.y, p.z);
-      this.dummy.rotation.set(time * 1.4 + i, time * 1.1 + i * 0.5, 0);
-      this.dummy.scale.setScalar(scale);
-      this.dummy.updateMatrix();
-      mesh.setMatrixAt(i, this.dummy.matrix);
-
-      this.tempColor.setRGB(
-        Math.min(1, p.r * 0.65 * fade),
-        Math.min(1, p.g * 0.65 * fade),
-        Math.min(1, p.b * 0.65 * fade),
-      );
-      mesh.setColorAt(i, this.tempColor);
+      const i3 = i * 3;
+      posArr[i3] = p.x;
+      posArr[i3 + 1] = p.y;
+      posArr[i3 + 2] = p.z;
+      colArr[i3] = p.r * fade;
+      colArr[i3 + 1] = p.g * fade;
+      colArr[i3 + 2] = p.b * fade;
+      scaleArr[i] = Math.max(0.001, p.size * (0.7 + fade * 0.6));
     }
 
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    scaleAttr.needsUpdate = true;
   }
 
   public emitBurst(pos: Vec3Like, strength = 1.0, colorHex = 0xffc64b): void {
@@ -590,7 +633,6 @@ export class KoussoufParticles {
           p.life = 0.25;
         }
       } else if (spawned < 36) {
-        // Pull a handful of distant particles into the burst origin for punchy combat feel
         spawned += 1;
         const theta = Math.random() * Math.PI * 2;
         const speed = (2.5 + Math.random() * 5.5) * strength;
@@ -639,14 +681,17 @@ export class KoussoufParticles {
     this.initialized = false;
     this.cleanupCompute();
 
-    if (this.fallbackMesh && this.scene) {
-      this.scene.remove(this.fallbackMesh);
+    if (this.fallbackSprite && this.scene) {
+      this.scene.remove(this.fallbackSprite);
     }
-    this.fallbackGeo?.dispose();
-    this.fallbackMat?.dispose();
-    this.fallbackMesh = null;
-    this.fallbackGeo = null;
-    this.fallbackMat = null;
+    if (this.fallbackMaterial) {
+      this.fallbackMaterial.dispose();
+    }
+    this.fallbackSprite = null;
+    this.fallbackMaterial = null;
+    this.fallbackPosAttr = null;
+    this.fallbackColAttr = null;
+    this.fallbackScaleAttr = null;
     this.cpuParticles = [];
     this.scene = null;
     this.renderer = null;

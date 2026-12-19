@@ -120,12 +120,18 @@ export function createKoussoufMaterials(
   const managedMaterials: Array<{ dispose: () => void }> = [];
   const tempColor = new Color();
 
-  // World-space triplanar-friendly UV coordinates for seamless architecture
-  const stoneUv = vec2(
-    positionWorld.x.add(positionWorld.z).mul(0.24),
-    positionWorld.y.add(positionWorld.z.mul(0.5)).mul(0.24),
+  // World-space triplanar-blended UV coordinates so walkways & vertical arches both stay razor-sharp
+  const stoneWallUv = vec2(
+    positionWorld.x.add(positionWorld.z).mul(0.28),
+    positionWorld.y.mul(0.28),
   );
-  const floorUv = positionWorld.xz.mul(0.18);
+  const stoneFloorUv = positionWorld.xz.mul(0.34);
+  const stoneUv = mix(
+    stoneWallUv,
+    stoneFloorUv,
+    smoothstep(0.45, 0.78, abs(normalWorld.y)),
+  );
+  const floorUv = positionWorld.xz.mul(0.24);
   const brassUv = uv().mul(2.0);
 
   const obsidianTexNode = texture(placeholderObsidian, stoneUv);
@@ -199,47 +205,51 @@ export function createKoussoufMaterials(
       .mul(0.5)
       .add(0.5);
 
-    // World-space wet puddle mask concentrated on horizontal upward-facing surfaces
+    // World-space wet puddle mask concentrated in discrete dark mirror pools on walkways
     const puddleNoise = mx_fractal_noise_float(
-      vec3(positionWorld.x.mul(0.11), float(0.4), positionWorld.z.mul(0.11)),
+      vec3(positionWorld.x.mul(0.14), float(0.4), positionWorld.z.mul(0.14)),
       3,
       2.0,
       0.55,
     )
       .mul(0.5)
       .add(0.5);
-    const upwardFace = smoothstep(0.55, 0.92, normalWorld.y);
-    const wetMask = smoothstep(0.52, 0.68, puddleNoise).mul(upwardFace);
+    const upwardFace = smoothstep(0.58, 0.92, normalWorld.y);
+    const wetMask = smoothstep(0.58, 0.75, puddleNoise).mul(upwardFace);
 
     // Subtle ancient gold mineral flecks
-    const fleckNoise = mx_fractal_noise_float(positionWorld.mul(4.2), 2, 2.2, 0.5);
-    const goldFlecks = smoothstep(0.56, 0.72, fleckNoise);
+    const fleckNoise = mx_fractal_noise_float(positionWorld.mul(4.5), 2, 2.2, 0.5);
+    const goldFlecks = smoothstep(0.6, 0.76, fleckNoise);
 
     // Abyssal height mist darkening below citadel causeway
     const heightMist = smoothstep(-10.0, 1.2, positionWorld.y);
 
     const proceduralAlbedo = mix(
-      vec3(0.032, 0.034, 0.055),
-      vec3(0.095, 0.098, 0.135),
-      clamp(macroNoise.mul(0.7).add(fineGrain.mul(0.3)), 0.0, 1.0),
+      vec3(0.018, 0.02, 0.036),
+      vec3(0.062, 0.066, 0.098),
+      clamp(macroNoise.mul(0.65).add(fineGrain.mul(0.35)), 0.0, 1.0),
     );
+    const carvedTex = pow(
+      clamp(obsidianTexNode.rgb, vec3(0.001), vec3(1.0)),
+      vec3(1.45),
+    ).mul(vec3(0.44, 0.46, 0.58));
     const texturedAlbedo = mix(
       proceduralAlbedo,
-      obsidianTexNode.rgb.mul(vec3(0.68, 0.7, 0.78)).add(proceduralAlbedo.mul(0.32)),
-      uObsidianLoaded.mul(0.75),
+      carvedTex.add(proceduralAlbedo.mul(0.24)),
+      uObsidianLoaded.mul(0.86),
     );
-    // Wet puddles darken albedo physically while dropping roughness to mirror shine
-    const wettedAlbedo = mix(texturedAlbedo, texturedAlbedo.mul(0.52), wetMask);
-    const fleckedAlbedo = wettedAlbedo.add(vec3(0.85, 0.62, 0.18).mul(goldFlecks.mul(0.32)));
+    // Wet puddles darken obsidian deeply while creating crisp dark-mirror specular pools
+    const wettedAlbedo = mix(texturedAlbedo, texturedAlbedo.mul(0.42), wetMask);
+    const fleckedAlbedo = wettedAlbedo.add(vec3(0.85, 0.62, 0.18).mul(goldFlecks.mul(0.26)));
 
-    obsidianStone.colorNode = fleckedAlbedo.mul(mix(float(0.28), float(1.0), heightMist));
+    obsidianStone.colorNode = fleckedAlbedo.mul(mix(float(0.22), float(1.0), heightMist));
     obsidianStone.roughnessNode = mix(
-      mix(float(0.46), float(0.78), fineGrain),
-      float(0.07),
+      mix(float(0.58), float(0.86), fineGrain),
+      float(0.12),
       wetMask,
     );
-    obsidianStone.metalnessNode = mix(float(0.18), float(0.42), wetMask.add(goldFlecks.mul(0.5)));
-    obsidianStone.emissiveNode = vec3(0.85, 0.56, 0.14).mul(goldFlecks.mul(0.14));
+    obsidianStone.metalnessNode = mix(float(0.16), float(0.46), wetMask.add(goldFlecks.mul(0.4)));
+    obsidianStone.emissiveNode = vec3(0.88, 0.58, 0.15).mul(goldFlecks.mul(0.12));
   }
   managedMaterials.push(obsidianStone);
 
@@ -281,19 +291,24 @@ export function createKoussoufMaterials(
       .add(0.85);
 
     const proceduralTile = mix(
-      vec3(0.025, 0.032, 0.068),
-      vec3(0.068, 0.088, 0.165),
+      vec3(0.016, 0.022, 0.052),
+      vec3(0.048, 0.068, 0.145),
       starInterior,
-    ).add(vec3(0.42, 0.32, 0.12).mul(starBorder.mul(0.45)));
+    ).add(vec3(0.38, 0.28, 0.1).mul(starBorder.mul(0.42)));
+
+    const richZellijTex = pow(
+      clamp(zellijTexNode.rgb, vec3(0.001), vec3(1.0)),
+      vec3(1.35),
+    ).mul(vec3(0.6, 0.64, 0.8));
 
     zellijFloor.colorNode = mix(
       proceduralTile,
-      zellijTexNode.rgb.mul(0.76).add(proceduralTile.mul(0.32)),
-      uZellijLoaded.mul(0.78),
+      richZellijTex.add(proceduralTile.mul(0.28)),
+      uZellijLoaded.mul(0.84),
     );
 
     const wetSheen = mx_fractal_noise_float(
-      vec3(positionWorld.x.mul(0.1), float(0.0), positionWorld.z.mul(0.1)),
+      vec3(positionWorld.x.mul(0.12), float(0.0), positionWorld.z.mul(0.12)),
       2,
       2.0,
       0.5,
@@ -301,16 +316,16 @@ export function createKoussoufMaterials(
       .mul(0.5)
       .add(0.5);
     zellijFloor.roughnessNode = mix(
-      float(0.14),
-      float(0.44),
+      float(0.16),
+      float(0.5),
       clamp(wetSheen.sub(starInterior.mul(0.22)), 0.0, 1.0),
     );
 
-    const seamGlowColor = mix(vec3(1.15, 0.68, 0.16), uOathColor, float(0.22));
-    const bossBoost = float(0.75).add(uBossPhase.mul(0.25));
+    const seamGlowColor = mix(vec3(1.35, 0.76, 0.16), uOathColor, float(0.22));
+    const bossBoost = float(0.8).add(uBossPhase.mul(0.28));
     zellijFloor.emissiveNode = seamGlowColor
-      .mul(moltenCrack.mul(crackPulse).mul(1.85).mul(bossBoost))
-      .add(vec3(0.55, 0.38, 0.1).mul(starBorder.mul(0.22)));
+      .mul(moltenCrack.mul(crackPulse).mul(2.1).mul(bossBoost))
+      .add(vec3(0.55, 0.36, 0.1).mul(starBorder.mul(0.2)));
   }
   managedMaterials.push(zellijFloor);
 
@@ -622,18 +637,18 @@ export function createKoussoufMaterials(
   {
     const dir = normalize(positionLocal);
 
-    // Night sky vertical gradient: obsidian nadir -> misty indigo horizon -> midnight zenith
+    // Deep midnight-obsidian nocturnal gradient: obsidian nadir -> royal dark indigo horizon -> pitch zenith
     const h = clamp(dir.y, -1.0, 1.0);
-    const horizonMask = pow(float(1.0).sub(abs(h)), float(4.0));
+    const horizonMask = pow(float(1.0).sub(abs(h)), float(4.5));
     const upperSky = mix(
-      vec3(0.045, 0.042, 0.095),
-      vec3(0.012, 0.014, 0.036),
-      smoothstep(0.0, 0.72, h),
+      vec3(0.016, 0.02, 0.052),
+      vec3(0.004, 0.006, 0.018),
+      smoothstep(0.0, 0.65, h),
     );
     const lowerAbyss = mix(
-      vec3(0.032, 0.028, 0.062),
-      vec3(0.008, 0.008, 0.018),
-      smoothstep(0.0, -0.55, h),
+      vec3(0.012, 0.014, 0.032),
+      vec3(0.003, 0.003, 0.008),
+      smoothstep(0.0, -0.5, h),
     );
     const baseSky = mix(lowerAbyss, upperSky, step(0.0, h));
 
@@ -651,12 +666,12 @@ export function createKoussoufMaterials(
     const mountainMask = smoothstep(mountainHeight.add(0.012), mountainHeight.sub(0.008), dir.y)
       .mul(smoothstep(-0.08, 0.01, dir.y));
 
-    // Drifting nocturnal storm clouds
+    // Brooding dark storm clouds rimmed softly near the eclipse
     const cloudSample = mx_fractal_noise_float(
       vec3(
-        dir.x.mul(3.2).add(uTime.mul(0.025)),
-        dir.y.mul(5.8),
-        dir.z.mul(3.2).sub(uTime.mul(0.018)),
+        dir.x.mul(3.4).add(uTime.mul(0.022)),
+        dir.y.mul(6.0),
+        dir.z.mul(3.4).sub(uTime.mul(0.016)),
       ),
       4,
       2.05,
@@ -664,21 +679,21 @@ export function createKoussoufMaterials(
     )
       .mul(0.5)
       .add(0.5);
-    const cloudDensity = smoothstep(0.46, 0.78, cloudSample).mul(
+    const cloudDensity = smoothstep(0.48, 0.8, cloudSample).mul(
       smoothstep(-0.02, 0.35, dir.y),
     );
 
-    // Towering Black Sun positioned ahead along -Z and elevated at 21 degrees
-    const sunDir = normalize(vec3(0.0, 0.36, -0.933));
+    // Towering Black Sun positioned ahead along -Z, framed crisply through the horseshoe arches
+    const sunDir = normalize(vec3(0.0, 0.34, -0.94));
     const sunCos = dot(dir, sunDir);
     const sunAngle = clamp(float(1.0).sub(sunCos), 0.0, 2.0);
 
-    // Animated polar corona flares
+    // Animated roaring solar corona tendrils
     const flareNoise = mx_fractal_noise_float(
       vec3(
-        dir.x.mul(7.5).add(uTime.mul(0.28)),
-        dir.y.mul(7.5).sub(uTime.mul(0.22)),
-        dir.z.mul(4.0).add(uTime.mul(0.15)),
+        dir.x.mul(9.0).add(uTime.mul(0.28)),
+        dir.y.mul(9.0).sub(uTime.mul(0.22)),
+        dir.z.mul(5.0).add(uTime.mul(0.15)),
       ),
       4,
       2.1,
@@ -687,41 +702,42 @@ export function createKoussoufMaterials(
       .mul(0.5)
       .add(0.5);
 
-    const discRadius = float(0.0085);
-    const blackSunCore = smoothstep(discRadius.mul(1.08), discRadius.mul(0.86), sunAngle);
+    const discRadius = float(0.0135);
+    const blackSunCore = smoothstep(discRadius.mul(1.03), discRadius.mul(0.88), sunAngle);
 
-    // Razor-sharp inner golden diamond ring
-    const ringDist = abs(sunAngle.sub(discRadius.mul(1.06)));
-    const innerRing = smoothstep(0.0065, 0.0, ringDist);
+    // Razor-sharp blazing molten-gold diamond ring tightly hugging the Black Sun limb
+    const ringDist = abs(sunAngle.sub(discRadius.mul(1.04)));
+    const innerRing = smoothstep(0.0045, 0.0, ringDist);
 
-    // Roaring fiery molten-gold & indigo outer corona
+    // Tight roaring fiery molten-gold outer corona flares (no milky sky washout)
     const outerCorona = pow(
-      clamp(float(1.0).sub(sunAngle.mul(6.8)), 0.0, 1.0),
-      float(3.2),
-    ).mul(float(0.65).add(flareNoise.mul(1.15)));
+      clamp(float(1.0).sub(sunAngle.mul(14.5)), 0.0, 1.0),
+      float(3.6),
+    ).mul(float(0.55).add(flareNoise.mul(1.25)));
 
+    // Deep royal violet-indigo outer eclipse aura
     const violetHalo = pow(
-      clamp(float(1.0).sub(sunAngle.mul(2.5)), 0.0, 1.0),
-      float(2.4),
-    ).mul(float(0.45).add(uBossPhase.mul(0.25)));
+      clamp(float(1.0).sub(sunAngle.mul(5.2)), 0.0, 1.0),
+      float(3.0),
+    ).mul(float(0.32).add(uBossPhase.mul(0.14)));
 
-    // Combine sky layers
-    const horizonMist = vec3(0.26, 0.14, 0.08).mul(horizonMask.mul(0.55));
-    const cloudLit = mix(vec3(0.03, 0.028, 0.065), vec3(0.32, 0.18, 0.12), violetHalo);
+    // Combine sky layers with dark-fantasy chiaroscuro contrast
+    const horizonMist = vec3(0.085, 0.048, 0.095).mul(horizonMask.mul(0.42));
+    const cloudLit = mix(vec3(0.012, 0.015, 0.036), vec3(0.18, 0.1, 0.12), violetHalo);
     let skyCol = baseSky.add(horizonMist);
-    skyCol = mix(skyCol, cloudLit, cloudDensity.mul(0.58));
+    skyCol = mix(skyCol, cloudLit, cloudDensity.mul(0.55));
 
-    // Add violet outer aura + roaring molten-gold corona + blazing inner eclipse ring
-    const coronaColor = vec3(2.15, 1.18, 0.28).mul(outerCorona.mul(1.45));
-    const ringColor = vec3(3.4, 2.35, 0.95).mul(innerRing.mul(1.85));
-    const indigoAura = vec3(0.36, 0.14, 0.72).mul(violetHalo.mul(0.75));
+    // Add royal indigo aura + fiery molten-gold corona tendrils + blazing inner diamond ring
+    const coronaColor = vec3(1.85, 0.92, 0.2).mul(outerCorona.mul(1.3));
+    const ringColor = vec3(3.4, 1.95, 0.45).mul(innerRing.mul(1.75));
+    const indigoAura = vec3(0.18, 0.08, 0.42).mul(violetHalo.mul(0.65));
     skyCol = skyCol.add(indigoAura).add(coronaColor).add(ringColor);
 
     // Carve pure pitch-black eclipse sun disc right in the center
-    skyCol = mix(skyCol, vec3(0.004, 0.004, 0.009), blackSunCore);
+    skyCol = mix(skyCol, vec3(0.002, 0.002, 0.005), blackSunCore);
 
     // Grounded Atlas mountain silhouette in front of distant mist
-    skyCol = mix(skyCol, vec3(0.015, 0.014, 0.028), mountainMask.mul(0.88));
+    skyCol = mix(skyCol, vec3(0.007, 0.007, 0.015), mountainMask.mul(0.92));
 
     eclipseSky.colorNode = skyCol;
   }
