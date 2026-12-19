@@ -434,7 +434,7 @@ export function actor(
   const motion = {
     hips, spine, head, arms, feet: gait.feet,
     stride: 0, speed: 0, cycle: 0, action: 0, lift: 0, dodge: 0, coil: 0, roll: 0,
-    lunge: 0, kneel: 0, across: 0, forward: 1,
+    lunge: 0, kneel: 0, across: 0, forward: 1, dashAngle: 0,
   };
   let trail = 0,
     chargeBlend = 0,
@@ -776,7 +776,7 @@ export function actor(
     if (!hips.visible && !spirit) {
       Object.assign(motion, {
         stride, speed: gait.speed, cycle, action: roll ? 0 : 1 - travel, lift: 0.55 * rise,
-        dodge, coil, kneel, roll, across: gait.across, forward: gait.forward,
+        dodge, coil, kneel, roll, dashAngle, across: gait.across, forward: gait.forward,
         lunge: dir * (0.16 * thrust - 0.074 * coil),
       });
       return;

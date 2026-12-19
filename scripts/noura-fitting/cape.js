@@ -102,6 +102,8 @@ export function cape(root,material,gold,velvet,ruby,game=false){
   // Interpolate one surface for all fabric and embroidery, to prevent the
   // gold braid drifting away from a rippling edge.
   const aux=[new V(),new V(),new V(),new V()]
+  const up=new V(),pin=new V()
+  let gather=0, floor=0
   function surface(u,t,h=0){
     const x=u*cols,y=t*rows,i=Math.floor(x),j=Math.floor(y)
     for(let r=0;r<4;r++){
@@ -117,6 +119,18 @@ export function cape(root,material,gold,velvet,ruby,game=false){
       (13+39*wind)*s(t,.18,.84)*billow
     v.z-=fold*(1-.47*wind)
     v.y-=fold*.82*wind
+    if(gather){
+      // Keep the yoke attached while the loose train folds against the
+      // rounded back. Apply the floor in the rotating cloth frame.
+      const k=min(cols-1,i)
+      pin.copy(pins[k]).lerp(pins[k+1],x-k)
+      const along=sin(t*PI*.5)
+      pin.x+=(.5-u)*(165+43*billow)*along
+      pin.y=lerp(pin.y,638+fold,along*along)
+      pin.z=lerp(pin.z,-128,along)-192*sin(t*PI)-fold*along
+      v.lerp(pin,gather)
+      v.addScaledVector(up,max(0,floor-up.dot(v)))
+    }
     return v
   }
   const passes=[]
@@ -173,7 +187,13 @@ export function cape(root,material,gold,velvet,ruby,game=false){
       clasp.add(b)
     }
   }
-  return (speed,dt)=>{
+  return (speed,dt,tuck=0)=>{
+    gather=s(tuck,0,.82)
+    if(gather){
+      const e=group.matrixWorld.elements
+      up.set(e[1],e[5],e[9]).normalize()
+      floor=(.027-e[13])*1000
+    }
     transform.copy(group.matrixWorld).invert().multiply(spine.matrixWorld).multiply(bind)
     clasp.matrix.copy(transform);clasp.matrixWorldNeedsUpdate=true
     for(let i=0;i<=cols;i++)pins[i].copy(anchors[i]).applyMatrix4(transform)

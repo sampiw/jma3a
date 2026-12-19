@@ -19,7 +19,7 @@ async function rig() {
 }
 
 describe("Blood Oath character", () => {
-  it("holds a wisp, runs tall with opposing arms, and vanishes only during travel", async () => {
+  it("leans into a sprint and stays visible through forward and backward shoulder rolls", async () => {
     const player = actor(new T.Scene(), new T.Texture(), new T.Texture());
     const update = bloodline(await rig())(player, "hero");
     const root = player.root;
@@ -42,6 +42,7 @@ describe("Blood Oath character", () => {
       tick();
       if (i < 9) continue;
       minHip = Math.min(minHip, bone("Hips").y);
+      expect(bone("neck").z - bone("Hips").z).toBeGreaterThan(.14);
       if (player.motion.cycle < .45) {
         support++;
         expect(bone("RightFoot").z).toBeGreaterThan(bone("LeftFoot").z);
@@ -51,18 +52,24 @@ describe("Blood Oath character", () => {
     expect(support).toBeGreaterThan(0);
     expect(minHip).toBeGreaterThan(.81);
     expect(light.visible).toBe(false);
-    root.position.z += .25;
-    tick(.91);
-    expect(body.visible).toBe(false);
-    expect(cloud.visible).toBe(true);
-    expect(cloud.geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
-    tick(.48);
-    expect(body.visible).toBe(false);
-    tick(.08);
-    expect(body.visible).toBe(true);
-    for (let i = 0; i < 10; i++) tick();
-    expect(cloud.visible).toBe(false);
-    expect(root.userData.vanished).toBe(false);
+    for (const direction of [1, -1]) {
+      for (let i=1; i<12; i++) {
+        root.position.z += direction*.3;
+        const position = root.position.clone();
+        tick(1-i/12);
+        expect(root.position).toEqual(position);
+        expect(body.visible).toBe(true);
+        expect(cloud.visible).toBe(true);
+        expect(bone("Head").y).toBeGreaterThan(.10);
+        if (i===4) expect((bone("Head").z-bone("Hips").z)*direction).toBeGreaterThan(.1);
+        if (i===6) expect(bone("Head").y).toBeLessThan(bone("Hips").y);
+      }
+      expect(cloud.geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
+      for (let i = 0; i < 10; i++) tick();
+      expect(cloud.visible).toBe(false);
+      expect(bone("Head").y).toBeGreaterThan(1.3);
+      expect(root.userData.tuck).toBe(0);
+    }
   });
 
   it("keeps magic on the animated hands through turns and shares no cloth or pose state", async () => {

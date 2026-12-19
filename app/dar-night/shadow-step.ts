@@ -3,7 +3,7 @@ import * as T from "three";
 // The dash uses the preceding pose as a silhouette. Sample the skinned
 // surfaces once at departure, then advect those samples on the GPU.
 export function shadowStep(root: T.Group, model: T.Object3D, reduced: boolean) {
-  const count = reduced ? 480 : 1650;
+  const count = reduced ? 110 : 540;
   const geometry = new T.BufferGeometry();
   const samples = new T.BufferAttribute(new Float32Array(3 * count), 3);
   geometry.setAttribute("position", samples.setUsage(T.DynamicDrawUsage));
@@ -23,18 +23,18 @@ export function shadowStep(root: T.Group, model: T.Object3D, reduced: boolean) {
         float id=float(gl_VertexID)+1.;
         float a=hash(id), b=hash(id+267.), c=hash(id+417.);
         float u=smoothstep(.0,.82,age);
-        float lag=pow(a,2.2)*(.25+.75*smoothstep(.09,.5,age));
+        float lag=.19+.81*pow(a,1.15);
         float f=1.-lag;
         float phase=6.283*b+age*6.+lag*3.;
         float haze=u*(1.-smoothstep(.53,1.06,age))+.16*lag;
         float spark=step(sparks,id);
         vec3 offset=position;
-        offset.y=mix(offset.y,.77+.32*cos(f*4.+age*3.),.77*haze);
+        offset.y=mix(offset.y,.29+.14*cos(f*4.+age*3.),smoothstep(.03,.58,age)*.83);
         offset+=vec3(sin(phase),cos(phase*1.31),sin(phase*1.7))
           *(.125*haze+lag*.15+spark*.18)*(.46+c);
         if(c<.32){
           float curl=lag*7.-age*5.+floor(b*3.)*2.094;
-          offset=mix(offset,vec3(.32*sin(curl),.89+.36*cos(curl),.21*sin(curl)),u*.87);
+          offset=mix(offset,vec3(.24*sin(curl),.37+.19*cos(curl),.21*sin(curl)),u*.87);
         }
         offset.y+=max(0.,age-.8)*(.3+.47*b);
         vec3 world=mix(start,finish,f)+offset;
@@ -43,7 +43,7 @@ export function shadowStep(root: T.Group, model: T.Object3D, reduced: boolean) {
         float violet=.48+.52*cos(phase+.5*offset.y);
         vec3 color=mix(vec3(.009,.004,.035),vec3(.18,.078,.31),violet*violet*.78);
         color=mix(color,mix(vec3(.68,.41,1.),vec3(.23,1.,.93),b),spark);
-        ink=vec4(color,fade*mix(.42,1.,spark)*(.55+.45*f));
+        ink=vec4(color,fade*mix(.235,.84,spark)*(.55+.45*lag));
         float radius=mix(.066+.103*b+.048*haze,.018+.044*b,spark);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp(pixels*radius/max(.3,-mv.z),1.,88.);
@@ -98,7 +98,6 @@ export function shadowStep(root: T.Group, model: T.Object3D, reduced: boolean) {
     if (age > 1 && end.distanceToSquared(root.position) > 9) age = 2;
     cloud.visible = age < (reduced ? 1.05 : 1.45);
     material.uniforms.age.value = age;
-    model.visible = roll <= .16;
     lastRoll = roll;
     previous.copy(root.position);
     ready = true;

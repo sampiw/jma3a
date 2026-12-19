@@ -2366,7 +2366,7 @@ export async function prepare(
     treasure(other);
     const fight = hud.mode === "fight";
     const aim = fight ? focusWax(other).clone().sub(other) : allyVelocity;
-    if (aim.length() > 0.08)
+    if (!allyRoll && aim.length() > 0.08)
       ally.root.rotation.y +=
         angle(ally.root.rotation.y, face(aim)) * (1 - Math.exp(-dt * 14));
     const prevInput = seen;
@@ -3611,7 +3611,9 @@ export async function prepare(
     )
       velocity.z = 0;
     const moving = velocity.length();
-    if (moving > 0.1 || casting || held || hud.locked) {
+    // A retreat rolls backwards. The residual dash velocity must not
+    // spin the character around while the controls are neutral.
+    if (!rolling && ((strength > 0 && moving > 0.1) || casting || held || hud.locked)) {
       const a = hud.locked
         ? face(focusWax(you).clone().sub(you))
         : casting
@@ -4031,7 +4033,7 @@ export async function prepare(
         hud.guest ? Math.min(1, allyHeld / 0.65) : Number(remote.held),
         0,
         allyStyle,
-        0,
+        angle(ally.root.rotation.y, face(allyDash)),
         allyHeavy,
       );
     aftermath(hero, hud);

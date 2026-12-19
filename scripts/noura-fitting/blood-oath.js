@@ -433,7 +433,7 @@ function movingCloth(root,gold,velvet,ruby,time,band,game){
     const extent=468+74*back+41*sin(TAU*u)-84*u
     const sweep=t*t*(.45+.55*pace)
     const x=(width+fold+h)*lobe+sweep*(15*drift+trailing.x*.36)
-    const drop=1034-t*extent-52*sin(PI*u)*(1-spread)+sweep*11*drift
+    const drop=1034-t*extent*(1-.43*dodge)-52*sin(PI*u)*(1-spread)+sweep*11*drift
     // The waist wrap follows the two thighs independently. The back
     // hangs clear of the calves, so there is no heel-driven shelf.
     function follow(hip,k){
@@ -494,7 +494,7 @@ function movingCloth(root,gold,velvet,ruby,time,band,game){
     const p=band(a,-10).applyMatrix4(sleeveTop)
     const spread=s(t,.0,.52),wind=sin(phase-6*t)
     const side=sin(PI*u),len=206+286*side
-    const drop=t*len
+    const drop=t*len*(1-.63*dodge)
     const delta=p.clone().sub(origin)
     const center=origin.clone().lerp(elbow,1-Math.exp(-drop/164))
     const w=sin(19*u-5*t)
@@ -530,7 +530,7 @@ function movingCloth(root,gold,velvet,ruby,time,band,game){
     local('RightUpLeg',right)
     sleeveLag.lerp(elbow,sleeveLag.y?1-Math.exp(-7*dt):1)
     trailing.x=T.MathUtils.damp(trailing.x,(knee.z-otherKnee.z)*.16,5,dt)
-    flutter(pace,dt)
+    flutter(pace,dt,dodge)
     for(const redraw of moving)redraw()
   }
 }

@@ -110,6 +110,12 @@ export function gait(root){
       phase+=dt*mix(.885,1.41,sprint)*(.22+.78*move)
     }
     const a=phase*TAU,r=sprint,m=move
+    const progress=drive?.roll ? 1-drive.roll : 0
+    const tuck=s(progress,0,.27)*(1-s(progress,.71,1))
+    const lead=drive&&cos(drive.dashAngle)<0 ? -1 : 1
+    const reachTime=lead>0 ? progress : 1-progress
+    const brace=tuck*s(reachTime,.06,.23)*(1-s(reachTime,.27,.465))
+    const curl=(q,x,y=0,z=0)=>tuck ? q.slerp(rotation(x,y,z),tuck) : q
     const swing=cos(a+.13),weight=sin(a+.23)
     const action=drive?.action??0
     still=damp(still,drive&&m<.06&&!drive.roll&&!action?1:0,5,dt)
@@ -126,17 +132,20 @@ export function gait(root){
       offset.lerp(new V(h.x,h.y-.934-drive.lift,h.z),action)
     }
     hip.position.copy(bindHip).addScaledVector(offset,100)
-    orient('Hips',rotation(.016*m,yaw,roll))
-    const lean=m*mix(.024,drive ? .219 : .157,r)-idle*(.03+.014*breath)
+    // Run from the hips through the ribs. Counter-pitch the neck to keep
+    // the gaze level. A locked backpedal needs much less forward drive.
+    const push=drive ? m*r*(.43+.57*max(0,drive.forward))*(1-action) : 0
+    orient('Hips',curl(rotation(.016*m+.114*push,yaw,roll),-.12,.12*lead))
+    const lean=m*mix(.024,drive ? .204 : .157,r)+push*(.32+.024*cos(2*a-.4))-idle*(.03+.014*breath)
     const torso=drive?.spine.quaternion??new Q()
     const head=torso.clone().multiply(drive?.head.quaternion??new Q())
-    orient('Spine02',rotation(lean*.55,yaw*.46,roll*.45).slerp(new Q().slerp(torso,.38),action))
-    orient('Spine01',rotation(lean*.88,-yaw*.42,-roll*.36).slerp(new Q().slerp(torso,.72),action))
-    orient('Spine',rotation(lean,-yaw*.98,-roll*.65).slerp(torso,action))
-    orient('neck',rotation(lean*.38,-yaw*.39,-roll*.19).slerp(torso.clone().slerp(head,.62),action))
+    orient('Spine02',curl(rotation(lean*(drive ? .8 : .55),yaw*.46,roll*.45).slerp(new Q().slerp(torso,.38),action),.45,.09*lead,.11*lead))
+    orient('Spine01',curl(rotation(lean*.94,-yaw*.42,-roll*.36).slerp(new Q().slerp(torso,.72),action),.89,-.09*lead,.19*lead))
+    orient('Spine',curl(rotation(lean,-yaw*.98,-roll*.65).slerp(torso,action),1.18,-.19*lead,.24*lead))
+    orient('neck',curl(rotation(lean*.54,-yaw*.39,-roll*.19).slerp(torso.clone().slerp(head,.62),action),1.56,-.51*lead,.29*lead))
     const glance=idle*s(cos(clock*.77-2.4),.52,1)
-    orient('Head',rotation(.008*sin(clock*1.8)+lean*.25-.043*idle+.096*glance,
-      -yaw*.11-.21*glance+.036*drift*idle,.009*sin(a)*m-.034*idle).slerp(head,action))
+    orient('Head',curl(rotation(.008*sin(clock*1.8)+lean*.2-.043*idle+.096*glance,
+      -yaw*.11-.21*glance+.036*drift*idle,.009*sin(a)*m-.034*idle).slerp(head,action),2.07,-.86*lead,.19*lead))
     for(const sign of [1,-1]){
       const side=sign===1?'Left':'Right'
       const delayed=drive?sign===1:sign===-1
@@ -170,24 +179,39 @@ export function gait(root){
       const pole=new V(sign*.078,0,1)
       pole.addScaledVector(dir,-pole.dot(dir)).normalize()
       const knee=dir.clone().multiplyScalar(along).addScaledVector(pole,sqrt(max(0,l1*l1-along*along)))
-      aim(upper,lower,knee.clone())
-      aim(lower,foot,dir.multiplyScalar(d).sub(knee))
-      orient(foot,rotation(pitch,-sign*m*.065,0))
+      const shin=dir.multiplyScalar(d).sub(knee)
+      if(tuck){
+        // Stagger the knees and fold the heels under the pelvis.
+        const stagger=sign*lead
+        const lift=1.95+.17*stagger
+        knee.normalize().lerp(new V(.22*sign,-cos(lift),sin(lift)),tuck)
+        shin.normalize().lerp(new V(-.14*sign,-.9,-.43+.11*stagger),tuck)
+      }
+      aim(upper,lower,knee)
+      aim(lower,foot,shin)
+      orient(foot,curl(rotation(pitch,-sign*m*.065,0),.76,-sign*.095))
       // Relax the shoulders and counter-rotate the arms with a delayed
       // wrist. Keep the elbows below the sternum throughout the sprint.
       const arm=side+'Arm',fore=side+'ForeArm',hand=side+'Hand'
       const beat=drive?-cos(a+.39)*sign:cos(a-.14)*sign
       const focus=sign<0?idle:0
-      const angle=beat*m*mix(.287,drive ? .685 : .566,r)+.061+.21*r
+      const angle=beat*m*mix(.287,drive ? .685 : .566,r)+.061+.21*r+.116*push
         +idle*.09-focus*(.38+.045*breath)
       const abduction=.33-.105*m+.041*r+.018*sign*sin(a)+idle*(.13+.052*breath)+.19*focus
       const controls=drive?.arms[slot]
       const shoulder=controls&&torso.clone().multiply(controls.upper.quaternion)
       const elbow=controls&&shoulder.clone().multiply(controls.arm.quaternion)
-      aim(arm,fore,new V(sign*abduction,-cos(angle),-sin(angle)),shoulder,action)
+      const bicep=new V(sign*abduction,-cos(angle),-sin(angle))
+      const plant=brace*(sign===lead ? 1 : .64)
+      if(tuck)bicep.lerp(new V(.43*sign,-.85,.45),tuck)
+        .lerp(new V(.27*sign,-.28,.96),plant)
+      aim(arm,fore,bicep,shoulder,action)
       const bend=angle-(.37+.18*m+.686*r+.086*m*sign*sin(a))
         -focus*(1.29+.11*breath+.22*glance)-idle*.17
-      const forePose=aim(fore,hand,new V(sign*(.255-.16*m-.15*r-.165*m*max(0,-beat)+.74*focus),-cos(bend),-sin(bend)),elbow,action)
+      const reachArm=new V(sign*(.255-.16*m-.15*r-.165*m*max(0,-beat)+.74*focus),-cos(bend),-sin(bend))
+      if(tuck)reachArm.lerp(new V(-sign*.29,-.89,-.11),tuck)
+        .lerp(new V(-sign*.28,-.14,1),plant)
+      const forePose=aim(fore,hand,reachArm,elbow,action)
       const wrist=rotation(.85*bend+.105*sin(a-.52)*m*sign+.27*focus,-sign*.095-.28*focus,sign*(-.20-.135*r)+.29*focus)
       if(controls){
         // The source hand hangs at an angle in bind pose. Straighten the
@@ -195,10 +219,10 @@ export function gait(root){
         const flex=controls.palm.rotation.x
         wrist.slerp(forePose.multiply(rotation(flex-.56*s(flex,.23,.46),0,0)),action)
       }
-      orient(hand,wrist)
+      orient(hand,curl(wrist,.04-plant*.54,-sign*.25))
     }
     root.updateMatrixWorld(true)
-    return {phase,speed:m*(.36+.64*r),move:m,run:r,idle}
+    return {phase,speed:m*(.36+.64*r),move:m,run:r,idle,tuck,progress}
   }
   return pose
 }
