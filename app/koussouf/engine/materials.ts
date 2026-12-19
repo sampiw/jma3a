@@ -221,35 +221,36 @@ export function createKoussoufMaterials(
     const fleckNoise = mx_fractal_noise_float(positionWorld.mul(4.5), 2, 2.2, 0.5);
     const goldFlecks = smoothstep(0.6, 0.76, fleckNoise);
 
-    // Abyssal height mist darkening below citadel causeway
+    // Abyssal height mist darkening gently below citadel causeway
     const heightMist = smoothstep(-10.0, 1.2, positionWorld.y);
 
+    // Brightened ~1.8x moonlit carved obsidian basalt so relief & masonry read vividly on OLED
     const proceduralAlbedo = mix(
-      vec3(0.018, 0.02, 0.036),
-      vec3(0.062, 0.066, 0.098),
+      vec3(0.052, 0.06, 0.095),
+      vec3(0.145, 0.16, 0.22),
       clamp(macroNoise.mul(0.65).add(fineGrain.mul(0.35)), 0.0, 1.0),
     );
     const carvedTex = pow(
       clamp(obsidianTexNode.rgb, vec3(0.001), vec3(1.0)),
-      vec3(1.45),
-    ).mul(vec3(0.44, 0.46, 0.58));
+      vec3(1.2),
+    ).mul(vec3(0.78, 0.82, 0.96));
     const texturedAlbedo = mix(
       proceduralAlbedo,
-      carvedTex.add(proceduralAlbedo.mul(0.24)),
+      carvedTex.add(proceduralAlbedo.mul(0.26)),
       uObsidianLoaded.mul(0.86),
     );
-    // Wet puddles darken obsidian deeply while creating crisp dark-mirror specular pools
-    const wettedAlbedo = mix(texturedAlbedo, texturedAlbedo.mul(0.42), wetMask);
-    const fleckedAlbedo = wettedAlbedo.add(vec3(0.85, 0.62, 0.18).mul(goldFlecks.mul(0.26)));
+    // Wet puddles deepen obsidian for crisp mirror reflections of braziers & moonlit sky
+    const wettedAlbedo = mix(texturedAlbedo, texturedAlbedo.mul(0.54), wetMask);
+    const fleckedAlbedo = wettedAlbedo.add(vec3(0.95, 0.68, 0.22).mul(goldFlecks.mul(0.32)));
 
-    obsidianStone.colorNode = fleckedAlbedo.mul(mix(float(0.22), float(1.0), heightMist));
+    obsidianStone.colorNode = fleckedAlbedo.mul(mix(float(0.42), float(1.0), heightMist));
     obsidianStone.roughnessNode = mix(
-      mix(float(0.58), float(0.86), fineGrain),
-      float(0.12),
+      mix(float(0.52), float(0.82), fineGrain),
+      float(0.1),
       wetMask,
     );
-    obsidianStone.metalnessNode = mix(float(0.16), float(0.46), wetMask.add(goldFlecks.mul(0.4)));
-    obsidianStone.emissiveNode = vec3(0.88, 0.58, 0.15).mul(goldFlecks.mul(0.12));
+    obsidianStone.metalnessNode = mix(float(0.18), float(0.52), wetMask.add(goldFlecks.mul(0.45)));
+    obsidianStone.emissiveNode = vec3(0.92, 0.62, 0.18).mul(goldFlecks.mul(0.16));
   }
   managedMaterials.push(obsidianStone);
 
@@ -291,20 +292,20 @@ export function createKoussoufMaterials(
       .add(0.85);
 
     const proceduralTile = mix(
-      vec3(0.016, 0.022, 0.052),
-      vec3(0.048, 0.068, 0.145),
+      vec3(0.042, 0.058, 0.125),
+      vec3(0.118, 0.158, 0.285),
       starInterior,
-    ).add(vec3(0.38, 0.28, 0.1).mul(starBorder.mul(0.42)));
+    ).add(vec3(0.52, 0.38, 0.14).mul(starBorder.mul(0.5)));
 
     const richZellijTex = pow(
       clamp(zellijTexNode.rgb, vec3(0.001), vec3(1.0)),
-      vec3(1.35),
-    ).mul(vec3(0.6, 0.64, 0.8));
+      vec3(1.18),
+    ).mul(vec3(0.95, 0.98, 1.15));
 
     zellijFloor.colorNode = mix(
       proceduralTile,
-      richZellijTex.add(proceduralTile.mul(0.28)),
-      uZellijLoaded.mul(0.84),
+      richZellijTex.add(proceduralTile.mul(0.3)),
+      uZellijLoaded.mul(0.85),
     );
 
     const wetSheen = mx_fractal_noise_float(
@@ -316,16 +317,16 @@ export function createKoussoufMaterials(
       .mul(0.5)
       .add(0.5);
     zellijFloor.roughnessNode = mix(
-      float(0.16),
-      float(0.5),
-      clamp(wetSheen.sub(starInterior.mul(0.22)), 0.0, 1.0),
+      float(0.14),
+      float(0.44),
+      clamp(wetSheen.sub(starInterior.mul(0.24)), 0.0, 1.0),
     );
 
-    const seamGlowColor = mix(vec3(1.35, 0.76, 0.16), uOathColor, float(0.22));
-    const bossBoost = float(0.8).add(uBossPhase.mul(0.28));
+    const seamGlowColor = mix(vec3(1.45, 0.82, 0.18), uOathColor, float(0.24));
+    const bossBoost = float(0.85).add(uBossPhase.mul(0.3));
     zellijFloor.emissiveNode = seamGlowColor
-      .mul(moltenCrack.mul(crackPulse).mul(2.1).mul(bossBoost))
-      .add(vec3(0.55, 0.36, 0.1).mul(starBorder.mul(0.2)));
+      .mul(moltenCrack.mul(crackPulse).mul(2.35).mul(bossBoost))
+      .add(vec3(0.68, 0.46, 0.14).mul(starBorder.mul(0.28)));
   }
   managedMaterials.push(zellijFloor);
 
@@ -637,17 +638,17 @@ export function createKoussoufMaterials(
   {
     const dir = normalize(positionLocal);
 
-    // Deep midnight-obsidian nocturnal gradient: obsidian nadir -> royal dark indigo horizon -> pitch zenith
+    // Luminous moonlit night-indigo gradient: deep indigo nadir -> moonlit cobalt horizon -> velvet night zenith
     const h = clamp(dir.y, -1.0, 1.0);
-    const horizonMask = pow(float(1.0).sub(abs(h)), float(4.5));
+    const horizonMask = pow(float(1.0).sub(abs(h)), float(4.0));
     const upperSky = mix(
-      vec3(0.016, 0.02, 0.052),
-      vec3(0.004, 0.006, 0.018),
-      smoothstep(0.0, 0.65, h),
+      vec3(0.045, 0.065, 0.145),
+      vec3(0.015, 0.024, 0.065),
+      smoothstep(0.0, 0.68, h),
     );
     const lowerAbyss = mix(
-      vec3(0.012, 0.014, 0.032),
-      vec3(0.003, 0.003, 0.008),
+      vec3(0.028, 0.036, 0.078),
+      vec3(0.008, 0.01, 0.024),
       smoothstep(0.0, -0.5, h),
     );
     const baseSky = mix(lowerAbyss, upperSky, step(0.0, h));
@@ -721,11 +722,11 @@ export function createKoussoufMaterials(
       float(3.0),
     ).mul(float(0.32).add(uBossPhase.mul(0.14)));
 
-    // Combine sky layers with dark-fantasy chiaroscuro contrast
-    const horizonMist = vec3(0.085, 0.048, 0.095).mul(horizonMask.mul(0.42));
-    const cloudLit = mix(vec3(0.012, 0.015, 0.036), vec3(0.18, 0.1, 0.12), violetHalo);
+    // Combine sky layers with luminous moonlit night-indigo & warm golden horizon rim
+    const horizonMist = vec3(0.14, 0.095, 0.16).mul(horizonMask.mul(0.48));
+    const cloudLit = mix(vec3(0.028, 0.04, 0.092), vec3(0.24, 0.15, 0.18), violetHalo);
     let skyCol = baseSky.add(horizonMist);
-    skyCol = mix(skyCol, cloudLit, cloudDensity.mul(0.55));
+    skyCol = mix(skyCol, cloudLit, cloudDensity.mul(0.52));
 
     // Add royal indigo aura + fiery molten-gold corona tendrils + blazing inner diamond ring
     const coronaColor = vec3(1.85, 0.92, 0.2).mul(outerCorona.mul(1.3));

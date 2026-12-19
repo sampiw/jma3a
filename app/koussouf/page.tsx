@@ -211,6 +211,9 @@ export default function KoussoufPage() {
     () => ({
       onStartNew: () => gameRef.current?.startNewCampaign(),
       onContinue: () => gameRef.current?.continueCampaign(),
+      onWatchStory: () => gameRef.current?.watchStoryVideo(),
+      onFinishIntroVideo: () => gameRef.current?.finishIntroVideo(),
+      onSkipCutscene: () => gameRef.current?.skipCutscene(),
       onStartBossRush: () => gameRef.current?.startBossRush(),
       onStartEclipsePlus: () => gameRef.current?.startEclipsePlus(),
       onRespawnAtShrine: () => gameRef.current?.respawnAtLastShrine(),

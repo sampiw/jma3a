@@ -10,10 +10,12 @@ import {
   SphereGeometry,
   Vector3,
 } from "three/webgpu";
+import { KOUSSOUF_ASSETS } from "../assets";
 import { KoussoufAudio } from "../engine/audio";
 import { createKoussoufMaterials, type KoussoufMaterialLibrary } from "../engine/materials";
 import { KoussoufParticles } from "../engine/particles";
 import { KoussoufRenderer } from "../engine/renderer";
+import { KoussoufVfx } from "../engine/vfx";
 import type { ActId, OathId, QualityPreset } from "../engine/types";
 import {
   createBossRig,
@@ -28,8 +30,10 @@ import {
   type TariqAnimState,
   type TariqRig,
 } from "../entities/characters";
+import { loadKoussoufModels, type KoussoufModelBank } from "../entities/modelLoader";
 import {
   ACT_DATA,
+  INTRO_CINEMATIC_SUBTITLES,
   MEMORY_ECHOES,
   OATHS,
   OATH_LIST,
@@ -221,6 +225,7 @@ interface PlayerState {
   blinkDirX: number;
   blinkDirZ: number;
   blinkPerfectEligible: boolean;
+  blinkAfterimageCount: number;
   novaCooldown: number;
   spearsCooldown: number;
   ultDetonateTimer: number;
@@ -268,6 +273,10 @@ function buildOathOptions(): HudOathOption[] {
 export function createInitialHudSnapshot(): HudSnapshot {
   return {
     mode: "booting",
+    loadingProgress: 8,
+    loadingLabel: "Loading Sculpted Citadel & Blades...",
+    introVideoUrl: KOUSSOUF_ASSETS.video.introCinematic,
+    introSubtitles: INTRO_CINEMATIC_SUBTITLES,
     hp: 120,
     maxHp: 120,
     astral: 60,
@@ -341,6 +350,8 @@ export class KoussoufGame {
   private renderer: KoussoufRenderer | null = null;
   private materials: KoussoufMaterialLibrary | null = null;
   private particles: KoussoufParticles | null = null;
+  private vfx: KoussoufVfx | null = null;
+  private modelBank: KoussoufModelBank | null = null;
   private audio = new KoussoufAudio();
   private citadel: CitadelWorld | null = null;
   private tariq: TariqRig | null = null;
@@ -362,6 +373,11 @@ export class KoussoufGame {
   private ringGeo: RingGeometry | null = null;
 
   private mode: GameScreenMode = "booting";
+  private loadingProgress = 8;
+  private loadingLabel = "Loading Sculpted Citadel & Blades...";
+  private introVideoReturnToTitle = false;
+  private cutsceneTimer = 0;
+  private readonly cutsceneDuration = 4.5;
   private disposed = false;
   private orientationBlocked = false;
   private rafId = 0;
@@ -382,6 +398,8 @@ export class KoussoufGame {
   private camDist = 7.2;
   private camHeight = 2.65;
   private camShoulder = 1.05;
+  private camFov = 52;
+  private camFovPunch = 0;
   private readonly camPos = new Vector3(0, 3.2, 16);
   private readonly camTarget = new Vector3(0, 1.5, 4);
   private readonly desiredCamPos = new Vector3();
@@ -467,6 +485,7 @@ export class KoussoufGame {
       blinkDirX: 0,
       blinkDirZ: -1,
       blinkPerfectEligible: false,
+      blinkAfterimageCount: 0,
       novaCooldown: 0,
       spearsCooldown: 0,
       ultDetonateTimer: 0,
@@ -479,6 +498,9 @@ export class KoussoufGame {
 
   public async init(container: HTMLElement): Promise<void> {
     this.loadPreferencesAndSaveMeta();
+    this.loadingProgress = 12;
+    this.loadingLabel = "Igniting WebGPU Renderer...";
+    this.emitHud();
 
     const renderer = new KoussoufRenderer();
     this.renderer = renderer;
@@ -489,6 +511,10 @@ export class KoussoufGame {
       return;
     }
 
+    this.loadingProgress = 26;
+    this.loadingLabel = "Forging Shaders & BDO VFX...";
+    this.emitHud();
+
     const materials = createKoussoufMaterials(backend);
     this.materials = materials;
 
@@ -497,17 +523,43 @@ export class KoussoufGame {
     const particleMode = await particles.init(renderer.scene, renderer.renderer, backend);
     renderer.setParticleMode(particleMode);
 
+    this.vfx = new KoussoufVfx(renderer.scene);
+
     if (this.disposed) {
+      this.vfx.dispose();
       particles.dispose();
       materials.dispose();
       renderer.dispose();
       return;
     }
 
+    this.loadingProgress = 38;
+    this.loadingLabel = "Loading Sculpted Citadel & Blades...";
+    this.emitHud();
+
+    const modelBank = await loadKoussoufModels((pct) => {
+      if (this.disposed) return;
+      this.loadingProgress = Math.round(38 + clamp(pct, 0, 100) * 0.56);
+      this.emitHud();
+    });
+
+    if (this.disposed) {
+      this.vfx.dispose();
+      particles.dispose();
+      materials.dispose();
+      renderer.dispose();
+      return;
+    }
+    this.modelBank = modelBank;
+
+    this.loadingProgress = 96;
+    this.loadingLabel = "Awakening Bab L-Mleh...";
+    this.emitHud();
+
     const citadel = createCitadel(renderer.scene, materials);
     this.citadel = citadel;
 
-    const tariq = createTariqRig(materials);
+    const tariq = createTariqRig(materials, modelBank);
     this.tariq = tariq;
     renderer.scene.add(tariq.group);
 
@@ -515,6 +567,7 @@ export class KoussoufGame {
     this.setupTitleShowcase();
 
     window.addEventListener("resize", this.handleResize);
+    this.loadingProgress = 100;
     this.mode = "title";
     this.audio.setMusicState("title");
     this.emitHud();
@@ -581,15 +634,49 @@ export class KoussoufGame {
 
   public startNewCampaign(): void {
     this.audio.unlock();
+    this.audio.stopVo();
+    this.subtitle = null;
     this.isBossRush = false;
     this.eclipsePlusTier = 0;
-    this.beginCampaignRun(false);
+    this.introVideoReturnToTitle = false;
+    this.mode = "intro_video";
+    this.emitHud();
+  }
+
+  public watchStoryVideo(): void {
+    this.audio.unlock();
+    this.audio.stopVo();
+    this.subtitle = null;
+    this.introVideoReturnToTitle = true;
+    this.mode = "intro_video";
+    this.emitHud();
+  }
+
+  public finishIntroVideo(): void {
+    this.audio.unlock();
+    if (this.mode !== "intro_video") return;
+    if (this.introVideoReturnToTitle) {
+      this.mode = "title";
+      this.audio.setMusicState("title");
+      this.emitHud();
+      return;
+    }
+    this.beginCampaignRun(false, false, true);
+  }
+
+  public skipCutscene(): void {
+    if (this.mode !== "cutscene") return;
+    this.mode = "playing";
+    this.cutsceneTimer = this.cutsceneDuration;
+    this.camYaw = Math.PI;
+    this.camPitch = 0.24;
+    this.emitHud();
   }
 
   public continueCampaign(): void {
     this.audio.unlock();
     this.isBossRush = false;
-    this.beginCampaignRun(true);
+    this.beginCampaignRun(true, false, false);
   }
 
   public startBossRush(): void {
@@ -645,7 +732,11 @@ export class KoussoufGame {
   }
 
   public handleEscape(): void {
-    if (this.mode === "playing" || this.mode === "paused") {
+    if (this.mode === "intro_video") {
+      this.finishIntroVideo();
+    } else if (this.mode === "cutscene") {
+      this.skipCutscene();
+    } else if (this.mode === "playing" || this.mode === "paused") {
       this.togglePause();
     } else if (this.mode === "shrine" || this.mode === "oath") {
       this.closeActiveModal();
@@ -754,6 +845,7 @@ export class KoussoufGame {
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.30);
     this.player.blinkCooldown = 0.78 * oath.blinkCooldownMult;
     this.player.blinkPerfectEligible = true;
+    this.player.blinkAfterimageCount = 1;
     this.player.actionTimer = 0;
     this.player.anim = "blink";
 
@@ -767,7 +859,13 @@ export class KoussoufGame {
       this.player.blinkDirZ = Math.cos(this.player.yaw);
     }
 
+    this.camFovPunch = 6.5;
     this.audio.playSfx("blink");
+    this.vfx?.spawnBlinkAfterimage(
+      { x: this.player.x, y: this.player.y + 0.05, z: this.player.z },
+      this.player.yaw,
+      this.getOathAccentHex()
+    );
     this.particles?.emitBurst(
       { x: this.player.x, y: this.player.y + 1.0, z: this.player.z },
       1.2,
@@ -797,7 +895,19 @@ export class KoussoufGame {
 
     const origin = { x: this.player.x, y: this.player.y + 0.3, z: this.player.z };
     this.particles?.emitBurst(origin, 2.3, 0xf7a23b);
+    this.vfx?.spawnEmberArcWave(
+      { x: this.player.x, y: this.player.y + 0.12, z: this.player.z },
+      this.player.yaw,
+      this.getOathAccentHex()
+    );
+    this.vfx?.spawnImpactBurst(
+      { x: this.player.x, y: this.player.y + 0.9, z: this.player.z },
+      0xffaa3b,
+      1.45,
+      false
+    );
     this.spawnRingVfx(this.player.x, this.player.y + 0.15, this.player.z, 0.9, 9.0, 0.48, 0xffaa3b);
+    this.camFovPunch = 4.5;
 
     const dmg = this.getAbilityDamage(46);
     const postureDmg = 45 * this.getOathBonuses().postureDamageMult;
@@ -862,6 +972,14 @@ export class KoussoufGame {
       mesh.position.set(sx, sy, sz);
       this.renderer.scene.add(mesh);
 
+      const targetId = targets.length > 0 ? targets[i % targets.length] : null;
+      const targetPos = this.resolveTargetPosition(targetId) ?? {
+        x: sx + Math.sin(fanAngle) * 14,
+        y: this.player.y + 1.2,
+        z: sz + Math.cos(fanAngle) * 14,
+      };
+      this.vfx?.spawnEclipseSpear({ x: sx, y: sy, z: sz }, targetPos, this.getOathAccentHex());
+
       this.spears.push({
         mesh,
         x: sx,
@@ -872,7 +990,7 @@ export class KoussoufGame {
         vz: Math.cos(fanAngle) * 16,
         life: 2.4,
         damage: perSpearDamage,
-        targetId: targets.length > 0 ? targets[i % targets.length] : null,
+        targetId,
       });
     }
 
@@ -903,6 +1021,11 @@ export class KoussoufGame {
       { x: this.player.x, y: this.player.y + 1.6, z: this.player.z },
       2.6
     );
+    this.vfx?.spawnUltimateCataclysm(
+      { x: this.player.x, y: this.player.y + 0.1, z: this.player.z },
+      this.getOathAccentHex()
+    );
+    this.camFovPunch = 10.0;
     this.spawnRingVfx(this.player.x, this.player.y + 0.16, this.player.z, 1.5, 13.5, 0.85, 0xb974ff);
 
     // Freeze nearby enemies during eclipse buildup
@@ -1029,10 +1152,10 @@ export class KoussoufGame {
 
   private setupTitleShowcase(): void {
     if (!this.citadel || !this.tariq) return;
-    this.player.x = 0;
+    this.player.x = 0.25;
     this.player.z = 8.5;
-    this.player.y = this.citadel.getGroundHeight(0, 8.5);
-    this.player.yaw = Math.PI;
+    this.player.y = this.citadel.getGroundHeight(0.25, 8.5);
+    this.player.yaw = Math.PI + 0.52;
     this.player.anim = "idle";
     this.tariq.group.position.set(this.player.x, this.player.y, this.player.z);
     this.tariq.group.rotation.y = this.player.yaw;
@@ -1041,7 +1164,11 @@ export class KoussoufGame {
     this.audio.setTimeScale(1);
   }
 
-  private beginCampaignRun(fromSave: boolean, keepEclipsePlusGear = false): void {
+  private beginCampaignRun(
+    fromSave: boolean,
+    keepEclipsePlusGear = false,
+    playAwakeningCutscene = false
+  ): void {
     this.clearTransientCombatObjects();
     this.clearAllEnemiesAndBoss();
 
@@ -1097,7 +1224,15 @@ export class KoussoufGame {
 
     this.camYaw = Math.PI;
     this.camPitch = 0.24;
-    this.mode = "playing";
+    this.camFov = 52;
+    this.camFovPunch = 0;
+
+    if (playAwakeningCutscene) {
+      this.cutsceneTimer = 0;
+      this.mode = "cutscene";
+    } else {
+      this.mode = "playing";
+    }
     this.audio.setMusicState("exploration");
 
     const startAct = this.citadel?.getActAtZ(this.player.z) ?? 0;
@@ -1276,7 +1411,7 @@ export class KoussoufGame {
     scaleMult: number
   ): void {
     if (!this.renderer || !this.materials || !this.citadel) return;
-    const rig = createEnemyRig(type, this.materials);
+    const rig = createEnemyRig(type, this.materials, this.modelBank);
     const y = this.citadel.getGroundHeight(x, z);
     rig.group.position.set(x, y, z);
     this.renderer.scene.add(rig.group);
@@ -1326,7 +1461,7 @@ export class KoussoufGame {
   private spawnBossEntity(): void {
     if (!this.renderer || !this.materials || !this.citadel) return;
     const scaleMult = 1 + this.eclipsePlusTier * 0.35;
-    const rig = createBossRig(this.materials);
+    const rig = createBossRig(this.materials, this.modelBank);
     const bx = 0;
     const bz = -225;
     const by = this.citadel.getGroundHeight(bx, bz);
@@ -1393,6 +1528,23 @@ export class KoussoufGame {
     this.lastFrameMs = nowMs;
 
     if (this.orientationBlocked || !this.renderer) {
+      return;
+    }
+
+    if (this.mode === "intro_video") {
+      // Video overlay covers the viewport; avoid wasting GPU work while video streams on iPhone 13
+      return;
+    }
+
+    if (this.mode === "cutscene") {
+      this.elapsedTime += rawDt;
+      this.cutsceneTimer += rawDt;
+      this.updateCutsceneCamera(rawDt);
+      this.updateWorldVisuals(rawDt, 0.55);
+      this.renderer.renderFrame(rawDt);
+      if (this.cutsceneTimer >= this.cutsceneDuration) {
+        this.skipCutscene();
+      }
       return;
     }
 
@@ -1539,13 +1691,28 @@ export class KoussoufGame {
       }
     }
 
-    // Rih Blink motion
+    // Rih Blink motion with 3 staggered BDO shadow-flame afterimages
     if (p.blinkTimer > 0) {
       p.blinkTimer = Math.max(0, p.blinkTimer - dt);
       const blinkSpeed = 19.5 * oath.moveSpeedMult;
       p.vx = p.blinkDirX * blinkSpeed;
       p.vz = p.blinkDirZ * blinkSpeed;
       this.movePlayerAndConstrain(p.vx * dt, p.vz * dt);
+      if (p.blinkAfterimageCount === 1 && p.blinkTimer < 0.17) {
+        p.blinkAfterimageCount = 2;
+        this.vfx?.spawnBlinkAfterimage(
+          { x: p.x, y: p.y + 0.05, z: p.z },
+          p.yaw,
+          this.getOathAccentHex()
+        );
+      } else if (p.blinkAfterimageCount === 2 && p.blinkTimer < 0.08) {
+        p.blinkAfterimageCount = 3;
+        this.vfx?.spawnBlinkAfterimage(
+          { x: p.x, y: p.y + 0.05, z: p.z },
+          p.yaw,
+          this.getOathAccentHex()
+        );
+      }
       if (p.blinkTimer <= 0) {
         p.blinkPerfectEligible = false;
       }
@@ -1669,6 +1836,12 @@ export class KoussoufGame {
 
     this.softLockTowardNearestThreat(0.85);
     this.audio.playSfx(sfx[step]);
+    this.vfx?.spawnSlashWave(
+      { x: p.x, y: p.y + 1.15, z: p.z },
+      p.yaw,
+      step,
+      this.getOathAccentHex()
+    );
   }
 
   private performMeleeHitCheck(comboIdx: number): void {
@@ -1694,6 +1867,25 @@ export class KoussoufGame {
       if (dot < 0.15 && dist > 1.6) continue;
 
       this.damageEnemy(e, dmg, postureDmg, comboIdx === 2);
+      // BDO directional hit impact burst + crisp knockback
+      this.vfx?.spawnImpactBurst(
+        { x: e.x, y: e.y + 1.15, z: e.z },
+        this.getOathAccentHex(),
+        comboIdx === 2 ? 1.45 : 0.98,
+        false
+      );
+      if (this.citadel && !e.dead) {
+        const kb = comboIdx === 2 ? 1.35 : 0.55;
+        const kbPos = this.citadel.constrainPosition(
+          e.x + fwdX * kb,
+          e.z + fwdZ * kb,
+          e.radius,
+          Math.max(this.unlockedAct, e.act)
+        );
+        e.x = kbPos.x;
+        e.z = kbPos.z;
+        e.y = this.citadel.getGroundHeight(e.x, e.z);
+      }
       landed = true;
     }
 
@@ -1705,6 +1897,12 @@ export class KoussoufGame {
         const dot = dist > 0.01 ? (dx * fwdX + dz * fwdZ) / dist : 1;
         if (dot >= 0.05 || dist <= 2.4) {
           this.damageBoss(dmg, postureDmg);
+          this.vfx?.spawnImpactBurst(
+            { x: this.boss.x, y: this.boss.y + 1.8, z: this.boss.z },
+            this.getOathAccentHex(),
+            comboIdx === 2 ? 1.55 : 1.05,
+            false
+          );
           landed = true;
         }
       }
@@ -1758,6 +1956,9 @@ export class KoussoufGame {
       this.shakeStrength = 0.42;
       this.renderer?.triggerFlash(1.0, 0.78, 0.28, 0.5);
       this.particles?.emitBurst(targetPos, 2.4, 0xffd363);
+      this.vfx?.spawnImpactBurst(targetPos, 0xffe07a, 1.85, true);
+      this.vfx?.spawnSlashWave({ x: p.x, y: p.y + 1.2, z: p.z }, p.yaw, 2, 0xffd86b);
+      this.camFovPunch = -9.0;
       this.audio.playSfx("riposte");
       this.addUltimateCharge(18 * oath.ultimateChargeMult);
       this.showCombatCallout("EXECUTION RIPOSTE");
@@ -1772,6 +1973,8 @@ export class KoussoufGame {
 
     const origin = { x: p.x, y: p.y + 1.2, z: p.z };
     this.particles?.emitBurst(origin, 3.2, 0xf8c95a);
+    this.vfx?.spawnImpactBurst(origin, 0xffe07d, 2.2, true);
+    this.vfx?.spawnBossSlamRing({ x: p.x, y: p.y + 0.15, z: p.z }, 15.5, 0xffd268);
     this.spawnRingVfx(p.x, p.y + 0.2, p.z, 1.2, 16, 0.6, 0xffd56a);
     this.renderer?.triggerFlash(1.0, 0.85, 0.42, 0.62);
     this.hitStopTimer = 0.075;
@@ -1828,20 +2031,23 @@ export class KoussoufGame {
     if (!unblockable && p.deflectWindowTimer > 0) {
       p.deflectWindowTimer = 0;
       this.perfectDeflects += 1;
-      this.hitStopTimer = 0.065;
-      this.shakeStrength = 0.3;
+      this.hitStopTimer = 0.07;
+      this.shakeStrength = 0.34;
+      this.camFovPunch = -8.5;
 
       const oath = this.getOathBonuses();
       const postureBurst = 35 * oath.postureDamageMult;
       p.astral = Math.min(p.maxAstral, p.astral + 20 * oath.astralGainMult);
       this.addUltimateCharge(16 * oath.ultimateChargeMult);
 
-      this.renderer?.triggerFlash(1.0, 0.85, 0.38, 0.44);
-      this.particles?.emitBurst(
-        { x: (p.x + attackerPos.x) * 0.5, y: p.y + 1.25, z: (p.z + attackerPos.z) * 0.5 },
-        1.9,
-        0xffdc70
-      );
+      const sparkPoint = {
+        x: (p.x + attackerPos.x) * 0.5,
+        y: p.y + 1.25,
+        z: (p.z + attackerPos.z) * 0.5,
+      };
+      this.renderer?.triggerFlash(1.0, 0.85, 0.38, 0.46);
+      this.particles?.emitBurst(sparkPoint, 2.1, 0xffdc70);
+      this.vfx?.spawnImpactBurst(sparkPoint, 0xffe588, 1.65, true);
       this.audio.playSfx("deflect");
       this.playThrottledBark("tariq_deflect");
       this.showCombatCallout("PERFECT DEFLECT");
@@ -2214,6 +2420,8 @@ export class KoussoufGame {
         const tierMult = 1 + this.eclipsePlusTier * 0.35;
         if (b.state === "decree") {
           this.spawnRingVfx(b.x, b.y + 0.2, b.z, 1.4, 11.5, 0.55, 0xc36cff);
+          this.vfx?.spawnBossSlamRing({ x: b.x, y: b.y + 0.15, z: b.z }, 11.5, 0xc36cff);
+          this.vfx?.spawnImpactBurst({ x: b.x, y: b.y + 1.6, z: b.z }, 0xc36cff, 1.8, false);
           this.particles?.emitBurst({ x: b.x, y: b.y + 1.8, z: b.z }, 2.4, 0xb86bff);
           this.shakeStrength = 0.42;
           if (dist <= b.telegraphRadius) {
@@ -2221,6 +2429,7 @@ export class KoussoufGame {
           }
         } else if (b.state === "slam") {
           this.spawnRingVfx(b.x, b.y + 0.2, b.z, 0.8, 7.2, 0.44, 0xf6a944);
+          this.vfx?.spawnBossSlamRing({ x: b.x, y: b.y + 0.15, z: b.z }, 7.5, 0xff9b38);
           this.particles?.emitBurst({ x: b.x, y: b.y + 0.5, z: b.z }, 1.9, 0xf6b348);
           this.shakeStrength = 0.34;
           if (dist <= b.telegraphRadius) {
@@ -2228,6 +2437,9 @@ export class KoussoufGame {
           }
         } else {
           // Cleave or Thrust
+          if (b.state === "cleave") {
+            this.vfx?.spawnSlashWave({ x: b.x, y: b.y + 1.8, z: b.z }, b.yaw, 2, 0xff6230);
+          }
           if (dist <= b.telegraphRadius) {
             this.handleIncomingAttack(Math.round(26 * tierMult), "boss", { x: b.x, y: b.y, z: b.z });
           }
@@ -2325,6 +2537,7 @@ export class KoussoufGame {
       this.audio.playSfx("boss_roar");
       this.playVo("sultan_phase2", true);
       this.renderer?.triggerFlash(0.7, 0.35, 1.0, 0.45);
+      this.vfx?.spawnBossSlamRing({ x: b.x, y: b.y + 0.2, z: b.z }, 14.0, 0xb86bff);
       this.showCombatCallout("PHASE II · ECLIPSE DECREE");
       this.shakeStrength = 0.48;
     } else if (!b.phase3Triggered && hpRatio <= 0.3 && b.hp > 0) {
@@ -2338,6 +2551,7 @@ export class KoussoufGame {
       this.audio.playSfx("boss_roar");
       this.playVo("sultan_phase3", true);
       this.renderer?.triggerFlash(1.0, 0.45, 0.25, 0.5);
+      this.vfx?.spawnBossSlamRing({ x: b.x, y: b.y + 0.2, z: b.z }, 15.5, 0xff4526);
       this.showCombatCallout("PHASE III · SHATTERED CROWN");
       this.shakeStrength = 0.55;
     }
@@ -2434,6 +2648,7 @@ export class KoussoufGame {
         if (Math.hypot(e.x - s.x, e.z - s.z) < e.radius + 0.85) {
           this.damageEnemy(e, s.damage, 12, false);
           this.particles?.emitBurst({ x: s.x, y: s.y, z: s.z }, 1.1, 0xc97eff);
+          this.vfx?.spawnImpactBurst({ x: s.x, y: s.y, z: s.z }, 0xc97eff, 0.95, false);
           hit = true;
           break;
         }
@@ -2443,6 +2658,7 @@ export class KoussoufGame {
         if (Math.hypot(this.boss.x - s.x, this.boss.z - s.z) < 2.2) {
           this.damageBoss(s.damage, 10);
           this.particles?.emitBurst({ x: s.x, y: s.y, z: s.z }, 1.2, 0xc97eff);
+          this.vfx?.spawnImpactBurst({ x: s.x, y: s.y, z: s.z }, 0xc97eff, 1.1, false);
           hit = true;
         }
       }
@@ -2818,12 +3034,61 @@ export class KoussoufGame {
 
   private updateTitleCamera(dt: number): void {
     if (!this.renderer) return;
-    const orbit = Math.sin(this.elapsedTime * 0.24) * 0.38;
-    const camX = 2.4 + Math.sin(orbit) * 4.4;
-    const camY = 2.55 + Math.sin(this.elapsedTime * 0.32) * 0.22;
-    const camZ = 14.2 + Math.cos(orbit) * 1.4;
+    // Frame sculpted Concept C Tariq heroically on the right-center while the Title lockup sits left
+    // and the moonlit Moroccan horseshoe arches + Black Sun tower behind!
+    const orbit = Math.sin(this.elapsedTime * 0.24) * 0.32;
+    const camX = -1.6 + Math.sin(orbit) * 2.2;
+    const camY = 1.95 + Math.sin(this.elapsedTime * 0.32) * 0.14;
+    const camZ = 12.6 + Math.cos(orbit) * 0.85;
     this.camPos.set(camX, camY, camZ);
-    this.camTarget.set(-0.9, 2.2, -16);
+    this.camTarget.set(-0.95, 1.65, -8.5);
+    this.renderer.camera.position.copy(this.camPos);
+    this.renderer.camera.lookAt(this.camTarget);
+    void dt;
+  }
+
+  private updateCutsceneCamera(dt: number): void {
+    if (!this.renderer) return;
+    const p = this.player;
+    const t = clamp(this.cutsceneTimer / this.cutsceneDuration, 0, 1);
+    // Smooth S-curve sweep: begins high facing the Black Sun through the giant Bab L-Mleh arches,
+    // swoops down through the causeway, and settles cleanly behind Concept C Tariq's right shoulder!
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+    const startX = -3.8;
+    const startY = 11.2;
+    const startZ = -10.5;
+    const endX = p.x + 1.05;
+    const endY = p.y + 3.45;
+    const endZ = p.z + 7.0;
+
+    const midArcX = Math.sin(ease * Math.PI) * 3.2;
+    this.camPos.set(
+      lerp(startX, endX, ease) + midArcX,
+      lerp(startY, endY, ease),
+      lerp(startZ, endZ, ease)
+    );
+
+    const lookStartY = 14.5;
+    const lookStartZ = -75.0;
+    const lookEndX = p.x + 0.45;
+    const lookEndY = p.y + 1.65;
+    const lookEndZ = p.z - 3.8;
+
+    this.camTarget.set(
+      lerp(0, lookEndX, ease),
+      lerp(lookStartY, lookEndY, ease),
+      lerp(lookStartZ, lookEndZ, ease)
+    );
+
+    // Subtle heroic blade flourish midway through the awakening sweep
+    if (t > 0.62 && t < 0.72 && this.player.anim !== "slash1") {
+      this.vfx?.spawnSlashWave({ x: p.x, y: p.y + 1.15, z: p.z }, p.yaw, 0, this.getOathAccentHex());
+      this.player.anim = "slash1";
+    } else if (t >= 0.78) {
+      this.player.anim = "idle";
+    }
+
     this.renderer.camera.position.copy(this.camPos);
     this.renderer.camera.lookAt(this.camTarget);
     void dt;
@@ -2887,6 +3152,16 @@ export class KoussoufGame {
     this.camPos.lerp(this.desiredCamPos, 1 - Math.exp(-dt * 9.5));
     this.camTarget.lerp(this.desiredCamTarget, 1 - Math.exp(-dt * 12));
 
+    // Smooth dynamic FOV punch (Perfect Deflect zoom-in, Blink/Ultimate surge)
+    this.camFovPunch = damp(this.camFovPunch, 0, 7.5, dt);
+    const targetFov = clamp((wideMode ? 55 : 52) + this.camFovPunch, 42, 64);
+    const nextFov = damp(this.camFov, targetFov, 11, dt);
+    if (Math.abs(nextFov - this.camFov) > 0.04) {
+      this.camFov = nextFov;
+      this.renderer.camera.fov = this.camFov;
+      this.renderer.camera.updateProjectionMatrix();
+    }
+
     // Apply micro screen-shake
     const sx = (Math.random() - 0.5) * this.shakeStrength;
     const sy = (Math.random() - 0.5) * this.shakeStrength;
@@ -2928,6 +3203,7 @@ export class KoussoufGame {
     }
 
     this.particles?.update(dt, this.elapsedTime, { x: p.x, y: p.y, z: p.z }, stormIntensity);
+    this.vfx?.update(dt, this.elapsedTime);
   }
 
   // ============================================================================
@@ -3162,6 +3438,10 @@ export class KoussoufGame {
 
     this.onHudUpdate({
       mode: this.mode,
+      loadingProgress: this.loadingProgress,
+      loadingLabel: this.loadingLabel,
+      introVideoUrl: KOUSSOUF_ASSETS.video.introCinematic,
+      introSubtitles: INTRO_CINEMATIC_SUBTITLES,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
       astral: this.player.astral,
@@ -3269,6 +3549,8 @@ export class KoussoufGame {
     }
     this.citadel?.dispose();
     this.citadel = null;
+    this.vfx?.dispose();
+    this.vfx = null;
     this.particles?.dispose();
     this.particles = null;
     this.materials?.dispose();

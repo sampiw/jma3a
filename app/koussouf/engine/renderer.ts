@@ -48,7 +48,7 @@ const PRESET_CONFIGS: Record<QualityPreset, PresetConfig> = {
     minDpr: 1.0,
     maxDpr: 1.25,
     initialDpr: 1.1,
-    bloomStrength: 0.24,
+    bloomStrength: 0.3,
     bloomScale: 0.4,
     usePostProcessing: true,
   },
@@ -56,7 +56,7 @@ const PRESET_CONFIGS: Record<QualityPreset, PresetConfig> = {
     minDpr: 1.0,
     maxDpr: 1.65,
     initialDpr: 1.45,
-    bloomStrength: 0.36,
+    bloomStrength: 0.46,
     bloomScale: 0.5,
     usePostProcessing: true,
   },
@@ -64,7 +64,7 @@ const PRESET_CONFIGS: Record<QualityPreset, PresetConfig> = {
     minDpr: 1.25,
     maxDpr: 2.0,
     initialDpr: 1.8,
-    bloomStrength: 0.44,
+    bloomStrength: 0.56,
     bloomScale: 0.5,
     usePostProcessing: true,
   },
@@ -86,7 +86,7 @@ export class KoussoufRenderer {
   private disposed = false;
 
   // Post-processing dynamic uniforms
-  private readonly uBloomStrength = uniform(0.36);
+  private readonly uBloomStrength = uniform(0.46);
   private readonly uFlashColor = uniform(new Vector3(1.0, 0.82, 0.35));
   private readonly uFlashIntensity = uniform(0.0);
   private readonly uTimeSlow = uniform(0.0);
@@ -107,8 +107,8 @@ export class KoussoufRenderer {
 
   constructor() {
     this.scene = new Scene();
-    this.scene.background = new Color(0x03040a);
-    this.scene.fog = new FogExp2(0x050610, 0.0062);
+    this.scene.background = new Color(0x0e1428);
+    this.scene.fog = new FogExp2(0x111830, 0.0034);
 
     this.camera = new PerspectiveCamera(52, 16 / 9, 0.2, 320);
     this.camera.position.set(0, 3.2, 10);
@@ -171,7 +171,7 @@ export class KoussoufRenderer {
     this.backend = isWebGPU ? 'webgpu' : 'webgl2';
 
     this.renderer.toneMapping = AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.32;
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.shadowMap.enabled = false;
 
@@ -217,20 +217,20 @@ export class KoussoufRenderer {
       const disposableGeos: Array<{ dispose(): void }> = [];
       const disposableMats: Array<{ dispose(): void }> = [];
 
-      // Deep midnight obsidian-indigo atmospheric shell
+      // Luminous moonlit night-indigo atmospheric shell for BDO metallic & basalt sheen
       const skyGeo = new SphereGeometry(30, 24, 16);
       const skyMat = new MeshBasicMaterial({
-        color: new Color(0x050714),
+        color: new Color(0x142044),
         side: BackSide,
       });
       envScene.add(new Mesh(skyGeo, skyMat));
       disposableGeos.push(skyGeo);
       disposableMats.push(skyMat);
 
-      // Tight razor-sharp Black Sun corona ring along -Z (focused HDR specular for brass & wet obsidian)
-      const coronaGeo = new TorusGeometry(5.2, 0.55, 16, 48);
+      // Blazing Black Sun corona ring along -Z (crisp molten-gold reflections on armor & brass)
+      const coronaGeo = new TorusGeometry(5.6, 0.72, 16, 48);
       const coronaMat = new MeshBasicMaterial({
-        color: new Color(3.4, 1.9, 0.55),
+        color: new Color(4.6, 2.75, 0.88),
       });
       const corona = new Mesh(coronaGeo, coronaMat);
       corona.position.set(0, 7.2, -20);
@@ -242,7 +242,7 @@ export class KoussoufRenderer {
       // Pitch-black solar occlusion disc inside corona
       const coreGeo = new SphereGeometry(4.6, 20, 16);
       const coreMat = new MeshBasicMaterial({
-        color: new Color(0x010104),
+        color: new Color(0x020206),
       });
       const core = new Mesh(coreGeo, coreMat);
       core.position.set(0, 7.2, -19.5);
@@ -250,10 +250,10 @@ export class KoussoufRenderer {
       disposableGeos.push(coreGeo);
       disposableMats.push(coreMat);
 
-      // Subtle cool zenith indigo rim strip for obsidian top edge contrast
-      const zenithGeo = new BoxGeometry(24, 0.8, 24);
+      // Rich cool moonlit indigo zenith bounce so sculpted armor & masonry read vividly
+      const zenithGeo = new BoxGeometry(28, 0.8, 28);
       const zenithMat = new MeshBasicMaterial({
-        color: new Color(0.22, 0.32, 0.65),
+        color: new Color(0.68, 0.92, 1.85),
       });
       const zenith = new Mesh(zenithGeo, zenithMat);
       zenith.position.set(0, 18, 0);
@@ -261,23 +261,34 @@ export class KoussoufRenderer {
       disposableGeos.push(zenithGeo);
       disposableMats.push(zenithMat);
 
-      // Focused warm brazier bounce strips left and right
-      const sideGeo = new BoxGeometry(1.2, 3.2, 22);
+      // Warm golden amber horizon & brazier reflection strips left and right
+      const sideGeo = new BoxGeometry(1.6, 4.2, 24);
       const sideMat = new MeshBasicMaterial({
-        color: new Color(1.1, 0.52, 0.16),
+        color: new Color(2.35, 1.28, 0.42),
       });
       const leftStrip = new Mesh(sideGeo, sideMat);
-      leftStrip.position.set(-16, 1.2, -4);
+      leftStrip.position.set(-16, 1.5, -4);
       const rightStrip = new Mesh(sideGeo, sideMat);
-      rightStrip.position.set(16, 1.2, -4);
+      rightStrip.position.set(16, 1.5, -4);
       envScene.add(leftStrip, rightStrip);
       disposableGeos.push(sideGeo);
       disposableMats.push(sideMat);
 
-      // Subtle violet abyssal horizon bounce from below
-      const nadirGeo = new BoxGeometry(22, 0.8, 22);
+      // Soft warm-indigo rear fill panel behind camera so Tariq's armor & back details shine
+      const rearGeo = new BoxGeometry(18, 8, 1);
+      const rearMat = new MeshBasicMaterial({
+        color: new Color(0.52, 0.68, 1.25),
+      });
+      const rearFill = new Mesh(rearGeo, rearMat);
+      rearFill.position.set(0, 5, 18);
+      envScene.add(rearFill);
+      disposableGeos.push(rearGeo);
+      disposableMats.push(rearMat);
+
+      // Warm indigo-bronze floor bounce from below
+      const nadirGeo = new BoxGeometry(24, 0.8, 24);
       const nadirMat = new MeshBasicMaterial({
-        color: new Color(0.1, 0.07, 0.22),
+        color: new Color(0.26, 0.2, 0.44),
       });
       const nadir = new Mesh(nadirGeo, nadirMat);
       nadir.position.set(0, -14, 0);
@@ -288,7 +299,7 @@ export class KoussoufRenderer {
       const pmrem = new PMREMGenerator(this.renderer);
       this.envRenderTarget = pmrem.fromScene(envScene, 0.035);
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = 0.72;
+      this.scene.environmentIntensity = 1.55;
 
       pmrem.dispose();
       for (const g of disposableGeos) g.dispose();
@@ -305,18 +316,18 @@ export class KoussoufRenderer {
       const scenePass = pass(this.scene, this.camera);
       const scenePassColor = scenePass.getTextureNode('output');
 
-      // Half-resolution selective HDR bloom tuned strictly above 1.02 so only embers, braziers & corona glow
-      const bloomPass = bloom(scenePassColor, this.uBloomStrength, 0.44, 1.02);
+      // Half-resolution selective HDR bloom blazing on molten blades, BDO VFX, embers & corona
+      const bloomPass = bloom(scenePassColor, this.uBloomStrength, 0.46, 0.94);
       bloomPass.setResolutionScale(0.5);
       this.bloomNode = bloomPass;
 
       const hdrColor = scenePassColor.rgb.add(bloomPass.rgb);
 
-      // Dark-fantasy widescreen radial vignette framing the citadel silhouette
+      // Subtle cinematic vignette keeping daylight OLED readability high
       const centered = screenUV.sub(vec2(0.5, 0.5)).mul(vec2(1.12, 1.0));
       const radialDist = length(centered);
-      const vignette = smoothstep(0.94, 0.3, radialDist);
-      const vignetted = hdrColor.mul(mix(float(0.6), float(1.0), vignette));
+      const vignette = smoothstep(0.96, 0.34, radialDist);
+      const vignetted = hdrColor.mul(mix(float(0.74), float(1.0), vignette));
 
       // Eclipse Time-Slow cool indigo-violet desaturation + subtle edge aura
       const luma = luminance(vignetted);

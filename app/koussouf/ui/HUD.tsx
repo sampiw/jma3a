@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Compass,
   Crown,
+  Film,
   Flame,
   FlaskConical,
   Pause,
@@ -30,12 +31,21 @@ export type HudOathId = "rih" | "nhas" | "koussouf";
 export type GameScreenMode =
   | "booting"
   | "title"
+  | "intro_video"
+  | "cutscene"
   | "playing"
   | "shrine"
   | "oath"
   | "paused"
   | "defeat"
   | "victory";
+
+export interface HudIntroSubtitleCue {
+  start: number;
+  end: number;
+  speaker: string;
+  text: string;
+}
 
 export interface HudPerfSnapshot {
   fps: number;
@@ -99,6 +109,10 @@ export interface HudUpgradeState {
 
 export interface HudSnapshot {
   mode: GameScreenMode;
+  loadingProgress: number;
+  loadingLabel: string;
+  introVideoUrl: string;
+  introSubtitles: readonly HudIntroSubtitleCue[];
   hp: number;
   maxHp: number;
   astral: number;
@@ -143,6 +157,9 @@ export interface HudSnapshot {
 export interface HudActions {
   onStartNew: () => void;
   onContinue: () => void;
+  onWatchStory: () => void;
+  onFinishIntroVideo: () => void;
+  onSkipCutscene: () => void;
   onStartBossRush: () => void;
   onStartEclipsePlus: () => void;
   onRespawnAtShrine: () => void;
@@ -209,6 +226,36 @@ export const HUD: React.FC<HUDProps> = ({ hud, actions, isPortrait }) => {
   const joyOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const camPointerId = useRef<number | null>(null);
   const camLast = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoTime, setVideoTime] = useState(0);
+
+  // Sync pre-game cinematic video playback & subtitles (with muted retry for strict autoplay browsers)
+  useEffect(() => {
+    if (hud.mode !== "intro_video") {
+      setVideoTime(0);
+      return;
+    }
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.currentTime = 0;
+    vid.muted = hud.muted;
+    const playPromise = vid.play();
+    if (playPromise) {
+      playPromise.catch(() => {
+        if (videoRef.current) {
+          videoRef.current.muted = true;
+          void videoRef.current.play().catch(() => {
+            // Keep overlay alive with SKIP button even if headless browser blocks video
+          });
+        }
+      });
+    }
+  }, [hud.mode, hud.muted]);
+
+  const activeVideoCue =
+    hud.mode === "intro_video"
+      ? hud.introSubtitles.find((c) => videoTime >= c.start && videoTime <= c.end) ?? null
+      : null;
 
   const handleJoyDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -316,13 +363,28 @@ export const HUD: React.FC<HUDProps> = ({ hud, actions, isPortrait }) => {
     );
   }
 
-  // 2. Booting WebGPU overlay
+  // 2. Booting WebGPU & Sculpted GLB Loader Overlay
   if (hud.mode === "booting") {
+    const pct = Math.max(4, Math.min(100, Math.round(hud.loadingProgress)));
     return (
       <div className={styles.bootOverlay}>
-        <div className={styles.eclipseSpinner} />
-        <div className={styles.bootText}>
-          {hud.errorMessage ? hud.errorMessage : "Igniting WebGPU Citadel..."}
+        <div className={styles.bootBackdrop} />
+        <div className={styles.bootInner}>
+          <div className={styles.eclipseSpinner} />
+          <div dir="rtl" className={styles.portraitTitleAr}>
+            كُسوف
+          </div>
+          <div className={styles.bootText}>
+            {hud.errorMessage ? hud.errorMessage : hud.loadingLabel}
+          </div>
+          {!hud.errorMessage && (
+            <>
+              <div className={styles.bootProgressTrack}>
+                <div className={styles.bootProgressFill} style={{ width: `${pct}%` }} />
+              </div>
+              <div className={styles.bootSubText}>{pct}% · WebGPU Citadel</div>
+            </>
+          )}
         </div>
       </div>
     );
@@ -425,11 +487,20 @@ export const HUD: React.FC<HUDProps> = ({ hud, actions, isPortrait }) => {
                   Boss Rush
                 </button>
               )}
+
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                onClick={actions.onWatchStory}
+              >
+                <Film size={14} />
+                Watch Story
+              </button>
             </div>
           </div>
 
           <div className={styles.titleFooter}>
-            <span>Moroccan Darija VO · English Subtitles · Solo 4-Act Campaign</span>
+            <span>Cinematic English VO · Sculpted WebGPU Citadel · Solo 4-Act Campaign</span>
             <span>
               {hud.perf.fps > 0 ? `${hud.perf.fps} FPS · ${hud.perf.frameMs.toFixed(1)}ms` : "60 FPS Target"}
             </span>
@@ -438,9 +509,70 @@ export const HUD: React.FC<HUDProps> = ({ hud, actions, isPortrait }) => {
       )}
 
       {/* ================================================================
+          PRE-GAME CINEMATIC STORY VIDEO OVERLAY
+         ================================================================ */}
+      {hud.mode === "intro_video" && (
+        <div className={styles.videoOverlay}>
+          <video
+            ref={videoRef}
+            className={styles.introVideoEl}
+            src={hud.introVideoUrl}
+            playsInline
+            autoPlay
+            preload="auto"
+            poster={KOUSSOUF_ASSETS.art.titleKeyart}
+            onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime)}
+            onEnded={actions.onFinishIntroVideo}
+            onError={() => {
+              // If video file is unavailable or codec unsupported, let user continue seamlessly
+            }}
+          />
+          <div className={styles.cinemaLetterboxTop} />
+          <div className={styles.cinemaLetterboxBottom} />
+          <div className={styles.cutsceneTitleTag}>PROLOGUE · THE ECLIPSE PACT</div>
+          <button
+            type="button"
+            className={styles.skipCinemaBtn}
+            onClick={actions.onFinishIntroVideo}
+          >
+            SKIP ▸
+          </button>
+          {activeVideoCue && (
+            <div className={styles.subtitleBar} aria-live="polite">
+              <div className={styles.subtitleSpeaker}>{activeVideoCue.speaker}</div>
+              <div className={styles.subtitleEn}>{activeVideoCue.text}</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================
+          REAL-TIME 3D ACT I AWAKENING CUTSCENE LETTERBOX
+         ================================================================ */}
+      {hud.mode === "cutscene" && (
+        <>
+          <div
+            className={styles.cutsceneTapCatcher}
+            onClick={actions.onSkipCutscene}
+            aria-label="Skip Act I Awakening cutscene"
+          />
+          <div className={styles.cinemaLetterboxTop} />
+          <div className={styles.cinemaLetterboxBottom} />
+          <div className={styles.cutsceneTitleTag}>ACT I · BAB L-MLEH · AWAKENING</div>
+          <button
+            type="button"
+            className={styles.skipCinemaBtn}
+            onClick={actions.onSkipCutscene}
+          >
+            SKIP ▸
+          </button>
+        </>
+      )}
+
+      {/* ================================================================
           ACTIVE GAMEPLAY HUD
          ================================================================ */}
-      {hud.mode !== "title" && (
+      {hud.mode !== "title" && hud.mode !== "intro_video" && hud.mode !== "cutscene" && (
         <>
           {/* Top-Left Vitals & Resources */}
           <div className={styles.topLeftVitals}>

@@ -61,15 +61,15 @@ interface CpuParticle {
 
 function paletteForKind(kind: number): [number, number, number] {
   if (kind === 1) {
-    // Warm molten golden ember
-    return [2.4, 1.15, 0.22];
+    // Blazing molten golden ember
+    return [2.8, 1.35, 0.26];
   }
   if (kind === 2) {
-    // Astral eclipse violet-indigo spark
-    return [0.85, 0.42, 2.1];
+    // Luminous astral eclipse violet-indigo spark
+    return [1.05, 0.52, 2.45];
   }
   // Delicate warm volcanic desert ash speck
-  return [0.42, 0.34, 0.3];
+  return [0.52, 0.44, 0.38];
 }
 
 export class KoussoufParticles {

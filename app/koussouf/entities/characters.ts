@@ -1,5 +1,7 @@
 import {
   AdditiveBlending,
+  AnimationAction,
+  AnimationMixer,
   BoxGeometry,
   BufferGeometry,
   CircleGeometry,
@@ -9,9 +11,14 @@ import {
   ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
-  IcosahedronGeometry,
+  LoopOnce,
+  LoopRepeat,
+  Material,
   Mesh,
   MeshBasicNodeMaterial,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  Object3D,
   OctahedronGeometry,
   PlaneGeometry,
   PointLight,
@@ -20,6 +27,11 @@ import {
   TorusGeometry,
 } from 'three/webgpu';
 import type { KoussoufMaterialLibrary } from '../engine/materials';
+import {
+  cloneAnimatedModel,
+  type KoussoufModelBank,
+  type LoadedModelAsset,
+} from './modelLoader';
 
 export type TariqAnimState =
   | 'idle'
@@ -139,9 +151,187 @@ function damp(current: number, target: number, speed: number, dt: number): numbe
   return lerp(current, target, 1 - Math.exp(-Math.min(dt, 0.1) * speed));
 }
 
-/**
- * 8-point Moroccan Rub el Hizb star geometry (2 overlapping squares extruded thinly).
- */
+// =============================================================================
+// SKELETAL GLB CONTROLLER (Smooth 0.10-0.14s Crossfades + Emissive Hit-Flash)
+// =============================================================================
+interface TrackedPbrMaterial {
+  mat: MeshStandardMaterial | MeshPhysicalMaterial;
+  baseEmissive: Color;
+  baseIntensity: number;
+  isGlowAccent: boolean;
+}
+
+interface SkeletalController {
+  root: Object3D;
+  mixer: AnimationMixer;
+  clips: Record<string, AnimationAction>;
+  materials: TrackedPbrMaterial[];
+  play: (
+    clipName: string,
+    opts?: {
+      loop?: boolean;
+      fade?: number;
+      timeScale?: number;
+      forceRestart?: boolean;
+    }
+  ) => void;
+  applyEmissiveEffects: (
+    hitFlash: number,
+    accentBoost?: number,
+    accentTint?: Color | null
+  ) => void;
+  update: (dt: number) => void;
+  dispose: () => void;
+}
+
+const FLASH_COLOR = new Color(0xfff1cc);
+
+function createSkeletalController(
+  asset: LoadedModelAsset,
+  uniformScale: number
+): SkeletalController {
+  const { root, mixer, clips } = cloneAnimatedModel(asset);
+  root.scale.setScalar(uniformScale);
+  root.position.set(0, 0, 0);
+
+  const trackedMats: TrackedPbrMaterial[] = [];
+  const allClonedMats: Material[] = [];
+  const seenMats = new Set<Material>();
+
+  root.traverse((obj) => {
+    const mesh = obj as Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of list) {
+      if (seenMats.has(m)) continue;
+      seenMats.add(m);
+      allClonedMats.push(m);
+      const std = m as MeshStandardMaterial | MeshPhysicalMaterial;
+      if ('emissive' in std && std.emissive instanceof Color) {
+        const baseIntensity =
+          typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 1;
+        const isGlowAccent =
+          /magma|emiss|blade|saber|fire|glow|eye|core|furnace|glaive|rune|crown|sigil/i.test(
+            m.name || ''
+          ) || baseIntensity > 1.05;
+        trackedMats.push({
+          mat: std,
+          baseEmissive: std.emissive.clone(),
+          baseIntensity,
+          isGlowAccent,
+        });
+      }
+    }
+  });
+
+  const clipList = Object.values(clips);
+  const resolveAction = (name: string): AnimationAction | null =>
+    clips[name] ?? clips[name.toLowerCase()] ?? clips['Idle'] ?? clips['idle'] ?? clipList[0] ?? null;
+
+  let currentAction: AnimationAction | null = null;
+  let currentKey = '';
+
+  const play: SkeletalController['play'] = (clipName, opts) => {
+    const loop = opts?.loop ?? true;
+    const fade = opts?.fade ?? 0.12;
+    const timeScale = opts?.timeScale ?? 1.0;
+    const forceRestart = opts?.forceRestart ?? false;
+
+    const next = resolveAction(clipName);
+    if (!next) return;
+
+    const key = clipName.toLowerCase();
+    if (currentAction === next && currentKey === key && !forceRestart) {
+      next.setEffectiveTimeScale(timeScale);
+      return;
+    }
+
+    next.enabled = true;
+    next.setLoop(loop ? LoopRepeat : LoopOnce, loop ? Infinity : 1);
+    next.clampWhenFinished = !loop;
+    next.setEffectiveTimeScale(timeScale);
+    next.setEffectiveWeight(1);
+    next.reset();
+    next.play();
+
+    if (currentAction && currentAction !== next) {
+      currentAction.crossFadeTo(next, fade, false);
+    }
+
+    currentAction = next;
+    currentKey = key;
+  };
+
+  // Start cleanly in Idle pose so frame 0 is never stuck in bind T-pose
+  play('Idle', { loop: true, fade: 0.01 });
+
+  let lastFlashApplied = 0;
+  let lastBoostApplied = 0;
+
+  const applyEmissiveEffects: SkeletalController['applyEmissiveEffects'] = (
+    hitFlash,
+    accentBoost = 0,
+    accentTint = null
+  ) => {
+    const hf = clamp(hitFlash, 0, 1);
+    const boost = Math.max(0, accentBoost);
+    if (
+      hf <= 0.005 &&
+      lastFlashApplied <= 0.005 &&
+      Math.abs(boost - lastBoostApplied) < 0.01 &&
+      !accentTint
+    ) {
+      return;
+    }
+    lastFlashApplied = hf;
+    lastBoostApplied = boost;
+
+    for (let i = 0; i < trackedMats.length; i++) {
+      const entry = trackedMats[i];
+      entry.mat.emissive.copy(entry.baseEmissive);
+      let intensity = entry.baseIntensity;
+
+      if (entry.isGlowAccent && boost > 0) {
+        intensity = entry.baseIntensity * (1 + boost);
+        if (accentTint) {
+          entry.mat.emissive.lerp(accentTint, 0.35);
+        }
+      }
+      if (hf > 0.005) {
+        entry.mat.emissive.lerp(FLASH_COLOR, hf * 0.85);
+        intensity = Math.max(intensity, 1.0) + hf * 2.2;
+      }
+      entry.mat.emissiveIntensity = intensity;
+    }
+  };
+
+  const update = (dt: number): void => {
+    mixer.update(Math.min(dt, 0.08));
+  };
+
+  const dispose = (): void => {
+    mixer.stopAllAction();
+    mixer.uncacheRoot(root);
+    for (const m of allClonedMats) {
+      m.dispose();
+    }
+  };
+
+  return {
+    root,
+    mixer,
+    clips,
+    materials: trackedMats,
+    play,
+    applyEmissiveEffects,
+    update,
+    dispose,
+  };
+}
+
+// =============================================================================
+// SHARED PROCEDURAL GEOMETRIES (VFX Ribbons, Telegraphs, Glints & Fallbacks)
+// =============================================================================
 function createMoroccanStarGeo(outerR: number, innerR: number, depth: number): ExtrudeGeometry {
   const shape = new Shape();
   const points = 16;
@@ -164,9 +354,6 @@ function createMoroccanStarGeo(outerR: number, innerR: number, depth: number): E
   return geo;
 }
 
-/**
- * Gently curved Eclipse Fang odachi blade rising along +Y with sharp tip.
- */
 function createCurvedOdachiGeo(length: number, width: number): ExtrudeGeometry {
   const s = new Shape();
   s.moveTo(-width * 0.45, 0);
@@ -186,9 +373,6 @@ function createCurvedOdachiGeo(length: number, width: number): ExtrudeGeometry {
   return geo;
 }
 
-/**
- * Colossal solar crescent blade for Sultan Al-Ghamam's Eclipse Glaive.
- */
 function createCrescentGlaiveGeo(scale: number): ExtrudeGeometry {
   const s = new Shape();
   s.moveTo(0, -0.35 * scale);
@@ -208,16 +392,12 @@ function createCrescentGlaiveGeo(scale: number): ExtrudeGeometry {
   return geo;
 }
 
-/**
- * Sculpted sweeping cloak plane with UVs preserved (v=1 at collar, v=0 at ash-dissolve hem).
- */
 function createMantleGeo(width: number, height: number): PlaneGeometry {
   const geo = new PlaneGeometry(width, height, 8, 14);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
-    // vNorm: 0 at top collar, 1 at bottom tattered hem
     const vNorm = clamp(0.5 - y / height, 0, 1);
     const flare = 0.56 + vNorm * 0.72;
     const archCurve = Math.cos((x / (width * 0.5)) * Math.PI * 0.5);
@@ -228,16 +408,12 @@ function createMantleGeo(width: number, height: number): PlaneGeometry {
   return geo;
 }
 
-/**
- * Sweeping sovereign shadow wing plane for Sultan Al-Ghamam (`side: -1 | 1`).
- */
 function createBossWingGeo(side: -1 | 1): PlaneGeometry {
   const geo = new PlaneGeometry(2.35, 1.55, 10, 6);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const px = pos.getX(i);
     const py = pos.getY(i);
-    // u: 0 at shoulder root, 1 at outer wingtip
     const u = clamp((px + 1.175) / 2.35, 0, 1);
     const v = clamp((py + 0.775) / 1.55, 0, 1);
     const spanX = side * u * 2.55;
@@ -250,9 +426,8 @@ function createBossWingGeo(side: -1 | 1): PlaneGeometry {
 }
 
 /**
- * 3D sweeping crescent slash ribbon arc around the character's forward +Z plane,
- * with polar UVs (u: 0..1 along the arc sweep, v: 0 inner -> 1 outer leading blade edge)
- * tailored for TSL `slashRibbon`.
+ * 3D sweeping crescent slash ribbon arc around local +Z with polar UVs
+ * (u: 0..1 along sweep, v: 0 inner -> 1 outer leading edge) for TSL `slashRibbon`.
  */
 function createSlashRibbonGeo(innerR: number, outerR: number): BufferGeometry {
   const segs = 28;
@@ -266,11 +441,9 @@ function createSlashRibbonGeo(innerR: number, outerR: number): BufferGeometry {
 
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
-    // Angle = 0 points straight along +Z; sweeps left-to-right across the forward strike zone
     const a = startAngle + t * sweepAngle;
     const sinA = Math.sin(a);
     const cosA = Math.cos(a);
-    // Taper ribbon width at tail & tip for a sleek crescent silhouette
     const taper = Math.sin(t * Math.PI);
     const rIn = lerp(outerR * 0.86, innerR, taper);
     const rOut = outerR;
@@ -314,8 +487,7 @@ function createSlashRibbonGeo(innerR: number, outerR: number): BufferGeometry {
 }
 
 /**
- * Crisp 8-point golden Parry-Glint star flare using crossed quads tailored for
- * TSL `telegraphParryGlint` so it pops unmistakably from any camera angle.
+ * Crisp 8-point golden Parry-Glint star flare using crossed quads for TSL `telegraphParryGlint`.
  */
 function createParryGlintRig(
   materials: KoussoufMaterialLibrary,
@@ -341,9 +513,6 @@ function createParryGlintRig(
   return glintGroup;
 }
 
-/**
- * Grounded contact shadow disc beneath every character/enemy/boss.
- */
 function createContactShadow(
   materials: KoussoufMaterialLibrary,
   trackGeo: <T extends BufferGeometry>(g: T) => T,
@@ -358,9 +527,12 @@ function createContactShadow(
 }
 
 // =============================================================================
-// 1. TARIQ — PROTAGONIST RIG (~1.95m, Obsidian-Gold Shadow Knight)
+// 1. TARIQ — PROTAGONIST RIG (~1.95m, Sculpted Concept C Cursed Jinn-Blade GLB)
 // =============================================================================
-export function createTariqRig(materials: KoussoufMaterialLibrary): TariqRig {
+export function createTariqRig(
+  materials: KoussoufMaterialLibrary,
+  modelBank?: KoussoufModelBank | null
+): TariqRig {
   const group = new Group();
   group.name = 'TariqRig';
 
@@ -371,7 +543,6 @@ export function createTariqRig(materials: KoussoufMaterialLibrary): TariqRig {
     return g;
   };
 
-  // Dedicated per-hero glowing emissive accent material (eye glint + 8-point oath core)
   const oathGlowMat = new MeshBasicNodeMaterial({
     color: 0xffc663,
     transparent: true,
@@ -379,292 +550,21 @@ export function createTariqRig(materials: KoussoufMaterialLibrary): TariqRig {
   });
   localMats.push(oathGlowMat);
 
-  const eyeGlowMat = new MeshBasicNodeMaterial({
-    color: 0xffe8a8,
-  });
-  localMats.push(eyeGlowMat);
+  // Grounded contact shadow
+  group.add(createContactShadow(materials, trackGeo, 0.96));
 
-  const lanternGlowMat = new MeshBasicNodeMaterial({
-    color: 0xffb347,
-  });
-  localMats.push(lanternGlowMat);
+  // Warm hip Fanous lantern PointLight (illuminates Tariq's armor & surrounding basalt)
+  const lanternLight = new PointLight(0xffb854, 2.35, 11.5, 1.55);
+  lanternLight.position.set(-0.32, 0.96, 0.16);
+  group.add(lanternLight);
 
-  const hitFlashMat = new MeshBasicNodeMaterial({
-    color: 0xfff0d0,
-    transparent: true,
-    opacity: 0.45,
-    blending: AdditiveBlending,
-    depthWrite: false,
-  });
-  localMats.push(hitFlashMat);
-
-  // Contact shadow
-  group.add(createContactShadow(materials, trackGeo, 0.92));
-
-  // Root body pivot for vertical bob, crouch, blink stretch, death fall
-  const bodyRoot = new Group();
-  bodyRoot.position.y = 0.98;
-  group.add(bodyRoot);
-
-  // Hit-flash aura shell (cheap, zero material cloning!)
-  const hitAura = new Mesh(trackGeo(new SphereGeometry(0.62, 10, 8)), hitFlashMat);
-  hitAura.position.y = 0.25;
-  hitAura.scale.set(0.85, 1.45, 0.75);
-  hitAura.visible = false;
-  bodyRoot.add(hitAura);
-
-  // --- PELVIS & HIP TASSETS ---
-  const pelvis = new Mesh(trackGeo(new BoxGeometry(0.38, 0.18, 0.24)), materials.heroArmor);
-  bodyRoot.add(pelvis);
-
-  const belt = new Mesh(trackGeo(new BoxGeometry(0.42, 0.08, 0.27)), materials.gildedBrass);
-  belt.position.y = 0.04;
-  bodyRoot.add(belt);
-
-  const frontTasset = new Mesh(trackGeo(new BoxGeometry(0.22, 0.46, 0.04)), materials.heroArmor);
-  frontTasset.position.set(0, -0.26, 0.13);
-  frontTasset.rotation.x = -0.08;
-  bodyRoot.add(frontTasset);
-
-  // Hip Brass Fanous Lantern (left hip) + subtle warm PointLight
-  const lanternGroup = new Group();
-  lanternGroup.position.set(-0.26, -0.06, 0.06);
-  const lanternCage = new Mesh(
-    trackGeo(new CylinderGeometry(0.055, 0.045, 0.17, 6)),
-    materials.gildedBrass
-  );
-  lanternGroup.add(lanternCage);
-  const lanternCore = new Mesh(trackGeo(new OctahedronGeometry(0.036, 0)), lanternGlowMat);
-  lanternGroup.add(lanternCore);
-  const lanternLight = new PointLight(0xffb44c, 1.45, 9.5, 1.8);
-  lanternLight.position.set(0, 0.05, 0.12);
-  lanternGroup.add(lanternLight);
-  bodyRoot.add(lanternGroup);
-
-  // --- ARTICULATED LEGS ---
-  const buildLeg = (side: -1 | 1) => {
-    const hip = new Group();
-    hip.position.set(side * 0.13, -0.06, 0);
-    const thigh = new Mesh(
-      trackGeo(new CylinderGeometry(0.085, 0.068, 0.46, 8)),
-      materials.heroArmor
-    );
-    thigh.position.y = -0.22;
-    hip.add(thigh);
-
-    const knee = new Group();
-    knee.position.y = -0.45;
-    hip.add(knee);
-
-    const shin = new Mesh(
-      trackGeo(new CylinderGeometry(0.068, 0.052, 0.46, 8)),
-      materials.heroArmor
-    );
-    shin.position.y = -0.22;
-    knee.add(shin);
-
-    const greaveTrim = new Mesh(
-      trackGeo(new BoxGeometry(0.05, 0.34, 0.06)),
-      materials.gildedBrass
-    );
-    greaveTrim.position.set(0, -0.2, 0.055);
-    knee.add(greaveTrim);
-
-    const boot = new Mesh(trackGeo(new BoxGeometry(0.11, 0.09, 0.24)), materials.heroArmor);
-    boot.position.set(0, -0.45, 0.05);
-    knee.add(boot);
-
-    bodyRoot.add(hip);
-    return { hip, knee };
-  };
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
-
-  // --- TORSO, CUIRASS, 8-POINT STAR CORE & ASYMMETRICAL PAULDRONS ---
-  const torso = new Group();
-  torso.position.y = 0.08;
-  bodyRoot.add(torso);
-
-  const chest = new Mesh(
-    trackGeo(new CylinderGeometry(0.24, 0.175, 0.54, 8)),
-    materials.heroArmor
-  );
-  chest.scale.set(1.12, 1, 0.78);
-  chest.position.y = 0.28;
-  torso.add(chest);
-
-  // Gilded Moroccan chest harness ribs
-  const chestPlate = new Mesh(trackGeo(new BoxGeometry(0.34, 0.24, 0.22)), materials.gildedBrass);
-  chestPlate.position.set(0, 0.36, 0.06);
-  torso.add(chestPlate);
-
-  // Glowing 8-point Moroccan Star Core embedded in cuirass
-  const starCore = new Mesh(trackGeo(createMoroccanStarGeo(0.11, 0.062, 0.03)), oathGlowMat);
-  starCore.position.set(0, 0.36, 0.18);
-  torso.add(starCore);
-
-  // Asymmetrical Left Pauldron (tall sweeping obsidian-gold crescent layered guard)
-  const leftPauldron = new Group();
-  leftPauldron.position.set(-0.31, 0.5, 0);
-  const lpMain = new Mesh(
-    trackGeo(new SphereGeometry(0.175, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62)),
-    materials.heroArmor
-  );
-  lpMain.scale.set(1.25, 1.1, 1.15);
-  lpMain.rotation.z = 0.42;
-  leftPauldron.add(lpMain);
-  const lpUpper = new Mesh(trackGeo(new ConeGeometry(0.14, 0.24, 6)), materials.gildedBrass);
-  lpUpper.position.set(-0.07, 0.15, -0.02);
-  lpUpper.rotation.z = 0.55;
-  leftPauldron.add(lpUpper);
-  torso.add(leftPauldron);
-
-  // Asymmetrical Right Pauldron (sleek agile combat shoulder)
-  const rightPauldron = new Mesh(
-    trackGeo(new SphereGeometry(0.14, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)),
-    materials.heroArmor
-  );
-  rightPauldron.position.set(0.28, 0.48, 0);
-  rightPauldron.rotation.z = -0.38;
-  torso.add(rightPauldron);
-
-  // --- GPU VERTEX-ANIMATED ASH-DISSOLVING SHADOW MANTLE (heroCloak) ---
-  const cloakMesh = new Mesh(trackGeo(createMantleGeo(0.92, 1.46)), materials.heroCloak);
-  cloakMesh.position.set(0, 0.54, -0.14);
-  torso.add(cloakMesh);
-
-  // --- FLOATING COUNTER-ROTATING BRASS ASTROLABE HALO (behind left shoulder) ---
-  const haloPivot = new Group();
-  haloPivot.position.set(-0.36, 0.64, -0.26);
-  haloPivot.rotation.set(0.18, -0.32, 0.22);
-  torso.add(haloPivot);
-
-  const haloOuter = new Mesh(
-    trackGeo(new TorusGeometry(0.34, 0.018, 6, 28)),
-    materials.gildedBrass
-  );
-  haloPivot.add(haloOuter);
-
-  const haloInner = new Mesh(
-    trackGeo(new TorusGeometry(0.22, 0.015, 6, 22)),
-    materials.gildedBrass
-  );
-  haloPivot.add(haloInner);
-
-  const haloStarGem = new Mesh(trackGeo(new OctahedronGeometry(0.065, 0)), oathGlowMat);
-  haloPivot.add(haloStarGem);
-
-  // --- HEAD, POINTED HOOD, DARK CRESCENT HALF-MASK & EYE GLINT ---
-  const headGroup = new Group();
-  headGroup.position.set(0, 0.6, 0.01);
-  torso.add(headGroup);
-
-  const skull = new Mesh(trackGeo(new SphereGeometry(0.13, 10, 10)), materials.heroArmor);
-  skull.position.y = 0.13;
-  headGroup.add(skull);
-
-  // Pointed Moroccan dark-fantasy hood shell
-  const hood = new Mesh(trackGeo(new ConeGeometry(0.205, 0.36, 8)), materials.heroCloak);
-  hood.position.set(0, 0.2, -0.04);
-  hood.rotation.x = -0.24;
-  headGroup.add(hood);
-
-  // Dark crescent half-mask across lower face with gold bridge trim
-  const halfMask = new Mesh(
-    trackGeo(new CylinderGeometry(0.135, 0.115, 0.11, 8, 1, false, -Math.PI * 0.45, Math.PI * 0.9)),
-    materials.heroArmor
-  );
-  halfMask.position.set(0, 0.095, 0.025);
-  headGroup.add(halfMask);
-
-  const maskTrim = new Mesh(trackGeo(new BoxGeometry(0.16, 0.018, 0.04)), materials.gildedBrass);
-  maskTrim.position.set(0, 0.145, 0.125);
-  headGroup.add(maskTrim);
-
-  // Bright pale-gold razor eye glints
-  const eyeGeo = trackGeo(new BoxGeometry(0.048, 0.016, 0.015));
-  const leftEye = new Mesh(eyeGeo, eyeGlowMat);
-  leftEye.position.set(-0.046, 0.165, 0.128);
-  leftEye.rotation.z = -0.14;
-  headGroup.add(leftEye);
-  const rightEye = new Mesh(eyeGeo, eyeGlowMat);
-  rightEye.position.set(0.046, 0.165, 0.128);
-  rightEye.rotation.z = 0.14;
-  headGroup.add(rightEye);
-
-  // --- LEFT & RIGHT ARMS ---
-  const buildArm = (side: -1 | 1) => {
-    const shoulder = new Group();
-    shoulder.position.set(side * 0.27, 0.46, 0);
-    const upper = new Mesh(
-      trackGeo(new CylinderGeometry(0.062, 0.052, 0.34, 8)),
-      materials.heroArmor
-    );
-    upper.position.y = -0.16;
-    shoulder.add(upper);
-
-    const elbow = new Group();
-    elbow.position.y = -0.33;
-    shoulder.add(elbow);
-
-    const forearm = new Mesh(
-      trackGeo(new CylinderGeometry(0.056, 0.046, 0.32, 8)),
-      materials.heroArmor
-    );
-    forearm.position.y = -0.15;
-    elbow.add(forearm);
-
-    const vambrace = new Mesh(
-      trackGeo(new BoxGeometry(0.075, 0.2, 0.075)),
-      materials.gildedBrass
-    );
-    vambrace.position.set(0, -0.16, 0.025);
-    elbow.add(vambrace);
-
-    const hand = new Group();
-    hand.position.y = -0.32;
-    elbow.add(hand);
-
-    torso.add(shoulder);
-    return { shoulder, elbow, hand };
-  };
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
-
-  // --- ECLIPSE FANG ODACHI (Right Hand) ---
-  const swordPivot = new Group();
-  swordPivot.rotation.set(Math.PI * 0.46, 0, 0);
-  rightArm.hand.add(swordPivot);
-
-  const hilt = new Mesh(
-    trackGeo(new CylinderGeometry(0.022, 0.024, 0.34, 6)),
-    materials.heroArmor
-  );
-  hilt.position.y = -0.12;
-  swordPivot.add(hilt);
-
-  const guard = new Mesh(
-    trackGeo(createMoroccanStarGeo(0.11, 0.065, 0.025)),
-    materials.gildedBrass
-  );
-  guard.rotation.x = Math.PI * 0.5;
-  guard.position.y = 0.05;
-  swordPivot.add(guard);
-
-  const bladeMesh = new Mesh(
-    trackGeo(createCurvedOdachiGeo(1.42, 0.075)),
-    materials.eclipseBlade
-  );
-  bladeMesh.position.y = 0.06;
-  swordPivot.add(bladeMesh);
-
-  // --- 3D DYNAMIC SLASH RIBBON ARC ---
+  // 3D Dynamic Slash Ribbon Arc (supports alternating left/right/cross-X twin-blade arcs)
   const slashPivot = new Group();
-  slashPivot.position.set(0, 1.18, 0.22);
+  slashPivot.position.set(0, 1.18, 0.24);
   group.add(slashPivot);
 
   const slashMesh = new Mesh(
-    trackGeo(createSlashRibbonGeo(1.05, 2.35)),
+    trackGeo(createSlashRibbonGeo(1.05, 2.55)),
     materials.slashRibbon
   );
   slashMesh.visible = false;
@@ -677,268 +577,301 @@ export function createTariqRig(materials: KoussoufMaterialLibrary): TariqRig {
     }
     slashMesh.visible = true;
     const fade = Math.sin(progress * Math.PI);
-    const s = scale * (0.85 + fade * 0.32);
+    const s = scale * (0.88 + fade * 0.36);
     slashMesh.scale.set(s, 1, s);
 
     if (comboIndex === 0) {
-      // Right-to-left diagonal slash
-      slashPivot.rotation.set(0.28, -0.4 + progress * 1.45, -0.32);
+      slashPivot.rotation.set(0.28, -0.45 + progress * 1.55, -0.34);
     } else if (comboIndex === 1) {
-      // Left-to-right upward reverse slash
-      slashPivot.rotation.set(-0.22, 0.7 - progress * 1.65, 0.36);
+      slashPivot.rotation.set(-0.22, 0.72 - progress * 1.7, 0.38);
     } else if (comboIndex === 2) {
-      // Heavy 3rd-hit overhead crescent cleave
-      slashPivot.rotation.set(0.45, -0.8 + progress * 2.1, -0.62);
+      slashPivot.rotation.set(0.45, -0.82 + progress * 2.15, -0.62);
     } else {
-      // Riposte / Nova sweeping 360 flare
       slashPivot.rotation.set(0.08, progress * Math.PI * 2, 0.12);
     }
   };
 
+  let activeOathHex = 0xffc663;
+  const targetColor = new Color(activeOathHex);
   const setOathColor = (hex: number): void => {
+    activeOathHex = hex;
+    targetColor.setHex(hex);
     oathGlowMat.color.setHex(hex);
   };
 
-  // --- PROCEDURAL ANIMATION STATE MACHINE ---
-  let activeOathHex = 0xffc663;
-  const targetColor = new Color(activeOathHex);
+  // --- SCULPTED SKELETAL GLB PATH (Concept C: Cursed Jinn-Blade, H = 1.92m -> 1.95m) ---
+  const glbAsset = modelBank?.tariq ?? null;
+  if (glbAsset) {
+    const skel = createSkeletalController(glbAsset, 1.95 / 1.92);
+    const modelWrap = new Group();
+    modelWrap.add(skel.root);
+    group.add(modelWrap);
+
+    // Floating counter-rotating brass Astrolabe Halo behind Tariq's left shoulder
+    const haloPivot = new Group();
+    haloPivot.position.set(-0.34, 1.58, -0.32);
+    haloPivot.rotation.set(0.18, -0.32, 0.22);
+    group.add(haloPivot);
+
+    const haloOuter = new Mesh(
+      trackGeo(new TorusGeometry(0.32, 0.018, 6, 28)),
+      materials.gildedBrass
+    );
+    haloPivot.add(haloOuter);
+
+    const haloInner = new Mesh(
+      trackGeo(new TorusGeometry(0.2, 0.015, 6, 22)),
+      materials.gildedBrass
+    );
+    haloPivot.add(haloInner);
+
+    const haloStarGem = new Mesh(trackGeo(new OctahedronGeometry(0.06, 0)), oathGlowMat);
+    haloPivot.add(haloStarGem);
+
+    let lastAnim: TariqAnimState = 'idle';
+    let lastProgress = 0;
+
+    const update = (dt: number, time: number, state: TariqVisualState): void => {
+      const anim = state.anim;
+      const p = clamp(state.animProgress ?? 0, 0, 1);
+      const astral = clamp(state.astralCharge ?? 0, 0, 1);
+      const bladeLvl = clamp(state.bladeLevel ?? 1, 1, 5);
+      const astralLvl = clamp(state.astralLevel ?? 1, 1, 5);
+      const hf = clamp(state.hitFlash ?? 0, 0, 1);
+
+      if (state.oathColor !== undefined && state.oathColor !== activeOathHex) {
+        activeOathHex = state.oathColor;
+        targetColor.setHex(activeOathHex);
+      }
+      oathGlowMat.color.lerp(targetColor, 1 - Math.exp(-Math.min(dt, 0.1) * 6));
+
+      // Detect action restart when animProgress wraps back near 0
+      const restarted = anim === lastAnim && p + 0.25 < lastProgress;
+      lastAnim = anim;
+      lastProgress = p;
+
+      if (anim === 'idle') {
+        skel.play('Idle', { loop: true, fade: 0.14 });
+      } else if (anim === 'walk') {
+        skel.play('Walk', { loop: true, fade: 0.12, timeScale: 0.9 + (state.moveSpeed ?? 0.6) * 0.45 });
+      } else if (anim === 'sprint') {
+        skel.play('Run', { loop: true, fade: 0.11, timeScale: 1.05 + (state.moveSpeed ?? 1) * 0.25 });
+      } else if (anim === 'slash1') {
+        skel.play('Slash1', { loop: false, fade: 0.08, timeScale: 1.2, forceRestart: restarted });
+      } else if (anim === 'slash2') {
+        skel.play('Slash2', { loop: false, fade: 0.08, timeScale: 1.22, forceRestart: restarted });
+      } else if (anim === 'slash3') {
+        skel.play('Slash3', { loop: false, fade: 0.09, timeScale: 1.18, forceRestart: restarted });
+      } else if (anim === 'riposte') {
+        skel.play('Slash3', { loop: false, fade: 0.08, timeScale: 1.35, forceRestart: restarted });
+      } else if (anim === 'deflect' || state.guarding) {
+        skel.play('Block', { loop: true, fade: 0.08 });
+      } else if (anim === 'blink') {
+        skel.play('Dodge', { loop: false, fade: 0.07, timeScale: 1.35, forceRestart: restarted });
+      } else if (anim === 'nova') {
+        skel.play('Nova', { loop: false, fade: 0.09, timeScale: 1.15, forceRestart: restarted });
+      } else if (anim === 'spears') {
+        skel.play('Spears', { loop: false, fade: 0.09, timeScale: 1.15, forceRestart: restarted });
+      } else if (anim === 'ultimate') {
+        skel.play('Ultimate', { loop: false, fade: 0.11, timeScale: 1.0, forceRestart: restarted });
+      } else if (anim === 'hurt') {
+        skel.play('Hit', { loop: false, fade: 0.07, timeScale: 1.1, forceRestart: restarted });
+      } else if (anim === 'death') {
+        skel.play('Death', { loop: false, fade: 0.14, timeScale: 1.0 });
+      }
+
+      skel.update(dt);
+
+      // Subtle aerodynamic blink stretch / ultimate hover lift
+      const targetLift = anim === 'ultimate' ? Math.sin(p * Math.PI) * 0.45 : 0;
+      const targetStretchXZ = anim === 'blink' ? 0.84 : 1.0 + hf * 0.04;
+      const targetStretchY = anim === 'blink' ? 1.08 : 1.0 + hf * 0.04;
+      modelWrap.position.y = damp(modelWrap.position.y, targetLift, 14, dt);
+      modelWrap.scale.set(
+        damp(modelWrap.scale.x, targetStretchXZ, 18, dt),
+        damp(modelWrap.scale.y, targetStretchY, 18, dt),
+        damp(modelWrap.scale.z, targetStretchXZ, 18, dt)
+      );
+
+      // Boost molten left arm & twin Jinn saber emissive with bladeLevel + astralCharge + hitFlash
+      const glowBoost = (bladeLvl - 1) * 0.16 + astral * 0.55;
+      skel.applyEmissiveEffects(hf, glowBoost, astral > 0.25 ? targetColor : null);
+
+      // Astrolabe Halo reacts dynamically to astralCharge & astralLevel
+      const haloSpin = 0.7 + astral * 3.6 + (astralLvl - 1) * 0.35;
+      haloOuter.rotation.z += dt * haloSpin;
+      haloInner.rotation.z -= dt * haloSpin * 1.45;
+      haloInner.rotation.x = Math.sin(time * 2.1) * 0.32;
+      const haloScale = 0.88 + astral * 0.28 + (astralLvl - 1) * 0.07;
+      haloPivot.scale.setScalar(haloScale);
+      haloPivot.position.y = 1.58 + targetLift + Math.sin(time * 2.6) * 0.045;
+      haloStarGem.rotation.y = time * (2.0 + astral * 4.0);
+      haloStarGem.scale.setScalar(0.85 + astral * 0.55 + Math.sin(time * 6) * 0.08);
+
+      // Warm hip Fanous lantern flicker
+      lanternLight.intensity = 2.25 + Math.sin(time * 7.2) * 0.32 + astral * 0.75;
+    };
+
+    const dispose = (): void => {
+      skel.dispose();
+      for (const g of geos) g.dispose();
+      for (const m of localMats) m.dispose();
+    };
+
+    return {
+      group,
+      lanternLight,
+      showSlashArc,
+      setOathColor,
+      update,
+      dispose,
+    };
+  }
+
+  // --- GRACEFUL PROCEDURAL FALLBACK (only used if tariq.glb failed to load) ---
+  const eyeGlowMat = new MeshBasicNodeMaterial({ color: 0xffe8a8 });
+  localMats.push(eyeGlowMat);
+  const hitFlashMat = new MeshBasicNodeMaterial({
+    color: 0xfff0d0,
+    transparent: true,
+    opacity: 0.45,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  localMats.push(hitFlashMat);
+
+  const bodyRoot = new Group();
+  bodyRoot.position.y = 0.98;
+  group.add(bodyRoot);
+
+  const hitAura = new Mesh(trackGeo(new SphereGeometry(0.62, 10, 8)), hitFlashMat);
+  hitAura.position.y = 0.25;
+  hitAura.scale.set(0.85, 1.45, 0.75);
+  hitAura.visible = false;
+  bodyRoot.add(hitAura);
+
+  const pelvis = new Mesh(trackGeo(new BoxGeometry(0.38, 0.18, 0.24)), materials.heroArmor);
+  bodyRoot.add(pelvis);
+
+  const buildLeg = (side: -1 | 1) => {
+    const hip = new Group();
+    hip.position.set(side * 0.13, -0.06, 0);
+    const legMesh = new Mesh(
+      trackGeo(new CylinderGeometry(0.082, 0.056, 0.92, 8)),
+      materials.heroArmor
+    );
+    legMesh.position.y = -0.46;
+    hip.add(legMesh);
+    bodyRoot.add(hip);
+    return hip;
+  };
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
+
+  const torso = new Group();
+  torso.position.y = 0.08;
+  bodyRoot.add(torso);
+
+  const chest = new Mesh(
+    trackGeo(new CylinderGeometry(0.24, 0.175, 0.54, 8)),
+    materials.heroArmor
+  );
+  chest.scale.set(1.12, 1, 0.78);
+  chest.position.y = 0.28;
+  torso.add(chest);
+
+  const starCore = new Mesh(trackGeo(createMoroccanStarGeo(0.11, 0.062, 0.03)), oathGlowMat);
+  starCore.position.set(0, 0.36, 0.18);
+  torso.add(starCore);
+
+  const cloakMesh = new Mesh(trackGeo(createMantleGeo(0.92, 1.46)), materials.heroCloak);
+  cloakMesh.position.set(0, 0.54, -0.14);
+  torso.add(cloakMesh);
+
+  const head = new Mesh(trackGeo(new SphereGeometry(0.13, 10, 10)), materials.heroArmor);
+  head.position.set(0, 0.73, 0.01);
+  torso.add(head);
+
+  const eyeGeo = trackGeo(new BoxGeometry(0.048, 0.016, 0.015));
+  const leftEye = new Mesh(eyeGeo, eyeGlowMat);
+  leftEye.position.set(-0.046, 0.76, 0.13);
+  torso.add(leftEye);
+  const rightEye = new Mesh(eyeGeo, eyeGlowMat);
+  rightEye.position.set(0.046, 0.76, 0.13);
+  torso.add(rightEye);
+
+  const leftArm = new Group();
+  leftArm.position.set(-0.27, 0.46, 0);
+  const lLimb = new Mesh(trackGeo(new CylinderGeometry(0.06, 0.048, 0.62, 8)), materials.eclipseBlade);
+  lLimb.position.y = -0.3;
+  leftArm.add(lLimb);
+  const lSaber = new Mesh(trackGeo(createCurvedOdachiGeo(1.05, 0.068)), materials.eclipseBlade);
+  lSaber.position.y = -0.6;
+  lSaber.rotation.x = Math.PI * 0.48;
+  leftArm.add(lSaber);
+  torso.add(leftArm);
+
+  const rightArm = new Group();
+  rightArm.position.set(0.27, 0.46, 0);
+  const rLimb = new Mesh(trackGeo(new CylinderGeometry(0.06, 0.048, 0.62, 8)), materials.heroArmor);
+  rLimb.position.y = -0.3;
+  rightArm.add(rLimb);
+  const rSaber = new Mesh(trackGeo(createCurvedOdachiGeo(1.15, 0.072)), materials.eclipseBlade);
+  rSaber.position.y = -0.6;
+  rSaber.rotation.x = Math.PI * 0.48;
+  rightArm.add(rSaber);
+  torso.add(rightArm);
 
   const update = (dt: number, time: number, state: TariqVisualState): void => {
     const anim = state.anim;
     const p = clamp(state.animProgress ?? 0, 0, 1);
     const speedNorm = clamp(state.moveSpeed ?? 0, 0, 1);
     const astral = clamp(state.astralCharge ?? 0, 0, 1);
-    const bladeLvl = clamp(state.bladeLevel ?? 1, 1, 5);
-    const astralLvl = clamp(state.astralLevel ?? 1, 1, 5);
+    const hf = clamp(state.hitFlash ?? 0, 0, 1);
 
     if (state.oathColor !== undefined && state.oathColor !== activeOathHex) {
       activeOathHex = state.oathColor;
       targetColor.setHex(activeOathHex);
     }
     oathGlowMat.color.lerp(targetColor, 1 - Math.exp(-Math.min(dt, 0.1) * 6));
-
-    // Visual upgrade scaling: blade length/thickness & astrolabe halo aura
-    const bladeLenScale = 1 + (bladeLvl - 1) * 0.065;
-    bladeMesh.scale.set(1 + (bladeLvl - 1) * 0.04, bladeLenScale, 1);
-
-    const haloSpin = 0.65 + astral * 3.4 + (astralLvl - 1) * 0.35;
-    haloOuter.rotation.z += dt * haloSpin;
-    haloInner.rotation.z -= dt * haloSpin * 1.45;
-    haloInner.rotation.x = Math.sin(time * 2.1) * 0.32;
-    const haloScale = 0.92 + astral * 0.28 + (astralLvl - 1) * 0.07;
-    haloPivot.scale.setScalar(haloScale);
-    haloPivot.position.y = 0.64 + Math.sin(time * 2.6) * 0.04;
-    haloStarGem.rotation.y = time * (2.0 + astral * 4.0);
-    haloStarGem.scale.setScalar(0.85 + astral * 0.55 + Math.sin(time * 6) * 0.08);
-
-    // Lantern subtle sway & warm pulse
-    lanternGroup.rotation.z = Math.sin(time * 3.5) * 0.12;
-    lanternLight.intensity = 1.3 + Math.sin(time * 7.2) * 0.22 + astral * 0.45;
-
-    // Hit flash shell
-    const hf = state.hitFlash ?? 0;
+    lanternLight.intensity = 2.25 + Math.sin(time * 7.2) * 0.32 + astral * 0.75;
     hitAura.visible = hf > 0.04;
-    if (hitAura.visible) {
-      hitAura.scale.setScalar(0.95 + hf * 0.25);
-    }
 
-    // Target joint angles
-    let bodyY = 0.98;
+    let bodyY = 0.98 + Math.sin(time * 2.4) * 0.02;
     let bodyPitch = 0;
-    let bodyRoll = 0;
     let torsoYaw = 0;
-    let torsoPitch = 0;
+    let lArmX = 0.2;
+    let rArmX = 0.2;
     let lLegX = 0;
     let rLegX = 0;
-    let lKneeX = 0.06;
-    let rKneeX = 0.06;
-    let lArmX = 0.12;
-    let lArmZ = -0.16;
-    let lElbowX = -0.35;
-    let rArmX = 0.2;
-    let rArmY = 0;
-    let rArmZ = 0.18;
-    let rElbowX = -0.42;
-    let swordPitch = Math.PI * 0.46;
-    let swordRoll = 0;
-    let scaleY = 1;
-    let scaleXZ = 1;
 
-    if (anim === 'idle') {
-      const breathe = Math.sin(time * 2.4);
-      bodyY = 0.98 + breathe * 0.018;
-      torsoYaw = -0.18;
-      torsoPitch = 0.04;
-      rArmX = 0.28 + breathe * 0.04;
-      rArmZ = 0.22;
-      rElbowX = -0.35;
-      lArmX = 0.18 - breathe * 0.03;
-      lArmZ = -0.2;
-      lElbowX = -0.52;
-      swordPitch = Math.PI * 0.58;
-    } else if (anim === 'walk' || anim === 'sprint') {
-      const isSprint = anim === 'sprint';
-      const freq = isSprint ? 12.2 : 8.2;
-      const amp = (isSprint ? 0.78 : 0.48) * Math.max(0.45, speedNorm);
-      const cyc = time * freq;
-      bodyY = 0.96 + Math.abs(Math.sin(cyc)) * (isSprint ? 0.08 : 0.045) - (isSprint ? 0.05 : 0);
-      torsoPitch = isSprint ? 0.26 : 0.11;
-      torsoYaw = Math.sin(cyc) * 0.14;
+    if (anim === 'walk' || anim === 'sprint') {
+      const cyc = time * (anim === 'sprint' ? 12 : 8);
+      const amp = (anim === 'sprint' ? 0.72 : 0.45) * Math.max(0.45, speedNorm);
       lLegX = Math.sin(cyc) * amp;
       rLegX = -Math.sin(cyc) * amp;
-      lKneeX = Math.max(0.08, -Math.cos(cyc) * amp * 0.9);
-      rKneeX = Math.max(0.08, Math.cos(cyc) * amp * 0.9);
-      lArmX = -Math.sin(cyc) * amp * 0.75;
-      lElbowX = isSprint ? -1.1 : -0.55;
-      // Trail odachi low and sleek during sprint
-      rArmX = isSprint ? 0.55 : 0.32 + Math.sin(cyc) * 0.22;
-      rArmZ = isSprint ? 0.42 : 0.24;
-      rElbowX = isSprint ? -0.22 : -0.35;
-      swordPitch = isSprint ? Math.PI * 0.72 : Math.PI * 0.58;
-    } else if (anim === 'slash1') {
-      const swing = Math.sin(Math.min(1, p * 1.35) * Math.PI * 0.5);
-      bodyY = 0.92;
-      torsoPitch = 0.18;
-      torsoYaw = lerp(-0.95, 1.05, swing);
-      rArmX = lerp(-0.85, -1.25, swing);
-      rArmY = lerp(-0.6, 1.15, swing);
-      rArmZ = lerp(0.85, -0.45, swing);
-      rElbowX = -0.2;
-      lArmX = 0.35;
-      lArmZ = -0.55;
-      lLegX = -0.32;
-      rLegX = 0.38;
-      swordPitch = Math.PI * 0.48;
-      swordRoll = -0.45;
-    } else if (anim === 'slash2') {
-      const swing = Math.sin(Math.min(1, p * 1.35) * Math.PI * 0.5);
-      bodyY = 0.93;
-      torsoPitch = 0.16;
-      torsoYaw = lerp(1.0, -1.05, swing);
-      rArmX = lerp(-0.55, -1.55, swing);
-      rArmY = lerp(1.0, -0.95, swing);
-      rArmZ = lerp(-0.35, 0.95, swing);
-      rElbowX = -0.18;
-      lArmX = -0.35;
-      lArmZ = -0.48;
-      lLegX = 0.36;
-      rLegX = -0.28;
-      swordPitch = Math.PI * 0.42;
-      swordRoll = 0.55;
-    } else if (anim === 'slash3' || anim === 'riposte') {
-      const wind = p < 0.35 ? p / 0.35 : 1;
-      const strike = p >= 0.35 ? clamp((p - 0.35) / 0.45, 0, 1) : 0;
-      bodyY = 0.98 + (anim === 'riposte' ? Math.sin(p * Math.PI) * 0.22 : 0) - strike * 0.14;
-      torsoPitch = lerp(-0.22, 0.38, strike);
-      torsoYaw = lerp(-0.55, 0.88, strike);
-      rArmX = lerp(-2.45 * wind, 0.35, strike);
-      rArmZ = lerp(0.45, -0.15, strike);
-      rElbowX = lerp(-0.45, -0.12, strike);
-      lArmX = lerp(-1.6 * wind, 0.55, strike);
-      lArmZ = -0.4;
-      lLegX = -0.42 * strike;
-      rLegX = 0.48 * strike;
-      swordPitch = lerp(Math.PI * 0.2, Math.PI * 0.62, strike);
+      lArmX = -Math.sin(cyc) * amp * 0.6;
+      rArmX = Math.sin(cyc) * amp * 0.6;
+    } else if (anim === 'slash1' || anim === 'slash2' || anim === 'slash3' || anim === 'riposte') {
+      const dir = anim === 'slash2' ? -1 : 1;
+      torsoYaw = lerp(-0.9 * dir, 1.0 * dir, p);
+      rArmX = lerp(-1.8, 0.35, p);
+      lArmX = lerp(-1.5, 0.25, p);
     } else if (anim === 'deflect' || state.guarding) {
-      // Crisp Sekiro diagonal blade guard across chest
-      bodyY = 0.9;
-      torsoPitch = 0.12;
-      torsoYaw = -0.45;
-      rArmX = -1.28;
-      rArmY = 0.55;
-      rArmZ = -0.25;
-      rElbowX = -0.95;
-      lArmX = -1.15;
-      lArmZ = 0.25;
-      lElbowX = -0.9;
-      swordPitch = Math.PI * 0.15;
-      swordRoll = 0.82;
-      lLegX = -0.25;
-      rLegX = 0.25;
-    } else if (anim === 'blink') {
-      // Sleek shadow-dash forward blur posture
-      bodyY = 0.86;
-      torsoPitch = 0.55;
-      scaleXZ = 0.72;
-      scaleY = 1.12;
-      lArmX = 0.95;
-      rArmX = 1.05;
-      rArmZ = 0.35;
-      lLegX = -0.55;
-      rLegX = 0.65;
-      swordPitch = Math.PI * 0.78;
-    } else if (anim === 'nova') {
-      // Qaws Al-Nar ground slam
-      const slam = clamp(p * 1.6, 0, 1);
-      bodyY = 0.98 + Math.sin(p * Math.PI) * 0.45 - slam * 0.22;
-      torsoPitch = lerp(-0.25, 0.48, slam);
-      rArmX = lerp(-2.5, 0.45, slam);
-      lArmX = lerp(-2.1, 0.35, slam);
-      swordPitch = Math.PI * 0.55;
-    } else if (anim === 'spears') {
-      // Rmah L-Koussouf astral spear volley cast
-      bodyY = 1.06;
-      torsoPitch = -0.12;
-      torsoYaw = -0.35;
-      lArmX = -1.65;
-      lArmZ = -0.28;
-      lElbowX = -0.15;
-      rArmX = 0.38;
-      rArmZ = 0.42;
-    } else if (anim === 'ultimate') {
-      // Lailat L-Koussouf hovering eclipse ascension
-      bodyY = 1.38 + Math.sin(p * Math.PI) * 0.55;
-      torsoPitch = -0.22;
-      lArmX = -2.05;
-      lArmZ = -0.85;
-      rArmX = -2.05;
-      rArmZ = 0.85;
-      lLegX = 0.25;
-      rLegX = -0.22;
-      swordPitch = Math.PI * 0.12;
-    } else if (anim === 'hurt') {
-      bodyY = 0.92;
-      torsoPitch = -0.32;
-      bodyRoll = Math.sin(p * Math.PI) * 0.18;
-      lArmX = -0.5;
-      rArmX = -0.3;
+      rArmX = -1.25;
+      lArmX = -1.25;
     } else if (anim === 'death') {
-      const fall = clamp(p * 1.2, 0, 1);
-      bodyY = lerp(0.95, 0.24, fall);
-      bodyPitch = lerp(0, -Math.PI * 0.48, fall);
-      lArmX = -0.6;
-      rArmX = -0.4;
+      bodyY = lerp(0.95, 0.24, p);
+      bodyPitch = lerp(0, -Math.PI * 0.48, p);
     }
 
-    const spd = anim === 'slash1' || anim === 'slash2' || anim === 'slash3' || anim === 'blink' ? 24 : 14;
-    bodyRoot.position.y = damp(bodyRoot.position.y, bodyY, spd, dt);
-    bodyRoot.rotation.x = damp(bodyRoot.rotation.x, bodyPitch, spd, dt);
-    bodyRoot.rotation.z = damp(bodyRoot.rotation.z, bodyRoll, spd, dt);
-    bodyRoot.scale.set(
-      damp(bodyRoot.scale.x, scaleXZ, spd, dt),
-      damp(bodyRoot.scale.y, scaleY, spd, dt),
-      damp(bodyRoot.scale.z, scaleXZ, spd, dt)
-    );
-
-    torso.rotation.y = damp(torso.rotation.y, torsoYaw, spd, dt);
-    torso.rotation.x = damp(torso.rotation.x, torsoPitch, spd, dt);
-
-    leftLeg.hip.rotation.x = damp(leftLeg.hip.rotation.x, lLegX, spd, dt);
-    rightLeg.hip.rotation.x = damp(rightLeg.hip.rotation.x, rLegX, spd, dt);
-    leftLeg.knee.rotation.x = damp(leftLeg.knee.rotation.x, lKneeX, spd, dt);
-    rightLeg.knee.rotation.x = damp(rightLeg.knee.rotation.x, rKneeX, spd, dt);
-
-    leftArm.shoulder.rotation.x = damp(leftArm.shoulder.rotation.x, lArmX, spd, dt);
-    leftArm.shoulder.rotation.z = damp(leftArm.shoulder.rotation.z, lArmZ, spd, dt);
-    leftArm.elbow.rotation.x = damp(leftArm.elbow.rotation.x, lElbowX, spd, dt);
-
-    rightArm.shoulder.rotation.x = damp(rightArm.shoulder.rotation.x, rArmX, spd, dt);
-    rightArm.shoulder.rotation.y = damp(rightArm.shoulder.rotation.y, rArmY, spd, dt);
-    rightArm.shoulder.rotation.z = damp(rightArm.shoulder.rotation.z, rArmZ, spd, dt);
-    rightArm.elbow.rotation.x = damp(rightArm.elbow.rotation.x, rElbowX, spd, dt);
-
-    swordPivot.rotation.x = damp(swordPivot.rotation.x, swordPitch, spd, dt);
-    swordPivot.rotation.z = damp(swordPivot.rotation.z, swordRoll, spd, dt);
+    bodyRoot.position.y = damp(bodyRoot.position.y, bodyY, 16, dt);
+    bodyRoot.rotation.x = damp(bodyRoot.rotation.x, bodyPitch, 16, dt);
+    torso.rotation.y = damp(torso.rotation.y, torsoYaw, 18, dt);
+    leftArm.rotation.x = damp(leftArm.rotation.x, lArmX, 18, dt);
+    rightArm.rotation.x = damp(rightArm.rotation.x, rArmX, 18, dt);
+    leftLeg.rotation.x = damp(leftLeg.rotation.x, lLegX, 16, dt);
+    rightLeg.rotation.x = damp(rightLeg.rotation.x, rLegX, 16, dt);
   };
 
   const dispose = (): void => {
@@ -957,11 +890,12 @@ export function createTariqRig(materials: KoussoufMaterialLibrary): TariqRig {
 }
 
 // =============================================================================
-// 2. ENEMY RIGS — STALKER / SENTINEL / WEAVER
+// 2. ENEMY RIGS — STALKER / SENTINEL / WEAVER (Sculpted Skeletal GLBs + Fallback)
 // =============================================================================
 export function createEnemyRig(
   type: EnemyType,
-  materials: KoussoufMaterialLibrary
+  materials: KoussoufMaterialLibrary,
+  modelBank?: KoussoufModelBank | null
 ): EnemyRig {
   const group = new Group();
   group.name = `EnemyRig_${type}`;
@@ -973,25 +907,11 @@ export function createEnemyRig(
     return g;
   };
 
-  const runeGlowMat = new MeshBasicNodeMaterial({
-    color: type === 'weaver' ? 0xc084fc : 0xffb84d,
-  });
-  localMats.push(runeGlowMat);
-
-  const hitFlashMat = new MeshBasicNodeMaterial({
-    color: 0xffe9b5,
-    transparent: true,
-    opacity: 0.45,
-    blending: AdditiveBlending,
-    depthWrite: false,
-  });
-  localMats.push(hitFlashMat);
-
   // Grounded contact shadow
-  const shadowRadius = type === 'sentinel' ? 1.38 : type === 'weaver' ? 0.95 : 0.85;
+  const shadowRadius = type === 'sentinel' ? 1.38 : type === 'weaver' ? 0.98 : 0.88;
   group.add(createContactShadow(materials, trackGeo, shadowRadius));
 
-  // Built-in 3D Moroccan Star Ground Telegraph (dedicated TSL expanding star shader)
+  // Dedicated TSL 8-point Moroccan Star Ground Telegraph
   const telegraphMatInst = materials.createTelegraphMaterial();
   localMats.push(telegraphMatInst);
 
@@ -1010,275 +930,10 @@ export function createEnemyRig(
   const parryGlint = createParryGlintRig(
     materials,
     trackGeo,
-    type === 'sentinel' ? 0.52 : 0.36
+    type === 'sentinel' ? 0.56 : 0.4
   );
-  parryGlint.position.set(0, type === 'sentinel' ? 1.85 : 1.35, 0.55);
+  parryGlint.position.set(0, type === 'sentinel' ? 1.9 : 1.42, 0.58);
   group.add(parryGlint);
-
-  // Main articulated body container
-  const bodyRoot = new Group();
-  group.add(bodyRoot);
-
-  // Hit-flash shell
-  const hitAura = new Mesh(trackGeo(new SphereGeometry(0.68, 8, 8)), hitFlashMat);
-  hitAura.position.y = type === 'sentinel' ? 1.3 : 1.05;
-  hitAura.scale.setScalar(type === 'sentinel' ? 1.35 : 0.95);
-  hitAura.visible = false;
-  bodyRoot.add(hitAura);
-
-  // Archetype-specific parts references for animation
-  const torso = new Group();
-  bodyRoot.add(torso);
-  const leftArm = new Group();
-  const rightArm = new Group();
-  const leftLeg = new Group();
-  const rightLeg = new Group();
-  let shieldMesh: Mesh | null = null;
-  let haloCrown: Group | null = null;
-  const weaverRings: Mesh[] = [];
-  let shieldBroken = false;
-
-  if (type === 'stalker') {
-    // --- RAMAD STALKER (~1.7m hunched obsidian wraith with glowing rune mask & twin claws) ---
-    bodyRoot.position.y = 0.78;
-    torso.position.y = 0.1;
-
-    const spine = new Mesh(
-      trackGeo(new CylinderGeometry(0.18, 0.11, 0.62, 7)),
-      materials.enemyObsidian
-    );
-    spine.position.y = 0.28;
-    spine.rotation.x = 0.38;
-    torso.add(spine);
-
-    // Jagged obsidian back spikes
-    for (let i = 0; i < 3; i++) {
-      const spike = new Mesh(trackGeo(new ConeGeometry(0.05, 0.24, 5)), materials.enemyObsidian);
-      spike.position.set(0, 0.2 + i * 0.16, -0.14 - i * 0.02);
-      spike.rotation.x = -0.85;
-      torso.add(spike);
-    }
-
-    // Eerie dark mask with glowing golden rune
-    const head = new Mesh(trackGeo(new OctahedronGeometry(0.16, 1)), materials.enemyObsidian);
-    head.scale.set(0.85, 1.15, 0.95);
-    head.position.set(0, 0.64, 0.24);
-    torso.add(head);
-
-    const runeMask = new Mesh(trackGeo(createMoroccanStarGeo(0.095, 0.04, 0.015)), runeGlowMat);
-    runeMask.position.set(0, 0.64, 0.37);
-    torso.add(runeMask);
-
-    // Gaunt limbs + twin curved molten claws
-    for (const [side, armPivot] of [
-      [-1, leftArm],
-      [1, rightArm],
-    ] as const) {
-      armPivot.position.set(side * 0.26, 0.48, 0.12);
-      const limb = new Mesh(
-        trackGeo(new CylinderGeometry(0.048, 0.036, 0.68, 6)),
-        materials.enemyObsidian
-      );
-      limb.position.y = -0.32;
-      armPivot.add(limb);
-
-      // Twin molten claws
-      for (const cOffset of [-0.045, 0.045]) {
-        const claw = new Mesh(trackGeo(createCurvedOdachiGeo(0.46, 0.04)), materials.eclipseBlade);
-        claw.position.set(cOffset, -0.64, 0.04);
-        claw.rotation.x = Math.PI * 0.72;
-        armPivot.add(claw);
-      }
-      torso.add(armPivot);
-    }
-
-    for (const [side, legPivot] of [
-      [-1, leftLeg],
-      [1, rightLeg],
-    ] as const) {
-      legPivot.position.set(side * 0.14, 0, 0);
-      const legMesh = new Mesh(
-        trackGeo(new CylinderGeometry(0.06, 0.04, 0.78, 6)),
-        materials.enemyObsidian
-      );
-      legMesh.position.y = -0.39;
-      legPivot.add(legMesh);
-      bodyRoot.add(legPivot);
-    }
-  } else if (type === 'sentinel') {
-    // --- HARIS AL-NHAS (~2.5m headless brass-and-obsidian colossus + 8-point shield + molten halberd) ---
-    bodyRoot.position.y = 1.16;
-    torso.position.y = 0.12;
-
-    const chest = new Mesh(
-      trackGeo(new CylinderGeometry(0.46, 0.32, 0.92, 8)),
-      materials.enemyBrass
-    );
-    chest.scale.set(1.15, 1, 0.82);
-    chest.position.y = 0.48;
-    torso.add(chest);
-
-    const chestObsidian = new Mesh(
-      trackGeo(new BoxGeometry(0.55, 0.52, 0.42)),
-      materials.enemyObsidian
-    );
-    chestObsidian.position.set(0, 0.54, 0.06);
-    torso.add(chestObsidian);
-
-    // Massive broad pauldrons
-    for (const side of [-1, 1]) {
-      const p = new Mesh(trackGeo(new IcosahedronGeometry(0.28, 0)), materials.enemyBrass);
-      p.position.set(side * 0.56, 0.82, 0);
-      p.scale.set(1.15, 0.95, 1.05);
-      torso.add(p);
-    }
-
-    // Headless glowing neck well + floating rotating gold halo-crown
-    const neckVoid = new Mesh(trackGeo(new OctahedronGeometry(0.14, 0)), runeGlowMat);
-    neckVoid.position.set(0, 1.08, 0);
-    torso.add(neckVoid);
-
-    haloCrown = new Group();
-    haloCrown.position.set(0, 1.24, 0);
-    const crownRing = new Mesh(
-      trackGeo(new TorusGeometry(0.32, 0.036, 6, 16)),
-      materials.gildedBrass
-    );
-    crownRing.rotation.x = Math.PI * 0.5;
-    haloCrown.add(crownRing);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const spire = new Mesh(trackGeo(new ConeGeometry(0.055, 0.22, 4)), materials.gildedBrass);
-      spire.position.set(Math.cos(a) * 0.32, 0.1, Math.sin(a) * 0.32);
-      haloCrown.add(spire);
-    }
-    torso.add(haloCrown);
-
-    // Left Arm + Heavy 8-Point Moroccan Star Tower Shield
-    leftArm.position.set(-0.56, 0.72, 0.05);
-    const lLimb = new Mesh(
-      trackGeo(new CylinderGeometry(0.11, 0.09, 0.85, 8)),
-      materials.enemyObsidian
-    );
-    lLimb.position.y = -0.4;
-    leftArm.add(lLimb);
-
-    shieldMesh = new Mesh(
-      trackGeo(createMoroccanStarGeo(0.78, 0.54, 0.11)),
-      materials.enemyBrass
-    );
-    shieldMesh.position.set(-0.14, -0.45, 0.26);
-    shieldMesh.scale.set(0.95, 1.35, 1);
-    leftArm.add(shieldMesh);
-    torso.add(leftArm);
-
-    // Right Arm + Towering Molten Halberd
-    rightArm.position.set(0.56, 0.72, 0.05);
-    const rLimb = new Mesh(
-      trackGeo(new CylinderGeometry(0.11, 0.09, 0.85, 8)),
-      materials.enemyObsidian
-    );
-    rLimb.position.y = -0.4;
-    rightArm.add(rLimb);
-
-    const halberdGroup = new Group();
-    halberdGroup.position.set(0, -0.78, 0.08);
-    halberdGroup.rotation.x = Math.PI * 0.44;
-    const shaft = new Mesh(
-      trackGeo(new CylinderGeometry(0.036, 0.04, 2.75, 6)),
-      materials.gildedBrass
-    );
-    shaft.position.y = 0.65;
-    halberdGroup.add(shaft);
-    const axeHead = new Mesh(trackGeo(createCrescentGlaiveGeo(0.75)), materials.eclipseBlade);
-    axeHead.position.set(0.05, 1.75, 0);
-    halberdGroup.add(axeHead);
-    rightArm.add(halberdGroup);
-    torso.add(rightArm);
-
-    // Heavy armored pillar legs
-    for (const [side, legPivot] of [
-      [-1, leftLeg],
-      [1, rightLeg],
-    ] as const) {
-      legPivot.position.set(side * 0.24, 0, 0);
-      const legMesh = new Mesh(
-        trackGeo(new CylinderGeometry(0.14, 0.11, 1.16, 8)),
-        materials.enemyObsidian
-      );
-      legMesh.position.y = -0.58;
-      legPivot.add(legMesh);
-      const shinTrim = new Mesh(
-        trackGeo(new BoxGeometry(0.18, 0.52, 0.18)),
-        materials.enemyBrass
-      );
-      shinTrim.position.set(0, -0.82, 0.06);
-      legPivot.add(shinTrim);
-      bodyRoot.add(legPivot);
-    }
-  } else {
-    // --- KAHIN AL-ZALAM (~2.1m levitating dark-draped eclipse mage with 3 orbiting gold rings) ---
-    bodyRoot.position.y = 1.15;
-    torso.position.y = 0;
-
-    // Flowing dark obsidian-cloak robe cone
-    const robe = new Mesh(
-      trackGeo(new ConeGeometry(0.46, 1.55, 10, 1, true)),
-      materials.heroCloak
-    );
-    robe.position.y = -0.15;
-    torso.add(robe);
-
-    const bodice = new Mesh(
-      trackGeo(new CylinderGeometry(0.18, 0.24, 0.62, 8)),
-      materials.enemyObsidian
-    );
-    bodice.position.y = 0.28;
-    torso.add(bodice);
-
-    // Tall veiled headdress with glowing third-eye rune
-    const headdress = new Mesh(
-      trackGeo(new ConeGeometry(0.17, 0.48, 6)),
-      materials.enemyObsidian
-    );
-    headdress.position.set(0, 0.84, 0);
-    torso.add(headdress);
-
-    const thirdEye = new Mesh(trackGeo(new OctahedronGeometry(0.065, 0)), runeGlowMat);
-    thirdEye.position.set(0, 0.74, 0.15);
-    torso.add(thirdEye);
-
-    // Slender rune-casting arms
-    for (const [side, armPivot] of [
-      [-1, leftArm],
-      [1, rightArm],
-    ] as const) {
-      armPivot.position.set(side * 0.26, 0.46, 0.04);
-      const sleeve = new Mesh(
-        trackGeo(new CylinderGeometry(0.055, 0.09, 0.56, 6)),
-        materials.enemyObsidian
-      );
-      sleeve.position.y = -0.26;
-      armPivot.add(sleeve);
-      const orb = new Mesh(trackGeo(new OctahedronGeometry(0.06, 0)), runeGlowMat);
-      orb.position.set(0, -0.58, 0.08);
-      armPivot.add(orb);
-      torso.add(armPivot);
-    }
-
-    // 3 Orbiting geometric gold rings around the Weaver
-    const ringRadii = [0.68, 0.86, 1.02];
-    for (let i = 0; i < 3; i++) {
-      const r = new Mesh(
-        trackGeo(new TorusGeometry(ringRadii[i], 0.022, 6, 8 + i * 4)),
-        materials.gildedBrass
-      );
-      r.position.y = 0.36;
-      r.rotation.set(0.6 + i * 0.55, i * 0.9, i === 1 ? -0.5 : 0.4);
-      torso.add(r);
-      weaverRings.push(r);
-    }
-  }
 
   let localHitFlash = 0;
 
@@ -1293,8 +948,7 @@ export function createEnemyRig(
   const setTelegraph = (active: boolean, progress: number, radius: number): void => {
     telegraphGroup.visible = active && radius > 0.05;
     if (!telegraphGroup.visible) return;
-    const p = clamp(progress, 0, 1);
-    telegraphMatInst.setProgress(p);
+    telegraphMatInst.setProgress(clamp(progress, 0, 1));
     telePlane.scale.setScalar(radius);
   };
 
@@ -1302,14 +956,169 @@ export function createEnemyRig(
     localHitFlash = clamp(amount, 0, 1);
   };
 
-  const setShieldBroken = (broken: boolean): void => {
-    shieldBroken = broken;
-    if (shieldMesh) {
-      shieldMesh.visible = !broken;
-    }
-  };
+  // --- SCULPTED SKELETAL GLB PATH (stalker 1.8m / sentinel 2.45m / weaver 2.1m) ---
+  const glbAsset = modelBank?.[type] ?? null;
+  if (glbAsset) {
+    const scaleMap: Record<EnemyType, number> = {
+      stalker: 1.0,
+      sentinel: 1.0,
+      weaver: 2.1 / 2.17,
+    };
+    const skel = createSkeletalController(glbAsset, scaleMap[type]);
+    const modelWrap = new Group();
+    modelWrap.add(skel.root);
+    group.add(modelWrap);
 
+    // Track shield child nodes on Sentinel for visual shield-break feedback
+    const shieldNodes: Object3D[] = [];
+    if (type === 'sentinel') {
+      skel.root.traverse((obj) => {
+        if (/shield/i.test(obj.name || '')) {
+          shieldNodes.push(obj);
+        }
+      });
+    }
+
+    const setShieldBroken = (broken: boolean): void => {
+      for (const s of shieldNodes) {
+        s.visible = !broken;
+      }
+    };
+
+    let lastAnim: EnemyAnimState = 'idle';
+    let lastProgress = 0;
+
+    const update = (dt: number, time: number, state: EnemyVisualState): void => {
+      const anim = state.anim;
+      const p = clamp(state.animProgress ?? 0, 0, 1);
+      const hf = Math.max(localHitFlash, state.hitFlash ?? 0);
+      localHitFlash = Math.max(0, localHitFlash - dt * 5);
+      const dissolve = clamp(state.dissolve ?? 0, 0, 1);
+
+      if (parryGlint.visible) {
+        parryGlint.rotation.z += dt * 7.5;
+      }
+
+      const restarted = anim === lastAnim && p + 0.25 < lastProgress;
+      lastAnim = anim;
+      lastProgress = p;
+
+      if (anim === 'idle') {
+        skel.play('Idle', { loop: true, fade: 0.14 });
+      } else if (anim === 'walk') {
+        skel.play('Walk', { loop: true, fade: 0.12, timeScale: type === 'sentinel' ? 0.92 : 1.1 });
+      } else if (anim === 'windup') {
+        skel.play('Attack', { loop: false, fade: 0.1, timeScale: 0.42, forceRestart: restarted });
+      } else if (anim === 'attack' || anim === 'cast') {
+        skel.play('Attack', { loop: false, fade: 0.08, timeScale: 1.28, forceRestart: restarted });
+      } else if (anim === 'stagger') {
+        skel.play('Hit', { loop: false, fade: 0.1, timeScale: 0.35 });
+      } else if (anim === 'hurt') {
+        skel.play('Hit', { loop: false, fade: 0.08, timeScale: 1.1, forceRestart: restarted });
+      } else if (anim === 'death') {
+        skel.play('Death', { loop: false, fade: 0.14, timeScale: 1.0 });
+      }
+
+      skel.update(dt);
+
+      // Weaver subtle levitation hover + stagger kneel tilt + death ash-dissolve shrink
+      const hoverY =
+        type === 'weaver' && anim !== 'death'
+          ? 0.14 + Math.sin(time * 2.8) * 0.08
+          : anim === 'stagger'
+            ? -0.18
+            : 0;
+      const staggerTilt = anim === 'stagger' ? 0.24 : 0;
+      modelWrap.position.y = damp(modelWrap.position.y, hoverY, 10, dt);
+      modelWrap.rotation.x = damp(modelWrap.rotation.x, staggerTilt, 10, dt);
+
+      const dissScale = Math.max(0.001, 1 - dissolve * 0.95);
+      const punch = 1 + hf * 0.055;
+      modelWrap.scale.setScalar(dissScale * punch);
+
+      skel.applyEmissiveEffects(hf, anim === 'windup' ? 0.45 : 0);
+    };
+
+    const dispose = (): void => {
+      skel.dispose();
+      for (const g of geos) g.dispose();
+      for (const m of localMats) m.dispose();
+    };
+
+    return {
+      group,
+      type,
+      setParryGlint,
+      setTelegraph,
+      setHitFlash,
+      setShieldBroken,
+      update,
+      dispose,
+    };
+  }
+
+  // --- GRACEFUL PROCEDURAL FALLBACK (only used if GLB failed to load) ---
+  const runeGlowMat = new MeshBasicNodeMaterial({
+    color: type === 'weaver' ? 0xc084fc : 0xffb84d,
+  });
+  localMats.push(runeGlowMat);
+
+  const hitFlashMat = new MeshBasicNodeMaterial({
+    color: 0xffe9b5,
+    transparent: true,
+    opacity: 0.45,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  localMats.push(hitFlashMat);
+
+  const bodyRoot = new Group();
   const baseY = type === 'sentinel' ? 1.16 : type === 'weaver' ? 1.15 : 0.78;
+  bodyRoot.position.y = baseY;
+  group.add(bodyRoot);
+
+  const hitAura = new Mesh(trackGeo(new SphereGeometry(0.68, 8, 8)), hitFlashMat);
+  hitAura.position.y = 0.35;
+  hitAura.visible = false;
+  bodyRoot.add(hitAura);
+
+  const torso = new Group();
+  bodyRoot.add(torso);
+
+  const coreMesh = new Mesh(
+    trackGeo(
+      type === 'sentinel'
+        ? new CylinderGeometry(0.46, 0.32, 0.96, 8)
+        : type === 'weaver'
+          ? new ConeGeometry(0.46, 1.55, 10, 1, true)
+          : new CylinderGeometry(0.18, 0.11, 0.65, 7)
+    ),
+    type === 'sentinel' ? materials.enemyBrass : materials.enemyObsidian
+  );
+  coreMesh.position.y = 0.28;
+  torso.add(coreMesh);
+
+  let shieldMesh: Mesh | null = null;
+  if (type === 'sentinel') {
+    shieldMesh = new Mesh(
+      trackGeo(createMoroccanStarGeo(0.75, 0.52, 0.11)),
+      materials.enemyBrass
+    );
+    shieldMesh.position.set(-0.55, 0.3, 0.25);
+    torso.add(shieldMesh);
+  } else if (type === 'weaver') {
+    const ring = new Mesh(trackGeo(new TorusGeometry(0.78, 0.025, 6, 12)), materials.gildedBrass);
+    ring.position.y = 0.35;
+    torso.add(ring);
+  } else {
+    const mask = new Mesh(trackGeo(createMoroccanStarGeo(0.095, 0.04, 0.015)), runeGlowMat);
+    mask.position.set(0, 0.64, 0.32);
+    torso.add(mask);
+  }
+
+  const setShieldBroken = (broken: boolean): void => {
+    if (shieldMesh) shieldMesh.visible = !broken;
+  };
 
   const update = (dt: number, time: number, state: EnemyVisualState): void => {
     const anim = state.anim;
@@ -1318,120 +1127,23 @@ export function createEnemyRig(
     localHitFlash = Math.max(0, localHitFlash - dt * 5);
     const dissolve = clamp(state.dissolve ?? 0, 0, 1);
 
-    // Spin parry glint when active
-    if (parryGlint.visible) {
-      parryGlint.rotation.z += dt * 7.5;
-    }
-
-    // Hit flash pulse
+    if (parryGlint.visible) parryGlint.rotation.z += dt * 7.5;
     hitAura.visible = hf > 0.04;
-    if (hitAura.visible) {
-      const baseS = type === 'sentinel' ? 1.35 : 0.95;
-      hitAura.scale.setScalar(baseS * (1 + hf * 0.2));
-    }
 
-    // Sentinel floating crown / Weaver 3 orbiting rings
-    if (haloCrown) {
-      haloCrown.rotation.y = time * (anim === 'windup' ? 3.2 : 1.1);
-      haloCrown.position.y = 1.24 + Math.sin(time * 2.5) * 0.05;
-    }
-    for (let i = 0; i < weaverRings.length; i++) {
-      const r = weaverRings[i];
-      const boost = anim === 'windup' || anim === 'cast' ? 3.6 : 1.0;
-      r.rotation.x += dt * (0.6 + i * 0.25) * boost * (i % 2 === 0 ? 1 : -1);
-      r.rotation.y += dt * (0.85 - i * 0.15) * boost;
-      const spread = anim === 'windup' ? 1.18 : anim === 'cast' ? 0.85 : 1.0;
-      r.scale.setScalar(damp(r.scale.x, spread, 8, dt));
-    }
-
-    let y = baseY;
-    let bodyPitch = 0;
-    let torsoYaw = 0;
-    let torsoPitch = 0;
-    let lArmX = 0;
-    let lArmZ = 0;
-    let rArmX = 0;
-    let rArmZ = 0;
-    let lLegX = 0;
-    let rLegX = 0;
-
-    if (anim === 'idle') {
-      y = baseY + Math.sin(time * (type === 'weaver' ? 2.6 : 2.1)) * (type === 'weaver' ? 0.14 : 0.03);
-      lArmX = type === 'sentinel' && !shieldBroken ? -0.65 : -0.25;
-      rArmX = type === 'sentinel' ? -0.35 : -0.25;
-    } else if (anim === 'walk') {
-      if (type === 'weaver') {
-        y = baseY + 0.08 + Math.sin(time * 3.2) * 0.12;
-        torsoPitch = 0.18;
-        lArmX = -0.45;
-        rArmX = -0.45;
-      } else {
-        const freq = type === 'sentinel' ? 5.2 : 9.4;
-        const amp = type === 'sentinel' ? 0.42 : 0.65;
-        const cyc = time * freq;
-        y = baseY + Math.abs(Math.sin(cyc)) * 0.06;
-        torsoPitch = type === 'stalker' ? 0.22 : 0.08;
-        lLegX = Math.sin(cyc) * amp;
-        rLegX = -Math.sin(cyc) * amp;
-        lArmX = type === 'sentinel' && !shieldBroken ? -0.7 : -Math.sin(cyc) * 0.55;
-        rArmX = Math.sin(cyc) * 0.45 - 0.2;
-      }
-    } else if (anim === 'windup') {
-      // Clear readable attack telegraph pose
-      y = baseY + (type === 'weaver' ? 0.24 : -0.06);
-      torsoPitch = -0.24;
-      torsoYaw = -0.62 * p;
-      rArmX = -2.15 * (0.4 + p * 0.6);
-      rArmZ = 0.55;
-      lArmX = type === 'stalker' ? -1.85 * p : -0.95;
-      lArmZ = -0.45;
-    } else if (anim === 'attack' || anim === 'cast') {
-      const s = Math.sin(Math.min(1, p * 1.4) * Math.PI * 0.5);
-      torsoPitch = lerp(-0.18, 0.36, s);
-      torsoYaw = lerp(-0.55, 0.85, s);
-      rArmX = lerp(-2.1, 0.48, s);
-      rArmZ = lerp(0.55, -0.25, s);
-      lArmX = type === 'weaver' ? -1.55 : lerp(-1.5, 0.35, s);
-      lArmZ = type === 'weaver' ? -0.35 : -0.35;
-    } else if (anim === 'stagger') {
-      // Dramatic kneel pose exposing enemy for Riposte execution!
-      y = baseY * 0.68;
-      torsoPitch = 0.52;
-      lArmX = 0.45;
-      lArmZ = -0.65;
-      rArmX = 0.45;
-      rArmZ = 0.65;
-      lLegX = -0.65;
-      rLegX = 0.55;
-    } else if (anim === 'hurt') {
-      torsoPitch = -0.32;
-      lArmX = -0.4;
-      rArmX = -0.4;
-    } else if (anim === 'death') {
-      const f = clamp(Math.max(p, dissolve), 0, 1);
-      y = lerp(baseY, 0.18, f);
-      bodyPitch = lerp(0, -Math.PI * 0.48, f);
-      lArmZ = -0.85;
-      rArmZ = 0.85;
-    }
-
-    const spd = anim === 'attack' || anim === 'windup' ? 20 : 12;
-    bodyRoot.position.y = damp(bodyRoot.position.y, y, spd, dt);
-    bodyRoot.rotation.x = damp(bodyRoot.rotation.x, bodyPitch, spd, dt);
-
-    // Death dissolve shrink + hit impact punch
-    const dissScale = Math.max(0.001, 1 - dissolve * 0.96);
-    const punch = 1 + hf * 0.06;
-    bodyRoot.scale.setScalar(dissScale * punch);
-
-    torso.rotation.y = damp(torso.rotation.y, torsoYaw, spd, dt);
-    torso.rotation.x = damp(torso.rotation.x, torsoPitch, spd, dt);
-    leftArm.rotation.x = damp(leftArm.rotation.x, lArmX, spd, dt);
-    leftArm.rotation.z = damp(leftArm.rotation.z, lArmZ, spd, dt);
-    rightArm.rotation.x = damp(rightArm.rotation.x, rArmX, spd, dt);
-    rightArm.rotation.z = damp(rightArm.rotation.z, rArmZ, spd, dt);
-    leftLeg.rotation.x = damp(leftLeg.rotation.x, lLegX, spd, dt);
-    rightLeg.rotation.x = damp(rightLeg.rotation.x, rLegX, spd, dt);
+    const y =
+      anim === 'death'
+        ? lerp(baseY, 0.2, Math.max(p, dissolve))
+        : anim === 'stagger'
+          ? baseY * 0.68
+          : baseY + Math.sin(time * 2.6) * (type === 'weaver' ? 0.12 : 0.04);
+    bodyRoot.position.y = damp(bodyRoot.position.y, y, 12, dt);
+    bodyRoot.rotation.x = damp(
+      bodyRoot.rotation.x,
+      anim === 'death' ? -Math.PI * 0.48 : anim === 'stagger' ? 0.35 : 0,
+      12,
+      dt
+    );
+    bodyRoot.scale.setScalar(Math.max(0.001, 1 - dissolve * 0.96) * (1 + hf * 0.06));
   };
 
   const dispose = (): void => {
@@ -1452,9 +1164,12 @@ export function createEnemyRig(
 }
 
 // =============================================================================
-// 3. BOSS RIG — SULTAN AL-GHAMAM, THE ECLIPSE SOVEREIGN (~3.6m Floating God-King)
+// 3. BOSS RIG — SULTAN AL-GHAMAM (~3.5m Sculpted Sovereign GLB + Astral Blades)
 // =============================================================================
-export function createBossRig(materials: KoussoufMaterialLibrary): BossRig {
+export function createBossRig(
+  materials: KoussoufMaterialLibrary,
+  modelBank?: KoussoufModelBank | null
+): BossRig {
   const group = new Group();
   group.name = 'SultanAlGhamamBossRig';
 
@@ -1465,22 +1180,10 @@ export function createBossRig(materials: KoussoufMaterialLibrary): BossRig {
     return g;
   };
 
-  const eyeGlowMat = new MeshBasicNodeMaterial({ color: 0xffb84d });
-  localMats.push(eyeGlowMat);
-
-  const hitFlashMat = new MeshBasicNodeMaterial({
-    color: 0xffebb8,
-    transparent: true,
-    opacity: 0.42,
-    blending: AdditiveBlending,
-    depthWrite: false,
-  });
-  localMats.push(hitFlashMat);
-
   // Grounded contact shadow
-  group.add(createContactShadow(materials, trackGeo, 2.25));
+  group.add(createContactShadow(materials, trackGeo, 2.3));
 
-  // --- MULTI-PATTERN 3D FLOOR STAR TELEGRAPH RIG (Dedicated TSL expanding star shader) ---
+  // Multi-pattern TSL 8-point Moroccan Star Ground Telegraph
   const bossTeleMatInst = materials.createTelegraphMaterial();
   localMats.push(bossTeleMatInst);
 
@@ -1495,7 +1198,6 @@ export function createBossRig(materials: KoussoufMaterialLibrary): BossRig {
   );
   teleGroup.add(teleCircleOuter);
 
-  // Centered on theta = -PI/2 so after rotateX(-PI/2) the wedge points forward along local +Z
   const teleCone = new Mesh(
     trackGeo(new CircleGeometry(1, 20, -Math.PI * 0.75, Math.PI * 0.5)).rotateX(-Math.PI * 0.5),
     bossTeleMatInst.material
@@ -1521,211 +1223,38 @@ export function createBossRig(materials: KoussoufMaterialLibrary): BossRig {
   teleGroup.add(teleCrossB);
 
   // Built-in Gold Parry-Glint Flare Mesh
-  const parryGlint = createParryGlintRig(materials, trackGeo, 0.72);
-  parryGlint.position.set(0, 2.45, 0.95);
+  const parryGlint = createParryGlintRig(materials, trackGeo, 0.74);
+  parryGlint.position.set(0, 2.45, 1.05);
   group.add(parryGlint);
 
-  // Floating god-king body root (levitates ~1.7m waist height, total height ~3.6m)
-  const bodyRoot = new Group();
-  bodyRoot.position.y = 1.72;
-  group.add(bodyRoot);
+  // Wide Sovereign Glaive 3D Slash Ribbon Arc
+  const bossSlashPivot = new Group();
+  bossSlashPivot.position.set(0, 1.95, 0.4);
+  group.add(bossSlashPivot);
 
-  const hitAura = new Mesh(trackGeo(new SphereGeometry(1.15, 10, 8)), hitFlashMat);
-  hitAura.position.y = 0.45;
-  hitAura.scale.set(0.95, 1.4, 0.85);
-  hitAura.visible = false;
-  bodyRoot.add(hitAura);
-
-  // Lower floating sovereign imperial robes & tassets
-  const lowerRobe = new Mesh(
-    trackGeo(new ConeGeometry(0.76, 1.72, 10, 1, true)),
-    materials.heroCloak
+  const bossSlashMesh = new Mesh(
+    trackGeo(createSlashRibbonGeo(2.0, 4.55)),
+    materials.slashRibbon
   );
-  lowerRobe.position.y = -0.68;
-  bodyRoot.add(lowerRobe);
+  bossSlashMesh.visible = false;
+  bossSlashPivot.add(bossSlashMesh);
 
-  const waistBelt = new Mesh(
-    trackGeo(new CylinderGeometry(0.42, 0.48, 0.24, 8)),
-    materials.gildedBrass
-  );
-  bodyRoot.add(waistBelt);
-
-  // --- ORNATE GILDED OBSIDIAN TORSO ---
-  const torso = new Group();
-  torso.position.y = 0.1;
-  bodyRoot.add(torso);
-
-  const cuirass = new Mesh(
-    trackGeo(new CylinderGeometry(0.56, 0.38, 1.15, 8)),
-    materials.bossArmor
-  );
-  cuirass.scale.set(1.18, 1, 0.82);
-  cuirass.position.y = 0.56;
-  torso.add(cuirass);
-
-  const royalStar = new Mesh(
-    trackGeo(createMoroccanStarGeo(0.28, 0.15, 0.05)),
-    materials.gildedBrass
-  );
-  royalStar.position.set(0, 0.65, 0.44);
-  torso.add(royalStar);
-
-  // Towering Layered Sovereign Pauldrons
-  for (const side of [-1, 1]) {
-    const pauldron = new Group();
-    pauldron.position.set(side * 0.72, 0.96, 0);
-    const dome = new Mesh(
-      trackGeo(new SphereGeometry(0.32, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62)),
-      materials.bossArmor
-    );
-    dome.rotation.z = -side * 0.42;
-    pauldron.add(dome);
-    const fin = new Mesh(trackGeo(new ConeGeometry(0.18, 0.52, 6)), materials.gildedBrass);
-    fin.position.set(side * 0.14, 0.28, -0.04);
-    fin.rotation.z = -side * 0.55;
-    pauldron.add(fin);
-    torso.add(pauldron);
-  }
-
-  // --- ROYAL OBSIDIAN ECLIPSE MASK & SHATTERED FLOATING CELESTIAL RING-CROWN ---
-  const headGroup = new Group();
-  headGroup.position.set(0, 1.24, 0.04);
-  torso.add(headGroup);
-
-  const maskHelm = new Mesh(trackGeo(new OctahedronGeometry(0.26, 1)), materials.bossArmor);
-  maskHelm.scale.set(0.88, 1.22, 0.92);
-  maskHelm.position.y = 0.22;
-  headGroup.add(maskHelm);
-
-  const eyeGeo = trackGeo(new BoxGeometry(0.09, 0.028, 0.02));
-  const lEye = new Mesh(eyeGeo, eyeGlowMat);
-  lEye.position.set(-0.085, 0.25, 0.22);
-  lEye.rotation.z = -0.18;
-  headGroup.add(lEye);
-  const rEye = new Mesh(eyeGeo, eyeGlowMat);
-  rEye.position.set(0.085, 0.25, 0.22);
-  rEye.rotation.z = 0.18;
-  headGroup.add(rEye);
-
-  // Shattered Celestial Ring-Crown
-  const crownGroup = new Group();
-  crownGroup.position.y = 0.62;
-  headGroup.add(crownGroup);
-
-  const crownRing = new Mesh(
-    trackGeo(new TorusGeometry(0.46, 0.042, 6, 20)),
-    materials.gildedBrass
-  );
-  crownRing.rotation.x = Math.PI * 0.5 - 0.15;
-  crownGroup.add(crownRing);
-
-  const crownShards: Mesh[] = [];
-  const shardGeo = trackGeo(new ConeGeometry(0.08, 0.36, 4));
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const shard = new Mesh(shardGeo, materials.gildedBrass);
-    shard.position.set(Math.cos(a) * 0.52, 0.16 + (i % 2) * 0.12, Math.sin(a) * 0.52);
-    shard.rotation.z = -Math.cos(a) * 0.24;
-    shard.rotation.x = Math.sin(a) * 0.24;
-    crownGroup.add(shard);
-    crownShards.push(shard);
-  }
-
-  // --- TWIN GPU ASH-DISSOLVING SHADOW WINGS (bossWings) ---
-  const leftWingPivot = new Group();
-  leftWingPivot.position.set(-0.36, 0.92, -0.32);
-  const leftWing = new Mesh(trackGeo(createBossWingGeo(-1)), materials.bossWings);
-  leftWingPivot.add(leftWing);
-  torso.add(leftWingPivot);
-
-  const rightWingPivot = new Group();
-  rightWingPivot.position.set(0.36, 0.92, -0.32);
-  const rightWing = new Mesh(trackGeo(createBossWingGeo(1)), materials.bossWings);
-  rightWingPivot.add(rightWing);
-  torso.add(rightWingPivot);
-
-  // --- 4 ORBITING PHASE-2 ASTRAL BLADES ---
+  // 4 Orbiting Phase-2/3 Astral Blades floating behind Sultan
   const astralBladesGroup = new Group();
-  astralBladesGroup.position.set(0, 1.05, -0.55);
+  astralBladesGroup.position.set(0, 2.45, -0.78);
   astralBladesGroup.visible = false;
-  torso.add(astralBladesGroup);
+  group.add(astralBladesGroup);
 
   const astralBladeGeo = trackGeo(createCurvedOdachiGeo(1.18, 0.11));
   const astralBlades: Mesh[] = [];
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
     const ab = new Mesh(astralBladeGeo, materials.eclipseBlade);
-    ab.position.set(Math.cos(a) * 1.65, Math.sin(a) * 1.15, 0);
+    ab.position.set(Math.cos(a) * 1.75, Math.sin(a) * 1.2, 0);
     ab.rotation.z = a - Math.PI * 0.5;
     astralBladesGroup.add(ab);
     astralBlades.push(ab);
   }
-
-  // --- ARMS & COLOSSAL CRESCENT ECLIPSE GLAIVE ---
-  const leftArm = new Group();
-  leftArm.position.set(-0.74, 0.88, 0.04);
-  const lUpper = new Mesh(
-    trackGeo(new CylinderGeometry(0.11, 0.088, 0.96, 8)),
-    materials.bossArmor
-  );
-  lUpper.position.y = -0.46;
-  leftArm.add(lUpper);
-  const lGauntlet = new Mesh(trackGeo(new BoxGeometry(0.18, 0.34, 0.18)), materials.gildedBrass);
-  lGauntlet.position.y = -0.82;
-  leftArm.add(lGauntlet);
-  torso.add(leftArm);
-
-  const rightArm = new Group();
-  rightArm.position.set(0.74, 0.88, 0.04);
-  const rUpper = new Mesh(
-    trackGeo(new CylinderGeometry(0.11, 0.088, 0.96, 8)),
-    materials.bossArmor
-  );
-  rUpper.position.y = -0.46;
-  rightArm.add(rUpper);
-  const rGauntlet = new Mesh(trackGeo(new BoxGeometry(0.18, 0.34, 0.18)), materials.gildedBrass);
-  rGauntlet.position.y = -0.82;
-  rightArm.add(rGauntlet);
-  torso.add(rightArm);
-
-  // Colossal 3.8m Crescent Eclipse Glaive
-  const glaivePivot = new Group();
-  glaivePivot.position.set(0, -0.92, 0.1);
-  glaivePivot.rotation.set(Math.PI * 0.42, 0, 0);
-  rightArm.add(glaivePivot);
-
-  const glaiveShaft = new Mesh(
-    trackGeo(new CylinderGeometry(0.045, 0.052, 3.45, 8)),
-    materials.gildedBrass
-  );
-  glaiveShaft.position.y = 0.72;
-  glaivePivot.add(glaiveShaft);
-
-  const glaiveCollar = new Mesh(
-    trackGeo(createMoroccanStarGeo(0.24, 0.14, 0.06)),
-    materials.gildedBrass
-  );
-  glaiveCollar.position.y = 2.18;
-  glaivePivot.add(glaiveCollar);
-
-  const glaiveBlade = new Mesh(
-    trackGeo(createCrescentGlaiveGeo(1.18)),
-    materials.eclipseBlade
-  );
-  glaiveBlade.position.set(0.06, 2.32, 0);
-  glaivePivot.add(glaiveBlade);
-
-  // Wide Sovereign Glaive Slash Ribbon Arc
-  const bossSlashPivot = new Group();
-  bossSlashPivot.position.set(0, 1.95, 0.35);
-  group.add(bossSlashPivot);
-
-  const bossSlashMesh = new Mesh(
-    trackGeo(createSlashRibbonGeo(2.0, 4.45)),
-    materials.slashRibbon
-  );
-  bossSlashMesh.visible = false;
-  bossSlashPivot.add(bossSlashMesh);
 
   let localHitFlash = 0;
 
@@ -1778,7 +1307,7 @@ export function createBossRig(materials: KoussoufMaterialLibrary): BossRig {
     }
     bossSlashMesh.visible = true;
     const fade = Math.sin(progress * Math.PI);
-    bossSlashMesh.scale.setScalar(0.85 + fade * 0.3);
+    bossSlashMesh.scale.setScalar(0.85 + fade * 0.34);
     bossSlashPivot.rotation.set(slant, -0.9 + progress * 2.1, slant * 0.8);
   };
 
@@ -1786,159 +1315,183 @@ export function createBossRig(materials: KoussoufMaterialLibrary): BossRig {
     localHitFlash = clamp(amount, 0, 1);
   };
 
-  const update = (dt: number, time: number, state: BossVisualState): void => {
-    const anim = state.anim;
-    const p = clamp(state.animProgress ?? 0, 0, 1);
-    const phase = state.phase;
-    const hf = Math.max(localHitFlash, state.hitFlash ?? 0);
-    localHitFlash = Math.max(0, localHitFlash - dt * 5);
-    const dissolve = clamp(state.dissolve ?? 0, 0, 1);
-
-    if (parryGlint.visible) {
-      parryGlint.rotation.z += dt * 8.2;
-    }
-
-    hitAura.visible = hf > 0.04;
-    if (hitAura.visible) {
-      hitAura.scale.set(0.95 + hf * 0.2, 1.4 + hf * 0.2, 0.85 + hf * 0.2);
-    }
-
-    // Phase-driven eye color & shattered crown energy
-    eyeGlowMat.color.setHex(phase === 3 ? 0xff4c24 : phase === 2 ? 0xd966ff : 0xffc663);
-    crownGroup.rotation.y = time * (phase === 3 ? 2.4 : phase === 2 ? 1.45 : 0.7);
-    const crownSpread = phase === 3 ? 1.28 : phase === 2 ? 1.12 : 1.0;
-    for (let i = 0; i < crownShards.length; i++) {
-      const a = (i / crownShards.length) * Math.PI * 2;
-      const r = 0.52 * crownSpread;
-      crownShards[i].position.set(
-        Math.cos(a) * r,
-        0.16 + Math.sin(time * 3 + i) * 0.08 * phase,
-        Math.sin(a) * r
-      );
-    }
-
-    // Phase 2+ Orbiting Astral Blades
-    const bladesTarget = phase >= 2 && anim !== 'death' ? 1 : 0;
+  const updateAstralBlades = (dt: number, time: number, phase: 1 | 2 | 3, dead: boolean): void => {
+    const bladesTarget = phase >= 2 && !dead ? 1 : 0;
     const bladesCur = damp(astralBladesGroup.scale.x, bladesTarget, 4.5, dt);
     astralBladesGroup.visible = bladesCur > 0.02;
     astralBladesGroup.scale.setScalar(Math.max(0.001, bladesCur));
     if (astralBladesGroup.visible) {
-      astralBladesGroup.rotation.z += dt * (phase === 3 ? 2.8 : 1.55);
+      astralBladesGroup.rotation.z += dt * (phase === 3 ? 2.9 : 1.6);
       for (let i = 0; i < astralBlades.length; i++) {
         astralBlades[i].rotation.x = Math.sin(time * 3 + i) * 0.35;
       }
     }
+  };
 
-    // Wing majestic flap & flare
-    const wingBaseFlare =
-      anim === 'roar' || anim === 'decree'
-        ? 0.52
-        : anim === 'windup'
-          ? 0.34
-          : phase >= 2
-            ? 0.22
-            : 0.06;
-    const wingFlap = Math.sin(time * (phase >= 2 ? 3.2 : 1.9)) * 0.16;
-    leftWingPivot.rotation.y = damp(leftWingPivot.rotation.y, 0.32 - wingBaseFlare + wingFlap, 8, dt);
-    rightWingPivot.rotation.y = damp(rightWingPivot.rotation.y, -0.32 + wingBaseFlare - wingFlap, 8, dt);
-    leftWingPivot.rotation.z = damp(leftWingPivot.rotation.z, wingBaseFlare * 0.45 + wingFlap * 0.5, 8, dt);
-    rightWingPivot.rotation.z = damp(rightWingPivot.rotation.z, -wingBaseFlare * 0.45 - wingFlap * 0.5, 8, dt);
+  // --- SCULPTED SKELETAL GLB PATH (Sultan Al-Ghamam, ~3.55m sovereign god-king) ---
+  const glbAsset = modelBank?.sultan ?? null;
+  if (glbAsset) {
+    const skel = createSkeletalController(glbAsset, 3.55 / 3.76);
+    const modelWrap = new Group();
+    modelWrap.add(skel.root);
+    group.add(modelWrap);
 
-    let bodyY = 1.72 + Math.sin(time * 1.8) * 0.12;
-    let bodyPitch = 0;
-    let torsoYaw = 0;
-    let torsoPitch = 0;
-    let lArmX = -0.25;
-    let lArmZ = -0.22;
-    let rArmX = -0.2;
-    let rArmZ = 0.22;
-    let glaivePitch = Math.PI * 0.42;
+    const phase2Tint = new Color(0xc866ff);
+    const phase3Tint = new Color(0xff5228);
 
-    if (anim === 'throne_idle') {
-      bodyY = 1.52 + Math.sin(time * 1.4) * 0.04;
-      lArmX = -0.55;
-      rArmX = -0.45;
-      glaivePitch = Math.PI * 0.06;
-    } else if (anim === 'glide') {
-      bodyY = 1.85 + Math.sin(time * 2.6) * 0.14;
-      torsoPitch = 0.24;
-      lArmX = 0.38;
-      lArmZ = -0.42;
-      rArmX = 0.45;
-      rArmZ = 0.48;
-      glaivePitch = Math.PI * 0.65;
-    } else if (anim === 'windup') {
-      bodyY = 1.92;
-      torsoPitch = -0.22;
-      torsoYaw = -0.78 * p;
-      rArmX = -2.35 * (0.4 + p * 0.6);
-      rArmZ = 0.65;
-      lArmX = -1.25;
-      lArmZ = -0.55;
-      glaivePitch = Math.PI * 0.22;
-    } else if (anim === 'cleave') {
-      const s = Math.sin(Math.min(1, p * 1.35) * Math.PI * 0.5);
-      torsoPitch = lerp(-0.15, 0.34, s);
-      torsoYaw = lerp(-0.85, 1.15, s);
-      rArmX = lerp(-2.2, 0.25, s);
-      rArmZ = lerp(0.75, -0.45, s);
-      lArmX = 0.35;
-      lArmZ = -0.55;
-      glaivePitch = Math.PI * 0.48;
-    } else if (anim === 'slam') {
-      const s = clamp(p * 1.4, 0, 1);
-      bodyY = 1.78 + Math.sin(p * Math.PI) * 0.95 - s * 0.45;
-      torsoPitch = lerp(-0.32, 0.52, s);
-      rArmX = lerp(-2.6, 0.58, s);
-      lArmX = lerp(-2.1, 0.45, s);
-      glaivePitch = Math.PI * 0.56;
-    } else if (anim === 'thrust') {
-      const s = clamp(p * 1.5, 0, 1);
-      torsoPitch = 0.22;
-      torsoYaw = lerp(-0.55, 0.35, s);
-      rArmX = lerp(-0.8, -1.52, s);
-      rArmZ = 0.1;
-      glaivePitch = Math.PI * 0.5;
-    } else if (anim === 'decree' || anim === 'roar') {
-      bodyY = 2.25 + Math.sin(time * 4.5) * 0.14;
-      torsoPitch = -0.28;
-      lArmX = -2.1;
-      lArmZ = -0.95;
-      rArmX = -2.1;
-      rArmZ = 0.95;
-      glaivePitch = Math.PI * 0.12;
-    } else if (anim === 'stagger') {
-      bodyY = 1.24;
-      torsoPitch = 0.48;
-      lArmX = 0.4;
-      lArmZ = -0.7;
-      rArmX = 0.4;
-      rArmZ = 0.7;
-    } else if (anim === 'hurt') {
-      torsoPitch = -0.25;
-    } else if (anim === 'death') {
-      const f = clamp(Math.max(p, dissolve), 0, 1);
-      bodyY = lerp(1.72, 0.35, f);
-      bodyPitch = lerp(0, -Math.PI * 0.46, f);
-      lArmZ = -0.95;
-      rArmZ = 0.95;
-    }
+    let lastAnim: BossAnimState = 'throne_idle';
+    let lastProgress = 0;
 
-    const spd = anim === 'cleave' || anim === 'slam' || anim === 'thrust' ? 20 : 10;
-    bodyRoot.position.y = damp(bodyRoot.position.y, bodyY, spd, dt);
-    bodyRoot.rotation.x = damp(bodyRoot.rotation.x, bodyPitch, spd, dt);
+    const update = (dt: number, time: number, state: BossVisualState): void => {
+      const anim = state.anim;
+      const p = clamp(state.animProgress ?? 0, 0, 1);
+      const phase = state.phase;
+      const hf = Math.max(localHitFlash, state.hitFlash ?? 0);
+      localHitFlash = Math.max(0, localHitFlash - dt * 5);
+      const dissolve = clamp(state.dissolve ?? 0, 0, 1);
 
-    const dissScale = Math.max(0.001, 1 - dissolve * 0.94);
-    const punch = 1 + hf * 0.045;
-    bodyRoot.scale.setScalar(dissScale * punch);
+      if (parryGlint.visible) {
+        parryGlint.rotation.z += dt * 8.2;
+      }
+      updateAstralBlades(dt, time, phase, anim === 'death');
 
-    torso.rotation.y = damp(torso.rotation.y, torsoYaw, spd, dt);
-    torso.rotation.x = damp(torso.rotation.x, torsoPitch, spd, dt);
-    leftArm.rotation.x = damp(leftArm.rotation.x, lArmX, spd, dt);
-    leftArm.rotation.z = damp(leftArm.rotation.z, lArmZ, spd, dt);
-    rightArm.rotation.x = damp(rightArm.rotation.x, rArmX, spd, dt);
-    rightArm.rotation.z = damp(rightArm.rotation.z, rArmZ, spd, dt);
-    glaivePivot.rotation.x = damp(glaivePivot.rotation.x, glaivePitch, spd, dt);
+      const restarted = anim === lastAnim && p + 0.25 < lastProgress;
+      lastAnim = anim;
+      lastProgress = p;
+
+      if (anim === 'throne_idle' || anim === 'idle') {
+        skel.play('Idle', { loop: true, fade: 0.14 });
+      } else if (anim === 'glide') {
+        skel.play('Walk', { loop: true, fade: 0.12, timeScale: 1.15 });
+      } else if (anim === 'windup') {
+        skel.play('Attack', { loop: false, fade: 0.1, timeScale: 0.42, forceRestart: restarted });
+      } else if (anim === 'cleave' || anim === 'thrust') {
+        skel.play('Attack', { loop: false, fade: 0.09, timeScale: 1.25, forceRestart: restarted });
+      } else if (anim === 'slam') {
+        skel.play('Slam', { loop: false, fade: 0.1, timeScale: 1.15, forceRestart: restarted });
+      } else if (anim === 'decree' || anim === 'roar') {
+        skel.play('Decree', { loop: false, fade: 0.12, timeScale: 1.0, forceRestart: restarted });
+      } else if (anim === 'stagger') {
+        skel.play('Stagger', { loop: true, fade: 0.12 });
+      } else if (anim === 'hurt') {
+        skel.play('Hit', { loop: false, fade: 0.08, timeScale: 1.05, forceRestart: restarted });
+      } else if (anim === 'death') {
+        skel.play('Death', { loop: false, fade: 0.14, timeScale: 1.0 });
+      }
+
+      skel.update(dt);
+
+      // Sovereign float hover during Decree/Roar/Phase 2+ & slam leap arc
+      const liftY =
+        anim === 'slam'
+          ? Math.sin(p * Math.PI) * 0.85
+          : anim === 'decree' || anim === 'roar'
+            ? 0.45 + Math.sin(time * 4.5) * 0.12
+            : anim === 'death'
+              ? 0
+              : phase >= 2
+                ? 0.16 + Math.sin(time * 2.2) * 0.08
+                : 0;
+      modelWrap.position.y = damp(modelWrap.position.y, liftY, 10, dt);
+
+      const dissScale = Math.max(0.001, 1 - dissolve * 0.94);
+      const punch = 1 + hf * 0.045;
+      modelWrap.scale.setScalar(dissScale * punch);
+
+      const phaseBoost = phase === 3 ? 0.85 : phase === 2 ? 0.45 : 0.15;
+      const phaseTint = phase === 3 ? phase3Tint : phase === 2 ? phase2Tint : null;
+      skel.applyEmissiveEffects(hf, phaseBoost, phaseTint);
+    };
+
+    const dispose = (): void => {
+      skel.dispose();
+      for (const g of geos) g.dispose();
+      for (const m of localMats) m.dispose();
+    };
+
+    return {
+      group,
+      setParryGlint,
+      setTelegraph,
+      showSlashArc,
+      setHitFlash,
+      update,
+      dispose,
+    };
+  }
+
+  // --- GRACEFUL PROCEDURAL FALLBACK (only used if sultan.glb failed to load) ---
+  const hitFlashMat = new MeshBasicNodeMaterial({
+    color: 0xffebb8,
+    transparent: true,
+    opacity: 0.42,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  localMats.push(hitFlashMat);
+
+  const bodyRoot = new Group();
+  bodyRoot.position.y = 1.72;
+  group.add(bodyRoot);
+
+  const hitAura = new Mesh(trackGeo(new SphereGeometry(1.15, 10, 8)), hitFlashMat);
+  hitAura.position.y = 0.45;
+  hitAura.visible = false;
+  bodyRoot.add(hitAura);
+
+  const cuirass = new Mesh(
+    trackGeo(new CylinderGeometry(0.56, 0.38, 1.15, 8)),
+    materials.bossArmor
+  );
+  cuirass.position.y = 0.56;
+  bodyRoot.add(cuirass);
+
+  const leftWing = new Mesh(trackGeo(createBossWingGeo(-1)), materials.bossWings);
+  leftWing.position.set(-0.36, 0.92, -0.32);
+  bodyRoot.add(leftWing);
+
+  const rightWing = new Mesh(trackGeo(createBossWingGeo(1)), materials.bossWings);
+  rightWing.position.set(0.36, 0.92, -0.32);
+  bodyRoot.add(rightWing);
+
+  const crownRing = new Mesh(
+    trackGeo(new TorusGeometry(0.46, 0.042, 6, 20)),
+    materials.gildedBrass
+  );
+  crownRing.position.y = 1.86;
+  crownRing.rotation.x = Math.PI * 0.5;
+  bodyRoot.add(crownRing);
+
+  const glaiveBlade = new Mesh(trackGeo(createCrescentGlaiveGeo(1.15)), materials.eclipseBlade);
+  glaiveBlade.position.set(0.85, 1.35, 0.45);
+  bodyRoot.add(glaiveBlade);
+
+  const update = (dt: number, time: number, state: BossVisualState): void => {
+    const anim = state.anim;
+    const p = clamp(state.animProgress ?? 0, 0, 1);
+    const hf = Math.max(localHitFlash, state.hitFlash ?? 0);
+    localHitFlash = Math.max(0, localHitFlash - dt * 5);
+    const dissolve = clamp(state.dissolve ?? 0, 0, 1);
+
+    if (parryGlint.visible) parryGlint.rotation.z += dt * 8.2;
+    updateAstralBlades(dt, time, state.phase, anim === 'death');
+    hitAura.visible = hf > 0.04;
+    crownRing.rotation.z = time * (state.phase === 3 ? 2.4 : 1.0);
+
+    const bodyY =
+      anim === 'death'
+        ? lerp(1.72, 0.35, Math.max(p, dissolve))
+        : anim === 'stagger'
+          ? 1.24
+          : 1.72 + Math.sin(time * 1.8) * 0.12;
+    bodyRoot.position.y = damp(bodyRoot.position.y, bodyY, 10, dt);
+    bodyRoot.rotation.x = damp(
+      bodyRoot.rotation.x,
+      anim === 'death' ? -Math.PI * 0.46 : anim === 'stagger' ? 0.36 : 0,
+      10,
+      dt
+    );
+    bodyRoot.scale.setScalar(Math.max(0.001, 1 - dissolve * 0.94) * (1 + hf * 0.045));
   };
 
   const dispose = (): void => {

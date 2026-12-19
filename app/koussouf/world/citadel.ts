@@ -329,8 +329,8 @@ export function createCitadel(
   root.name = 'KoussoufCitadel';
   scene.add(root);
 
-  // Atmospheric obsidian-indigo fog blending citadel into the abyss
-  scene.fog = new FogExp2(0x070710, 0.0085);
+  // Luminous moonlit night-indigo fog matching Koussouf V2 brightness
+  scene.fog = new FogExp2(0x111830, 0.0034);
 
   const geometriesToDispose: BufferGeometry[] = [];
   const localMaterialsToDispose: Array<{ dispose: () => void }> = [];
@@ -350,17 +350,17 @@ export function createCitadel(
   root.add(skyMesh);
 
   const mistMatUpper = new MeshBasicNodeMaterial({
-    color: 0x101122,
+    color: 0x161f3c,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.54,
     depthWrite: false,
   });
   localMaterialsToDispose.push(mistMatUpper);
 
   const mistMatDeep = new MeshBasicNodeMaterial({
-    color: 0x05050b,
+    color: 0x0b1022,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.9,
     depthWrite: false,
   });
   localMaterialsToDispose.push(mistMatDeep);
@@ -1018,21 +1018,28 @@ export function createCitadel(
   root.add(buildInstancedMesh(capitalGeo, materials.gildedBrass, brassCaps));
 
   // ---------------------------------------------------------------------------
-  // 10. ATMOSPHERIC LIGHTING RIG (1 Hemi + 1 Moon/Eclipse Key + 4 Pooled Points)
+  // 10. BRIGHT MOONLIT INDIGO + WARM GILDED RIM LIGHTING RIG (BDO-Grade Readability)
   // ---------------------------------------------------------------------------
-  const hemiLight = new HemisphereLight(0x4a558c, 0x140e1a, 0.92);
+  const hemiLight = new HemisphereLight(0x7a96e0, 0x4d3826, 1.45);
   root.add(hemiLight);
 
-  const moonKeyLight = new DirectionalLight(0xffd28e, 2.35);
+  // Cool silver-blue moonlight key light sculpting arches, basalt & glossy armor
+  const moonKeyLight = new DirectionalLight(0xc8dcff, 3.4);
   moonKeyLight.position.set(36, 72, -90);
   root.add(moonKeyLight);
   root.add(moonKeyLight.target);
 
-  // Pooled local lights that smoothly track active Act, nearest braziers & lit shrines
-  const warmPoolA = new PointLight(0xff9c3b, 4.2, 30, 1.5);
-  const warmPoolB = new PointLight(0xffb452, 3.6, 28, 1.5);
-  const astralPool = new PointLight(0x8866ff, 4.4, 38, 1.45);
-  const shrinePool = new PointLight(0xffd070, 0.0, 26, 1.5);
+  // Secondary warm gilded rim directional light from opposite angle for crisp BDO silhouettes
+  const gildedRimLight = new DirectionalLight(0xffb968, 1.15);
+  gildedRimLight.position.set(-42, 46, 38);
+  root.add(gildedRimLight);
+  root.add(gildedRimLight.target);
+
+  // Boosted pooled local lights (2.2x intensity, wide reach) tracking braziers, acts & lit shrines
+  const warmPoolA = new PointLight(0xffa447, 9.2, 34, 1.25);
+  const warmPoolB = new PointLight(0xffbb5e, 8.0, 32, 1.25);
+  const astralPool = new PointLight(0x9a84ff, 8.8, 44, 1.25);
+  const shrinePool = new PointLight(0xffd478, 0.0, 32, 1.25);
   root.add(warmPoolA, warmPoolB, astralPool, shrinePool);
 
   // ---------------------------------------------------------------------------
@@ -1305,10 +1312,14 @@ export function createCitadel(
       e.mesh.position.y = (e.discovered ? 1.45 : 1.95) + Math.sin(time * 2.3 + i * 1.7) * (e.discovered ? 0.05 : 0.16);
     }
 
-    // Smoothly track Moon DirectionalLight + Pooled Local PointLights around the player & active Act
+    // Smoothly track Moon Key + Opposite Gilded Rim + Pooled Local PointLights around the player & active Act
     moonKeyLight.position.set(playerPos.x + 34, playerPos.y + 68, playerPos.z - 55);
     moonKeyLight.target.position.set(playerPos.x, playerPos.y, playerPos.z - 12);
     moonKeyLight.target.updateMatrixWorld();
+
+    gildedRimLight.position.set(playerPos.x - 42, playerPos.y + 44, playerPos.z + 36);
+    gildedRimLight.target.position.set(playerPos.x, playerPos.y, playerPos.z - 8);
+    gildedRimLight.target.updateMatrixWorld();
 
     // Find 2 nearest braziers to player for warm pool lights
     let bestA = brazierSpots[0];
@@ -1329,53 +1340,53 @@ export function createCitadel(
       }
     }
 
-    tempLightTarget.set(bestA.x, bestA.y + 2.8, bestA.z);
+    tempLightTarget.set(bestA.x, bestA.y + 3.0, bestA.z);
     warmPoolA.position.lerp(tempLightTarget, smooth);
-    tempLightTarget.set(bestB.x, bestB.y + 2.8, bestB.z);
+    tempLightTarget.set(bestB.x, bestB.y + 3.0, bestB.z);
     warmPoolB.position.lerp(tempLightTarget, smooth);
-    warmPoolA.intensity = 4.0 + Math.sin(time * 7.2) * 0.45;
-    warmPoolB.intensity = 3.5 + Math.cos(time * 6.4) * 0.4;
+    warmPoolA.intensity = 9.0 + Math.sin(time * 7.2) * 0.95;
+    warmPoolB.intensity = 7.8 + Math.cos(time * 6.4) * 0.85;
 
     // Astral Pool Light adapts dramatically to the active Act & Boss Phase
     const act = getActAtZ(playerPos.z);
     if (act === 0) {
-      tempLightTarget.set(0, 7, Math.min(playerPos.z - 14, -10));
+      tempLightTarget.set(0, 8.5, Math.min(playerPos.z - 14, -10));
       astralPool.position.lerp(tempLightTarget, smooth);
-      tempColorA.setHex(0x6c74cc);
+      tempColorA.setHex(0x8da0ff);
       astralPool.color.lerp(tempColorA, smooth);
-      astralPool.intensity = lerp(astralPool.intensity, 3.2, smooth);
+      astralPool.intensity = lerp(astralPool.intensity, 6.8, smooth);
     } else if (act === 1) {
-      tempLightTarget.set(0, 9.5, FOUNTAIN_CENTER_Z);
+      tempLightTarget.set(0, 10.5, FOUNTAIN_CENTER_Z);
       astralPool.position.lerp(tempLightTarget, smooth);
-      tempColorA.setHex(0xd8a855);
+      tempColorA.setHex(0xf2bd63);
       astralPool.color.lerp(tempColorA, smooth);
-      astralPool.intensity = lerp(astralPool.intensity, 5.2, smooth);
+      astralPool.intensity = lerp(astralPool.intensity, 10.5, smooth);
     } else if (act === 2) {
-      tempLightTarget.set(0, 12.5, OATH_ALTAR_Z);
+      tempLightTarget.set(0, 13.5, OATH_ALTAR_Z);
       astralPool.position.lerp(tempLightTarget, smooth);
-      tempColorA.setHex(0x9a6eff);
+      tempColorA.setHex(0xb48eff);
       astralPool.color.lerp(tempColorA, smooth);
-      astralPool.intensity = lerp(astralPool.intensity, 5.6, smooth);
+      astralPool.intensity = lerp(astralPool.intensity, 11.2, smooth);
     } else {
-      tempLightTarget.set(0, 16, THRONE_CENTER_Z);
+      tempLightTarget.set(0, 17, THRONE_CENTER_Z);
       astralPool.position.lerp(tempLightTarget, smooth);
-      const bossHex = bossPhase >= 3 ? 0xff4c24 : bossPhase === 2 ? 0xb852ff : 0xffb347;
+      const bossHex = bossPhase >= 3 ? 0xff5a2c : bossPhase === 2 ? 0xc86eff : 0xffc05c;
       tempColorB.setHex(bossHex);
       astralPool.color.lerp(tempColorB, smooth);
-      astralPool.intensity = lerp(astralPool.intensity, bossPhase >= 2 ? 8.2 : 6.0, smooth);
+      astralPool.intensity = lerp(astralPool.intensity, bossPhase >= 2 ? 15.5 : 11.8, smooth);
     }
 
     // Lit Shrine Pool Light
     if (nearestLitShrine) {
       tempLightTarget.set(
         nearestLitShrine.x,
-        nearestLitShrine.y + 2.8,
+        nearestLitShrine.y + 3.0,
         nearestLitShrine.z
       );
       shrinePool.position.lerp(tempLightTarget, smooth);
       shrinePool.intensity = lerp(
         shrinePool.intensity,
-        5.5 + Math.sin(time * 5.2) * 0.55,
+        12.0 + Math.sin(time * 5.2) * 1.1,
         smooth
       );
     } else {

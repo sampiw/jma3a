@@ -365,48 +365,55 @@ export class KoussoufAudio {
 
     switch (name) {
       case 'slash1':
-        this.playBuffer('sfx_slash', 0.72, randPitch(1.06, 0.05));
-        this.synthWhoosh(420, 140, 0.14, 0.18);
+        this.playBuffer('sfx_slash', 0.88, randPitch(1.06, 0.05));
+        this.synthWhoosh(540, 150, 0.14, 0.24);
+        this.synthSubImpact(125, 48, 0.11, 0.2);
         break;
       case 'slash2':
-        this.playBuffer('sfx_slash', 0.76, randPitch(0.95, 0.05));
-        this.synthWhoosh(520, 180, 0.15, 0.2);
+        this.playBuffer('sfx_slash', 0.92, randPitch(0.94, 0.05));
+        this.synthWhoosh(640, 175, 0.15, 0.26);
+        this.synthSubImpact(132, 46, 0.13, 0.24);
         break;
       case 'slash3':
-        this.playBuffer('sfx_slash', 0.88, randPitch(0.84, 0.04));
-        this.playBuffer('sfx_shatter', 0.32, randPitch(1.18, 0.05));
-        this.synthSubImpact(115, 38, 0.24, 0.34);
+        this.playBuffer('sfx_slash', 1.0, randPitch(0.83, 0.04));
+        this.playBuffer('sfx_shatter', 0.48, randPitch(1.14, 0.05));
+        this.synthSubImpact(122, 34, 0.28, 0.44);
+        this.synthSteelChime(1120, 1680, 0.22, 0.14);
         break;
       case 'deflect':
-        this.playBuffer('sfx_deflect', 1.0, randPitch(1.02, 0.04));
-        this.synthSteelChime(1480, 2220, 0.55, 0.24);
-        this.synthSubImpact(140, 52, 0.18, 0.28);
+        this.playBuffer('sfx_deflect', 1.05, randPitch(1.02, 0.03));
+        this.synthSteelChime(1560, 2340, 0.65, 0.3);
+        this.synthSubImpact(150, 44, 0.24, 0.42);
         break;
       case 'guard':
-        this.playBuffer('sfx_guard', 0.85, randPitch(0.98, 0.06));
-        this.synthSubImpact(105, 42, 0.14, 0.26);
+        this.playBuffer('sfx_guard', 0.92, randPitch(0.98, 0.06));
+        this.synthSubImpact(110, 40, 0.16, 0.3);
         break;
       case 'hit':
-        this.playBuffer('sfx_guard', 0.65, randPitch(0.82, 0.08));
-        this.synthSubImpact(95, 32, 0.18, 0.35);
-        this.synthWhoosh(260, 80, 0.1, 0.16);
+        this.playBuffer('sfx_guard', 0.72, randPitch(0.8, 0.07));
+        this.playBuffer('sfx_shatter', 0.34, randPitch(1.22, 0.06));
+        this.synthSubImpact(108, 30, 0.22, 0.42);
+        this.synthWhoosh(320, 85, 0.12, 0.2);
         break;
       case 'blink':
-        this.playBuffer('sfx_blink', 0.88, randPitch(1.04, 0.06));
-        this.synthWhoosh(900, 220, 0.24, 0.22);
+        this.playBuffer('sfx_blink', 0.96, randPitch(1.04, 0.05));
+        this.synthWhoosh(1100, 200, 0.26, 0.28);
+        this.synthSubImpact(140, 52, 0.14, 0.22);
         break;
       case 'nova':
-        this.playBuffer('sfx_nova', 0.96, randPitch(0.98, 0.04));
-        this.synthSubImpact(110, 28, 0.45, 0.46);
+        this.playBuffer('sfx_nova', 1.05, randPitch(0.98, 0.03));
+        this.playBuffer('sfx_shatter', 0.5, randPitch(0.84, 0.04));
+        this.synthSubImpact(118, 26, 0.52, 0.56);
         break;
       case 'spears':
-        this.playBuffer('sfx_spears', 0.92, randPitch(1.03, 0.05));
-        this.synthSteelChime(880, 1320, 0.28, 0.16);
+        this.playBuffer('sfx_spears', 0.98, randPitch(1.03, 0.05));
+        this.synthSteelChime(920, 1380, 0.32, 0.2);
         break;
       case 'ultimate':
-        this.playBuffer('sfx_ultimate', 1.0, randPitch(0.97, 0.02));
-        this.synthSubImpact(86, 22, 0.9, 0.55);
-        this.synthSteelChime(440, 659.25, 0.9, 0.2);
+        this.playBuffer('sfx_ultimate', 1.08, randPitch(0.97, 0.02));
+        this.playBuffer('sfx_shatter', 0.62, randPitch(0.76, 0.03));
+        this.synthSubImpact(92, 20, 1.05, 0.65);
+        this.synthSteelChime(440, 659.25, 1.05, 0.24);
         break;
       case 'shrine':
         this.playBuffer('sfx_shrine', 0.92, randPitch(1.0, 0.03));

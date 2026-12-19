@@ -1,14 +1,15 @@
 /**
- * KOUSSOUF (كُسوف) — Narrative, Moroccan Darija VO Script, Acts, Memory Echoes & Oaths
+ * KOUSSOUF (كُسوف) V2 — Narrative, Cinematic English VO (with authentic Moroccan terms),
+ * Pre-Game Intro Cinematic Subtitles, 4-Act Citadel Progression, Memory Echoes & Oaths
  *
- * Pure Moroccan Darija VO (Mythic Halqa Dark Folklore) paired with crisp English subtitles
- * and Arabic script. Audio files are generated & mastered into `public/koussouf/audio/*.mp3`.
+ * Audio assets are generated & mastered into `public/koussouf/audio/*.mp3` via ElevenLabs + ffmpeg.
  */
 
 export type VoSpeaker = 'lalla' | 'tariq' | 'sultan';
 
 export type VoLineId =
   // Lalla Qamar — Spirit Guide / Narrator
+  | 'lalla_intro_cinematic'
   | 'lalla_act1_awaken'
   | 'lalla_act2_arrival'
   | 'lalla_act3_arrival'
@@ -17,7 +18,7 @@ export type VoLineId =
   | 'lalla_echo_2'
   | 'lalla_echo_3'
   | 'lalla_victory_epilogue'
-  // Tariq — Protagonist Combat Barks
+  // Tariq — Cursed Jinn-Blade Protagonist Combat Barks
   | 'tariq_deflect'
   | 'tariq_blink'
   | 'tariq_ember_arc'
@@ -35,118 +36,175 @@ export interface VoLine {
   speaker: VoSpeaker;
   speakerName: string;
   speakerArabic: string;
-  /** Authentic Moroccan Darija spoken line (Arabic script) */
-  darija: string;
-  /** Alias for Arabic subtitle toggle */
-  arabic: string;
-  /** Crisp English cinema subtitle */
+  /** Spoken Cinematic English script (kept in `english` and echoed cleanly for legacy callers) */
   english: string;
+  /** Optional Moroccan Arabic companion subtitle */
+  darija: string;
+  /** Alias for optional Arabic subtitle toggle */
+  arabic: string;
   /** Public URL to normalized MP3 */
   audioUrl: string;
-  /** Approximate duration in seconds (used as subtitle timer fallback if audio fails) */
+  /** Exact/approximate duration in seconds (used as subtitle timer fallback if audio fails) */
   durationHint: number;
 }
 
+export interface IntroCinematicSubtitle {
+  start: number;
+  end: number;
+  speaker: string;
+  text: string;
+}
+
+/**
+ * Timed cinema subtitles synchronized to `lalla_intro_cinematic.mp3` & `intro-cinematic.mp4`.
+ */
+export const INTRO_CINEMATIC_SUBTITLES: IntroCinematicSubtitle[] = [
+  {
+    start: 0.1,
+    end: 8.5,
+    speaker: 'Lalla Qamar',
+    text: "When drought consumed the Atlas peaks, Sultan Al-Ghamam climbed to Qal'at L-Koussouf and bound himself to the Black Sun.",
+  },
+  {
+    start: 8.7,
+    end: 14.4,
+    speaker: 'Lalla Qamar',
+    text: "He sealed the citadel in gilded ash, trading his wardens' souls for an eternal eclipse.",
+  },
+  {
+    start: 14.7,
+    end: 22.8,
+    speaker: 'Lalla Qamar',
+    text: 'Yet beneath Bab L-Mleh, Tariq awakens — one arm cursed with Jinn-fire, twin molten sabers blazing.',
+  },
+  {
+    start: 23.0,
+    end: 27.6,
+    speaker: 'Lalla Qamar',
+    text: 'Ascend the citadel. Shatter the throne... and break the Koussouf.',
+  },
+];
+
 export const STORY_VO_LINES: Record<VoLineId, VoLine> = {
   // ── Lalla Qamar (Narrator / Spirit Guide) ─────────────────────────────────
+  lalla_intro_cinematic: {
+    id: 'lalla_intro_cinematic',
+    speaker: 'lalla',
+    speakerName: 'Lalla Qamar',
+    speakerArabic: 'لالة قمر',
+    english:
+      "When drought consumed the Atlas peaks, Sultan Al-Ghamam climbed to Qal'at L-Koussouf and bound himself to the Black Sun. He sealed the citadel in gilded ash, trading his wardens' souls for an eternal eclipse. Yet beneath Bab L-Mleh, Tariq awakens — one arm cursed with Jinn-fire, twin molten sabers blazing. Ascend the citadel. Shatter the throne... and break the Koussouf.",
+    darija: 'قديماً، حين التهم الجفاف قمم الأطلس، صعد سلطان الغمام إلى قلعة الكسوف وعقد عهده مع الشمس السوداء... واليوم يستيقظ طارق بنار الجنّ ليكسر الكسوف.',
+    arabic: 'قديماً، حين التهم الجفاف قمم الأطلس، صعد سلطان الغمام إلى قلعة الكسوف وعقد عهده مع الشمس السوداء... واليوم يستيقظ طارق بنار الجنّ ليكسر الكسوف.',
+    audioUrl: '/koussouf/audio/lalla_intro_cinematic.mp3',
+    durationHint: 27.6,
+  },
   lalla_act1_awaken: {
     id: 'lalla_act1_awaken',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'فيق أ طارق... الشمس تطفات فوق القصبة، والرماد غطّى باب الملح. هز سيفك، الضو باقي كيتسناك فالقمة.',
-    arabic: 'فيق أ طارق... الشمس تطفات فوق القصبة، والرماد غطّى باب الملح. هز سيفك، الضو باقي كيتسناك فالقمة.',
-    english: 'Wake up, Tariq... The sun died above the citadel, and ash has buried Bab L-Mleh. Raise your blade — the light still waits at the summit.',
+    english:
+      "Awaken, Tariq... The sun died above Qal'at L-Koussouf, and ash has buried Bab L-Mleh. Raise your twin Jinn-blades — the last dawn still waits at the summit.",
+    darija: 'فيق أ طارق... الشمس تطفات فوق قلعة الكسوف، والرماد غطّى باب الملح. هز سيوفك، آخر فجر باقي كيتسناك فالقمة.',
+    arabic: 'فيق أ طارق... الشمس تطفات فوق قلعة الكسوف، والرماد غطّى باب الملح. هز سيوفك، آخر فجر باقي كيتسناك فالقمة.',
     audioUrl: '/koussouf/audio/lalla_act1_awaken.mp3',
-    durationHint: 10.2,
+    durationHint: 11.8,
   },
   lalla_act2_arrival: {
     id: 'lalla_act2_arrival',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'هادا رياض الكسوف... الزليج تشقّق بالنار، والعيون فالسواري ما كينعسوش. ردّ بالك، كل خطوة هنا عندها ثمن.',
-    arabic: 'هادا رياض الكسوف... الزليج تشقّق بالنار، والعيون فالسواري ما كينعسوش. ردّ بالك، كل خطوة هنا عندها ثمن.',
-    english: 'This is Riad L-Koussouf... The zellij cracked with fire, and the eyes in these arches never sleep. Stay sharp — every step here demands a price.',
+    english:
+      'You stand within Riad L-Koussouf... The star zellij cracked with eclipse fire, and the gilded wardens never sleep. Hold your ground — every step here demands blood.',
+    darija: 'راك وسط رياض الكسوف... الزليج تشقّق بنار الكسوف، والحرّاس ما كينعسوش. ثبت راسك، كل خطوة هنا عندها ثمن.',
+    arabic: 'راك وسط رياض الكسوف... الزليج تشقّق بنار الكسوف، والحرّاس ما كينعسوش. ثبت راسك، كل خطوة هنا عندها ثمن.',
     audioUrl: '/koussouf/audio/lalla_act2_arrival.mp3',
-    durationHint: 10.3,
+    durationHint: 11.6,
   },
   lalla_act3_arrival: {
     id: 'lalla_act3_arrival',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'وصلتي لبرج الأسطرلاب... حلقات النحاس باقي كيدورو فالظلام. ختار عهدك عند المذبح، قبل ما تطلع عند السلطان.',
-    arabic: 'وصلتي لبرج الأسطرلاب... حلقات النحاس باقي كيدورو فالظلام. ختار عهدك عند المذبح، قبل ما تطلع عند السلطان.',
-    english: 'You have reached the Astral Forge... The brass rings still turn in the dark. Swear your Oath at the altar before you climb to the Sultan.',
+    english:
+      'Burj L-Astrolabe... The colossal brass rings still turn beneath the dark. Swear your Oath at the Astrolabe Altar before you ascend to the Sovereign.',
+    darija: 'برج الأسطرلاب... حلقات النحاس باقي كيدورو فالظلام. ختار عهدك عند المذبح قبل ما تطلع عند السلطان.',
+    arabic: 'برج الأسطرلاب... حلقات النحاس باقي كيدورو فالظلام. ختار عهدك عند المذبح قبل ما تطلع عند السلطان.',
     audioUrl: '/koussouf/audio/lalla_act3_arrival.mp3',
-    durationHint: 10.0,
+    durationHint: 11.2,
   },
   lalla_act4_throne: {
     id: 'lalla_act4_throne',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'هادي قبة السلطان... الشمس الكحلة فوق راسك دبا. لا ترحم، لا تتراجع... كسّر العهد اللي حبس الليل.',
-    arabic: 'هادي قبة السلطان... الشمس الكحلة فوق راسك دبا. لا ترحم، لا تتراجع... كسّر العهد اللي حبس الليل.',
-    english: "The Sultan's Dome... The Black Sun hangs right above you now. Show no mercy, take no step back — shatter the pact that trapped the night.",
+    english:
+      'Qubbat Al-Sultan... The Black Sun hangs right above your blade now. Show no mercy, yield no ground — shatter the pact that chained the night.',
+    darija: 'قبة السلطان... الشمس الكحلة فوق سيفك دبا. لا ترحم، لا تتراجع — كسّر العهد اللي حبس الليل.',
+    arabic: 'قبة السلطان... الشمس الكحلة فوق سيفك دبا. لا ترحم، لا تتراجع — كسّر العهد اللي حبس الليل.',
     audioUrl: '/koussouf/audio/lalla_act4_throne.mp3',
-    durationHint: 8.6,
+    durationHint: 9.9,
   },
   lalla_echo_1: {
     id: 'lalla_echo_1',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'فداك العام، القحط كلّى البلاد، والسلطان خاف من الفجر اللي ما جاش... مشى للظلام، ووقف قدام الشمس الكحلة.',
-    arabic: 'فداك العام، القحط كلّى البلاد، والسلطان خاف من الفجر اللي ما جاش... مشى للظلام، ووقف قدام الشمس الكحلة.',
-    english: 'In that year, drought devoured the realm, and the Sultan feared a dawn that never came... He walked into the dark and stood before the Black Sun.',
+    english:
+      'In the seventh year of famine, Sultan Al-Ghamam feared a dawn that would never return... So he walked into the shadow, and knelt before the Black Sun.',
+    darija: 'فالعام السابع ديال القحط، السلطان خاف من الفجر اللي ما رجعش... مشى للظلام، وركع قدام الشمس الكحلة.',
+    arabic: 'فالعام السابع ديال القحط، السلطان خاف من الفجر اللي ما رجعش... مشى للظلام، وركع قدام الشمس الكحلة.',
     audioUrl: '/koussouf/audio/lalla_echo_1.mp3',
-    durationHint: 10.0,
+    durationHint: 10.3,
   },
   lalla_echo_2: {
     id: 'lalla_echo_2',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'عطاها تاج القصبة وروح حرّاسها، باش يبقى سلطان للأبد... بصح الكسوف ما كيعطيش بلا ما ياخد كلشي.',
-    arabic: 'عطاها تاج القصبة وروح حرّاسها، باش يبقى سلطان للأبد... بصح الكسوف ما كيعطيش بلا ما ياخد كلشي.',
-    english: "He offered the citadel's crown and the souls of its wardens to reign forever... Yet the Eclipse never grants without claiming everything.",
+    english:
+      "He offered the citadel's crown and the living souls of his guard to reign forever... Yet the Koussouf never grants power without devouring all.",
+    darija: 'عطاها تاج القصبة وروح حرّاسها باش يحكم للأبد... بصح الكسوف ما كيعطيش القوة بلا ما يبلع كلشي.',
+    arabic: 'عطاها تاج القصبة وروح حرّاسها باش يحكم للأبد... بصح الكسوف ما كيعطيش القوة بلا ما يبلع كلشي.',
     audioUrl: '/koussouf/audio/lalla_echo_2.mp3',
-    durationHint: 8.6,
+    durationHint: 9.5,
   },
   lalla_echo_3: {
     id: 'lalla_echo_3',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'خبّيت آخر شرارة فالفانوس ديالك أ طارق... إلا طاح السلطان، النور غادي يرجع يشرق فوق الجبال.',
-    arabic: 'خبّيت آخر شرارة فالفانوس ديالك أ طارق... إلا طاح السلطان، النور غادي يرجع يشرق فوق الجبال.',
-    english: 'I hid the final ember inside your lantern, Tariq... When the Sultan falls, dawn will rise over the mountains once more.',
+    english:
+      'I sealed the final spark of dawn inside your brass Fanous, Tariq... When the Sultan falls, golden light will break across the mountains once more.',
+    darija: 'خبّيت آخر شرارة فالفانوس ديالك أ طارق... إلا طاح السلطان، النور الذهبي غادي يرجع يشرق فوق الجبال.',
+    arabic: 'خبّيت آخر شرارة فالفانوس ديالك أ طارق... إلا طاح السلطان، النور الذهبي غادي يرجع يشرق فوق الجبال.',
     audioUrl: '/koussouf/audio/lalla_echo_3.mp3',
-    durationHint: 7.9,
+    durationHint: 8.6,
   },
   lalla_victory_epilogue: {
     id: 'lalla_victory_epilogue',
     speaker: 'lalla',
     speakerName: 'Lalla Qamar',
     speakerArabic: 'لالة قمر',
-    darija: 'الكسوف تكسّر... والرماد طار مع الريح. القصبة تنفّسات أخيراً، وبقات سميتك مكتوبة بالضو فهاد السما.',
-    arabic: 'الكسوف تكسّر... والرماد طار مع الريح. القصبة تنفّسات أخيراً، وبقات سميتك مكتوبة بالضو فهاد السما.',
-    english: 'The Eclipse is broken... and the ash scatters to the wind. The citadel breathes at last, and your name is written in gold across this sky.',
+    english:
+      'The Koussouf is shattered... and the ash scatters to the Atlas wind. The citadel breathes at last, and your name burns in gold across the rising sky.',
+    darija: 'الكسوف تكسّر... والرماد طار مع ريح الأطلس. القصبة تنفّسات أخيراً، وسميتك شاعلة بالذهب فالسما.',
+    arabic: 'الكسوف تكسّر... والرماد طار مع ريح الأطلس. القصبة تنفّسات أخيراً، وسميتك شاعلة بالذهب فالسما.',
     audioUrl: '/koussouf/audio/lalla_victory_epilogue.mp3',
-    durationHint: 10.0,
+    durationHint: 11.0,
   },
 
-  // ── Tariq (Protagonist Combat Barks) ──────────────────────────────────────
+  // ── Tariq (Cursed Jinn-Blade Protagonist Combat Barks) ────────────────────
   tariq_deflect: {
     id: 'tariq_deflect',
     speaker: 'tariq',
     speakerName: 'Tariq',
     speakerArabic: 'طارق',
+    english: 'Not past me! Taste steel!',
     darija: 'ما دزتيش! هاك الحديد!',
     arabic: 'ما دزتيش! هاك الحديد!',
-    english: "You won't pass! Taste steel!",
     audioUrl: '/koussouf/audio/tariq_deflect.mp3',
     durationHint: 2.0,
   },
@@ -155,55 +213,55 @@ export const STORY_VO_LINES: Record<VoLineId, VoLine> = {
     speaker: 'tariq',
     speakerName: 'Tariq',
     speakerArabic: 'طارق',
-    darija: 'بحال الريح!',
-    arabic: 'بحال الريح!',
-    english: 'Like the wind!',
+    english: 'Like the desert wind!',
+    darija: 'بحال ريح الصحرا!',
+    arabic: 'بحال ريح الصحرا!',
     audioUrl: '/koussouf/audio/tariq_blink.mp3',
-    durationHint: 1.4,
+    durationHint: 1.5,
   },
   tariq_ember_arc: {
     id: 'tariq_ember_arc',
     speaker: 'tariq',
     speakerName: 'Tariq',
     speakerArabic: 'طارق',
-    darija: 'قوس النار! تفرقّع!',
-    arabic: 'قوس النار! تفرقّع!',
-    english: 'Ember Arc! Shatter!',
+    english: 'Qaws Al-Nar! Burn to ash!',
+    darija: 'قوس النار! تحرّقو رماد!',
+    arabic: 'قوس النار! تحرّقو رماد!',
     audioUrl: '/koussouf/audio/tariq_ember_arc.mp3',
-    durationHint: 2.1,
+    durationHint: 2.0,
   },
   tariq_eclipse_spears: {
     id: 'tariq_eclipse_spears',
     speaker: 'tariq',
     speakerName: 'Tariq',
     speakerArabic: 'طارق',
-    darija: 'رماح الكسوف... طيحو عليهم!',
-    arabic: 'رماح الكسوف... طيحو عليهم!',
-    english: 'Eclipse Spears — rain upon them!',
+    english: 'Eclipse spears — rain upon them!',
+    darija: 'رماح الكسوف — طيحو عليهم!',
+    arabic: 'رماح الكسوف — طيحو عليهم!',
     audioUrl: '/koussouf/audio/tariq_eclipse_spears.mp3',
-    durationHint: 2.2,
+    durationHint: 2.4,
   },
   tariq_ultimate: {
     id: 'tariq_ultimate',
     speaker: 'tariq',
     speakerName: 'Tariq',
     speakerArabic: 'طارق',
-    darija: 'ليلة الكسوف... كلشي كيتحرق دبا!',
-    arabic: 'ليلة الكسوف... كلشي كيتحرق دبا!',
-    english: 'Night of the Eclipse — everything burns now!',
+    english: 'Night of the Koussouf! Everything burns now!',
+    darija: 'ليلة الكسوف! كلشي كيتحرق دبا!',
+    arabic: 'ليلة الكسوف! كلشي كيتحرق دبا!',
     audioUrl: '/koussouf/audio/tariq_ultimate.mp3',
-    durationHint: 2.6,
+    durationHint: 2.7,
   },
   tariq_shrine: {
     id: 'tariq_shrine',
     speaker: 'tariq',
     speakerName: 'Tariq',
     speakerArabic: 'طارق',
+    english: 'Ignite, Fanous... The light will not die.',
     darija: 'شعل يا فانوس... الضو ما كيموتش.',
     arabic: 'شعل يا فانوس... الضو ما كيموتش.',
-    english: 'Burn, lantern... The light does not die.',
     audioUrl: '/koussouf/audio/tariq_shrine.mp3',
-    durationHint: 3.7,
+    durationHint: 3.1,
   },
 
   // ── Sultan Al-Ghamam (Act IV Boss — The Eclipse Sovereign) ────────────────
@@ -212,44 +270,45 @@ export const STORY_VO_LINES: Record<VoLineId, VoLine> = {
     speaker: 'sultan',
     speakerName: 'Sultan Al-Ghamam',
     speakerArabic: 'سلطان الغمام',
-    darija: 'واش جيتي تسرق الليل ديالي أ ولد الرماد؟ أنا اللي حبست الشمس فالسما... ركع قدام سلطان الغمام!',
-    arabic: 'واش جيتي تسرق الليل ديالي أ ولد الرماد؟ أنا اللي حبست الشمس فالسما... ركع قدام سلطان الغمام!',
-    english: 'You come to steal my night, child of ash? I am the one who chained the sun in the sky... Kneel before Sultan Al-Ghamam!',
+    english:
+      "You dare trespass upon my endless night, cursed child of Jinn-fire? I chained the sun above Qal'at L-Koussouf... Kneel before Sultan Al-Ghamam!",
+    darija: 'تجرّأتي تدخل لليلي أ ولد نار الجنّ؟ أنا اللي حبست الشمس فوق قلعة الكسوف... ركع قدام سلطان الغمام!',
+    arabic: 'تجرّأتي تدخل لليلي أ ولد نار الجنّ؟ أنا اللي حبست الشمس فوق قلعة الكسوف... ركع قدام سلطان الغمام!',
     audioUrl: '/koussouf/audio/sultan_entrance.mp3',
-    durationHint: 6.6,
+    durationHint: 10.5,
   },
   sultan_phase2: {
     id: 'sultan_phase2',
     speaker: 'sultan',
     speakerName: 'Sultan Al-Ghamam',
     speakerArabic: 'سلطان الغمام',
-    darija: 'كفاية! يا شمس الكسوف، نزّلي غضبك! السما والرماد كيعرفو غير أمر واحد!',
-    arabic: 'كفاية! يا شمس الكسوف، نزّلي غضبك! السما والرماد كيعرفو غير أمر واحد!',
-    english: 'Enough! Black Sun, unleash your wrath! Sky and ash obey only one decree!',
+    english: "Enough! Black Sun, unleash your wrath! Sky and ash obey only the Sovereign's decree!",
+    darija: 'كفاية! يا شمس الكسوف، نزّلي غضبك! السما والرماد كيعرفو غير أمر السلطان!',
+    arabic: 'كفاية! يا شمس الكسوف، نزّلي غضبك! السما والرماد كيعرفو غير أمر السلطان!',
     audioUrl: '/koussouf/audio/sultan_phase2.mp3',
-    durationHint: 7.2,
+    durationHint: 6.1,
   },
   sultan_phase3: {
     id: 'sultan_phase3',
     speaker: 'sultan',
     speakerName: 'Sultan Al-Ghamam',
     speakerArabic: 'سلطان الغمام',
-    darija: 'التاج تشقّق... بصح القوة ديالي ما كتساليش! تعال، غادي ندفنك تحت هاد القبة!',
-    arabic: 'التاج تشقّق... بصح القوة ديالي ما كتساليش! تعال، غادي ندفنك تحت هاد القبة!',
-    english: 'The crown fractures... yet my power has no end! Come — I will bury you beneath this dome!',
+    english: 'My crown fractures... yet my dominion is eternal! Come, Tariq — I shall bury you beneath this dome!',
+    darija: 'التاج تشقّق... بصح القوة ديالي أبدية! تعال أ طارق — غادي ندفنك تحت هاد القبة!',
+    arabic: 'التاج تشقّق... بصح القوة ديالي أبدية! تعال أ طارق — غادي ندفنك تحت هاد القبة!',
     audioUrl: '/koussouf/audio/sultan_phase3.mp3',
-    durationHint: 5.5,
+    durationHint: 7.2,
   },
   sultan_defeat: {
     id: 'sultan_defeat',
     speaker: 'sultan',
     speakerName: 'Sultan Al-Ghamam',
     speakerArabic: 'سلطان الغمام',
-    darija: 'الضو... رجع حارّ عليّ... خفت من الليل، ووليت أنا هو الليل... كمل طريقك... أ طارق.',
-    arabic: 'الضو... رجع حارّ عليّ... خفت من الليل، ووليت أنا هو الليل... كمل طريقك... أ طارق.',
-    english: 'The light... burns too fierce... I feared the dark, and became the dark itself... Walk on... Tariq.',
+    english: 'The dawn... burns too fierce... I feared the dark, and became the dark itself... Walk on... Tariq.',
+    darija: 'الفجر... حارّ بزّاف... خفت من الظلام، ووليت أنا هو الظلام... كمل طريقك... أ طارق.',
+    arabic: 'الفجر... حارّ بزّاف... خفت من الظلام، ووليت أنا هو الظلام... كمل طريقك... أ طارق.',
     audioUrl: '/koussouf/audio/sultan_defeat.mp3',
-    durationHint: 8.2,
+    durationHint: 7.7,
   },
 };
 
@@ -352,7 +411,7 @@ export const MEMORY_ECHOES: readonly MemoryEchoInfo[] = [
     act: 2,
     title: 'Echo III · The Last Lantern',
     arabicTitle: 'صدى آخر فانوس',
-    loreSummary: "Lalla Qamar hid the final spark of dawn inside Tariq's brass Fanous, waiting for a blade fierce enough to break the crown.",
+    loreSummary: "Lalla Qamar hid the final spark of dawn inside Tariq's brass Fanous, waiting for a cursed Jinn-blade fierce enough to break the crown.",
     voId: 'lalla_echo_3',
     shardReward: 65,
   },
@@ -392,7 +451,7 @@ export const OATHS: Record<StoryOathId, OathInfo> = {
     name: 'Oath of Rih',
     arabicName: 'عهد الريح',
     tagline: 'Phantom velocity. Unseen steel.',
-    description: 'Bind your blade to the desert gale — faster Rih Blinks, swifter footwork, and razor tempo.',
+    description: 'Bind your twin blades to the desert gale — faster Rih Blinks, swifter footwork, and razor tempo.',
     bonusLabels: ['+16% Movement Speed', '-35% Rih Blink Cooldown', '+12% Blade Strike Damage'],
     bonuses: {
       attackMult: 1.12,
